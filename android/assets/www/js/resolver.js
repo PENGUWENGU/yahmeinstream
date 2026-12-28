@@ -8,6 +8,7 @@ import { store, animeOrder, tvOrder } from "./core.js";
 import { findMiruroForItem, miruroSources } from "./miruro.js";
 import { meowtvSources, introdbSegments } from "./meowtv.js";
 import { catflixSources } from "./catflix.js";
+import { isSdhSubtitle, pickAnimeSubtitles } from "./subtitles.js";
 
 function emptySection(id, name, error, extra = {}) {
   return { id, name, ok: false, error: error || "No sources", streams: [], subtitles: [], episodes: [], skip: {}, ...extra };
@@ -52,6 +53,7 @@ export function mergeSubtitles(primary, sections) {
       file: sub.file,
       language: sub.language || "",
       provider: sub.provider || "",
+      sdh: sub.sdh === true || isSdhSubtitle(sub),
       headers: sub.headers || {},
     });
   };
@@ -198,13 +200,23 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
       break;
     }
   }
-  const subtitles = mergeSubtitles(bestSection, sections);
+  let subtitles = mergeSubtitles(bestSection, sections);
+  // Anime: SDH subtitles only. When the stream lists SDH tracks, the others
+  // are dropped. When none is named, the player checks the file text and
+  // keeps the track that looks like SDH.
+  const sdhOnly = store.settings.subSdhOnly !== false;
+  let sdhFallback = false;
+  if (isAnime && sdhOnly && subtitles.length) {
+    const hasLabeled = subtitles.some((sub) => sub.sdh === true);
+    subtitles = pickAnimeSubtitles(subtitles, true, true);
+    sdhFallback = !hasLabeled;
+  }
   let skip = (bestSection && bestSection.skip) || {};
   if (!skip.intro && !skip.outro) {
     const m = byId.miruro;
     if (m && m.skip && (m.skip.intro || m.skip.outro)) skip = m.skip;
   }
-  return { item, season, episode, isAnime, sections, best, bestSection, subtitles, skip, miruroAudio };
+  return { item, season, episode, isAnime, sections, best, bestSection, subtitles, skip, miruroAudio, sdhOnly, sdhFallback };
 }
 
 /** Index of a stream in the flat list of all sections, in section order. */

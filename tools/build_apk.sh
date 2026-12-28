@@ -26,9 +26,9 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-9}"
-VERSION_NAME="${VERSION_NAME:-1.5.3}"
-UPDATE_NOTES="${UPDATE_NOTES:-Adds in-app updates. Check for and install new versions in Settings > Library & data > Updates.}"
+VERSION_CODE="${VERSION_CODE:-10}"
+VERSION_NAME="${VERSION_NAME:-1.6.0}"
+UPDATE_NOTES="${UPDATE_NOTES:-Mega account with profiles (Who is watching?), Catflix and MeowTV connected and synced in both directions, automatic update checks, anime SDH-only subtitles, subtitle auto-sync with the ElevenLabs proxy, a New & Recommended carousel, search split by Movies / TV Shows / Anime, a corner Settings page and a faster UI.}"
 ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/ZStream.apk}"
 
 EXE=""

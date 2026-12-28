@@ -5,7 +5,7 @@
 // The small JSParser below evaluates that literal/assignment subset, so no
 // browser embed or API behind Cloudflare is needed.
 import { UA, httpText } from "./api.js";
-import { normLang, langName } from "./subtitles.js";
+import { normLang, langName, isSdhLabel } from "./subtitles.js";
 
 const BASE = "https://miruro.cx";
 const HEADERS = {
@@ -582,7 +582,9 @@ function flattenSources(payload) {
         provider: prov.provider || null,
         skipTimes: Object.keys(skipOut).length ? skipOut : null,
         servers,
-        subtitles: (prov.subtitles || []).filter(keepSubtitle),
+        subtitles: (prov.subtitles || [])
+          .filter(keepSubtitle)
+          .map((s) => ({ ...s, sdh: s.sdh === true || isSdhLabel(s.label || "") || isSdhLabel(s.file || "") })),
         thumbnails: prov.thumbnails ?? null,
         downloads: prov.downloads || [],
       });
@@ -667,6 +669,7 @@ export async function miruroSources({ id, slug, episode = 1, audio = "sub" }) {
         file: s.file,
         language: normLang(s.language) || normLang(s.label),
         provider: titleCase(prov.provider || ""),
+        sdh: s.sdh === true || isSdhLabel(s.label || "") || isSdhLabel(s.file || ""),
         headers: { ...provHeaders },
       }));
       for (const c of caps) {

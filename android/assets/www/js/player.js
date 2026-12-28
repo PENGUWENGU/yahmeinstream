@@ -29,8 +29,10 @@ import { proxiedUrl, streamAudioInfo } from "./api.js";
 import { Upscaler } from "./upscaler.js";
 import { AudioFX } from "./audiofx.js";
 import { spatial } from "./spatial.js";
-import { cueAt, fetchSubtitleCues, langName, normLang } from "./subtitles.js";
+import { cueAt, fetchSubtitleCues, langName, normLang, isSdhSubtitle, pickAnimeSubtitles, sdhInfo } from "./subtitles.js";
 import { mergeSubtitles, flattenStreams } from "./resolver.js";
+import { applySyncToCues, clearSync, getSavedSync, runAudioSync, saveSync, syncLabel } from "./subsync.js";
+import { sync } from "./sync.js";
 
 const $id = (id) => document.getElementById(id);
 const SCRUB_STEP = 5; // seconds moved per Left/Right press while scrubbing
@@ -103,9 +105,16 @@ export class Player {
     this.hls = null;
     this.levels = [];
     this.subCues = [];
+    this.subCuesRaw = [];
+    this.subSync = null;
     this.subTrack = null;
     this.subToken = 0;
     this._lastSubText = "";
+    this._syncingSubs = false;
+    this._autoSyncFor = null;
+    this._autoSyncTimer = 0;
+    this._tickBound = false;
+    this._sdhFallback = false;
     this.dockVisible = false;
     this._dockPeek = false;
     this._dockTimer = 0;
@@ -295,6 +304,19 @@ export class Player {
     this.subTrack = null;
     this._lastSubText = "";
     this.subtitleTextEl.textContent = "";
+    this.subCuesRaw = [];
+    this.subSync = null;
+    this._syncingSubs = false;
+    this._autoSyncFor = null;
+    this._sdhFallback = false;
+    if (this._autoSyncTimer) {
+      clearTimeout(this._autoSyncTimer);
+      this._autoSyncTimer = 0;
+    }
+    // Send the final position to the connected accounts now.
+    try {
+      sync.flush();
+    } catch {}
     this.isOpen = false;
     this.ctx = null;
     this.current = null;
@@ -529,8 +551,11 @@ export class Player {
     this._updateBadges();
     this.subToken++;
     this.subCues = [];
+    this.subCuesRaw = [];
+    this.subSync = null;
     this.subTrack = null;
     this._lastSubText = "";
+    this._sdhFallback = false;
     this.subtitleTextEl.textContent = "";
 
     try {
@@ -913,15 +938,22 @@ export class Player {
   // Subtitles
   // -------------------------------------------------------------------------
 
+  _isAnime() {
+    return !!(this.ctx && this.ctx.item && (this.ctx.item.source === "miruro" || this.ctx.item.isAnime));
+  }
+
   async _autoSubtitle() {
     // Only run once per stream load.
     if (this._autoSubFor === this.current) return;
     this._autoSubFor = this.current;
     const cur = this.current;
     const pref = store.settings.subLang || "en";
-    const subs = (this.currentSubs || []).filter((s) => !s.language || normLang(s.language) === "en");
-    if (pref === "off" || !subs.length) return;
-    // English subtitles only; stop at the first file that loads.
+    const anime = this._isAnime();
+    const sdhOnly = store.settings.subSdhOnly !== false;
+    const english = (this.currentSubs || []).filter((s) => !s.language || normLang(s.language) === "en");
+    if (pref === "off" || !english.length) return;
+    // Anime: SDH subtitles only (when any track is marked SDH).
+    const subs = anime && sdhOnly ? pickAnimeSubtitles(english, true, true) : english;
     const ordered = [];
     const push = (arr) => {
       for (const s of arr) if (s && !ordered.includes(s)) ordered.push(s);
@@ -929,15 +961,49 @@ export class Player {
     push(subs.filter((s) => s.language === "en"));
     push(subs);
     const run = (this._autoSubRun = (this._autoSubRun || 0) + 1);
+    const moveFront = (s) => {
+      // Put the track that loaded first in the Subtitles sheet; dead tracks move down.
+      const list = this.currentSubs || [];
+      const at = list.indexOf(s);
+      if (at > 0) this.currentSubs = [s, ...list.slice(0, at), ...list.slice(at + 1)];
+    };
+
+    // Anime with SDH only and no SDH name in the stream: read the files and
+    // keep the English track whose text looks most like SDH.
+    const labeledSdh = anime && sdhOnly && ordered.some((s) => isSdhSubtitle(s));
+    if (anime && sdhOnly && !labeledSdh) {
+      let best = null;
+      for (const s of ordered.slice(0, 4)) {
+        if (this.current !== cur || this.subTrack || this._autoSubRun !== run) return;
+        let cues = null;
+        try {
+          cues = await fetchSubtitleCues(s, s.headers || {});
+        } catch {
+          try {
+            cues = await fetchSubtitleCues(s, (cur.stream && cur.stream.headers) || {});
+          } catch {
+            cues = null;
+          }
+        }
+        if (this.current !== cur || this._autoSubRun !== run) return;
+        if (!cues || !cues.length) continue;
+        const info = sdhInfo(cues);
+        if (!best || info.ratio > best.info.ratio) best = { s, cues, info };
+        if (info.sdh) break;
+      }
+      if (best && this.current === cur && !this.subTrack && this._autoSubRun === run) {
+        this._sdhFallback = !best.info.sdh;
+        const ok = await this.setSubtitle(best.s, { silent: true, cues: best.cues });
+        if (ok) moveFront(best.s);
+      }
+      return;
+    }
     for (const s of ordered.slice(0, 5)) {
       if (this.current !== cur || this.subTrack || this._autoSubRun !== run) return;
       const ok = await this.setSubtitle(s, { silent: true });
       if (this._autoSubRun !== run) return;
       if (ok) {
-        // Put the track that loaded first in the Subtitles sheet; dead tracks move down.
-        const list = this.currentSubs || [];
-        const at = list.indexOf(s);
-        if (at > 0) this.currentSubs = [s, ...list.slice(0, at), ...list.slice(at + 1)];
+        moveFront(s);
         return;
       }
     }
@@ -950,32 +1016,45 @@ export class Player {
     const token = ++this.subToken;
     this.subTrack = sub || null;
     this.subCues = [];
+    this.subCuesRaw = [];
+    this.subSync = null;
     this._lastSubText = "";
     this.subtitleTextEl.textContent = "";
+    if (this._autoSyncTimer) {
+      clearTimeout(this._autoSyncTimer);
+      this._autoSyncTimer = 0;
+    }
     if (!sub) {
       if (!opts.silent) toast("Subtitles off");
       return true;
     }
     try {
-      let cues;
-      try {
-        cues = await fetchSubtitleCues(sub, sub.headers || {});
-      } catch (e) {
-        const fallbackHeaders = this.current && this.current.stream.headers ? this.current.stream.headers : {};
-        cues = await fetchSubtitleCues(sub, fallbackHeaders);
+      let cues = opts.cues || null;
+      if (!cues) {
+        try {
+          cues = await fetchSubtitleCues(sub, sub.headers || {});
+        } catch (e) {
+          const fallbackHeaders = this.current && this.current.stream.headers ? this.current.stream.headers : {};
+          cues = await fetchSubtitleCues(sub, fallbackHeaders);
+        }
       }
       if (token !== this.subToken) return false;
-      this.subCues = cues || [];
-      if (!this.subCues.length) {
+      this.subCuesRaw = cues || [];
+      if (!this.subCuesRaw.length) {
         if (!opts.silent) toast("This subtitle file is empty");
         if (token === this.subToken) this.subTrack = null;
         return false;
       }
+      // Use the saved auto-sync timing of this file when there is one.
+      const saved = getSavedSync(sub.file);
+      this.subSync = saved && Math.abs(saved.offset) < 30 ? saved : null;
+      this.subCues = applySyncToCues(this.subCuesRaw, this.subSync);
       if (!opts.silent) {
         const lang = sub.language ? langName(sub.language) : "";
         const extra = lang && String(sub.label || "").toLowerCase() !== lang.toLowerCase() ? ` (${lang})` : "";
-        toast(`Subtitles: ${sub.label}${extra}${sub.provider ? ` · ${sub.provider}` : ""}`);
+        toast(`Subtitles: ${sub.label}${extra}${sub.provider ? ` · ${sub.provider}` : ""}${sub.sdh ? " · SDH" : ""}`);
       }
+      if (!opts.noAutoSync) this._maybeAutoSync(sub);
       return true;
     } catch (e) {
       if (token === this.subToken) {
@@ -984,6 +1063,83 @@ export class Player {
       }
       return false;
     }
+  }
+
+  /** Start the automatic subtitle sync once the video is playing and past the intro. */
+  _maybeAutoSync(sub, attempt = 0) {
+    if (!sub || !sub.file) return;
+    if (store.settings.subAutoSync === false) return;
+    if (this._autoSyncFor === sub.file) return;
+    this._autoSyncFor = sub.file;
+    if (this._autoSyncTimer) clearTimeout(this._autoSyncTimer);
+    const run = () => {
+      this._autoSyncTimer = 0;
+      if (!this.isOpen || !this.subTrack || this.subTrack.file !== sub.file || this._syncingSubs) return;
+      if (this.video.paused || this.video.readyState < 2) {
+        if (attempt < 10) this._autoSyncTimer = setTimeout(() => this._maybeAutoSync(sub, attempt + 1), 2500);
+        return;
+      }
+      if ((Number(this.video.currentTime) || 0) < 4) {
+        if (attempt < 12) this._autoSyncTimer = setTimeout(() => this._maybeAutoSync(sub, attempt + 1), 3000);
+        return;
+      }
+      if (this.subSync) return; // already synced and saved
+      this._autoSyncFor = null; // allow another run after a pick
+      this.syncSubtitlesNow({ manual: false }).then(() => {
+        this._autoSyncFor = this.subTrack ? this.subTrack.file : null;
+      });
+    };
+    this._autoSyncTimer = setTimeout(run, 1800);
+  }
+
+  /** Sync the current subtitles to the audio (ElevenLabs proxy, then audio analysis). */
+  async syncSubtitlesNow(opts = {}) {
+    const manual = !!opts.manual;
+    const sub = this.subTrack;
+    if (!sub || !this.subCuesRaw.length) {
+      if (manual) toast("Turn on an English subtitle first");
+      return { ok: false, error: "no_subtitle" };
+    }
+    if (this._syncingSubs) return { ok: false, error: "busy" };
+    this._syncingSubs = true;
+    const token = this.subToken;
+    if (manual) toast("Listening to the audio… (about 10 s)");
+    let res;
+    try {
+      res = await runAudioSync({
+        video: this.video,
+        cues: this.subCuesRaw,
+        key: store.settings.elevenLabsKey || "",
+        language: "en",
+        seconds: 10,
+      });
+    } catch (e) {
+      res = { ok: false, error: "Audio sync failed" };
+    }
+    this._syncingSubs = false;
+    if (token !== this.subToken || !this.subTrack || this.subTrack.file !== sub.file) return { ok: false, error: "changed" };
+    if (res && res.ok) {
+      const entry = { offset: res.offset, scale: res.scale || 1, method: res.method || "audio" };
+      saveSync(sub.file, entry);
+      this.subSync = { ...entry, at: Date.now() };
+      this.subCues = applySyncToCues(this.subCuesRaw, this.subSync);
+      this._lastSubText = "";
+      const via = res.method === "elevenlabs" ? "ElevenLabs" : "audio analysis";
+      toast(`Subtitles synced: ${syncLabel(this.subSync)} (${via})`, 4200);
+    } else if (manual) {
+      toast((res && res.error) || "Could not sync the subtitles", 4500);
+    }
+    return res;
+  }
+
+  resetAutoSync() {
+    const sub = this.subTrack;
+    if (!sub) return;
+    clearSync(sub.file);
+    this.subSync = null;
+    this.subCues = this.subCuesRaw.slice();
+    this._lastSubText = "";
+    toast("Auto-sync removed");
   }
 
   // -------------------------------------------------------------------------
@@ -1581,21 +1737,56 @@ export class Player {
       );
       group("Tracks");
       add({ active: !this.subTrack, html: `<span class="sheet-main">Off</span>`, onSelect: () => { this.closeSheet({ restoreDock: true }); this.setSubtitle(null); } });
-      const subs = (this.currentSubs || []).filter((s) => !s.language || normLang(s.language) === "en");
+      const anime = this._isAnime();
+      const sdhOnly = store.settings.subSdhOnly !== false;
+      const englishSubs = (this.currentSubs || []).filter((s) => !s.language || normLang(s.language) === "en");
+      const subs = pickAnimeSubtitles(englishSubs, anime, sdhOnly);
+      const anySdhLabel = englishSubs.some((s) => isSdhSubtitle(s));
       for (const sub of subs) {
         const langLabel = langName(sub.language) || "";
         let label = String(sub.label || "Subtitle").trim();
         if (!sub.provider && langLabel && label.toLowerCase() === langLabel.toLowerCase()) label = "Standard";
         add({
           active: !!this.subTrack && this.subTrack.file === sub.file,
-          html: `<span class="badge">${esc(sub.provider || langLabel || "Sub")}</span><span class="sheet-main">${esc(label)}</span>`,
+          html: `${sub.sdh ? '<span class="badge sdh">SDH</span>' : `<span class="badge">${esc(sub.provider || langLabel || "Sub")}</span>`}<span class="sheet-main">${esc(label)}</span>${sub.provider && sub.sdh ? `<span class="sheet-sub">${esc(sub.provider)}</span>` : ""}`,
           onSelect: () => {
             this.closeSheet({ restoreDock: true });
             this.setSubtitle(sub);
           },
         });
       }
-      if (!subs.length) note("No English subtitles were found for this stream.");
+      if (!subs.length) note(anime && sdhOnly ? "No SDH subtitles were found for this stream." : "No English subtitles were found for this stream.");
+      if (anime && sdhOnly) {
+        parts.push(
+          `<p class="sheet-note">${anySdhLabel ? "Anime subtitles: SDH only. SDH tracks describe sounds and line up with what is said." : "Anime subtitles: SDH only. No track is named SDH, so the English track whose text looks most like SDH was picked."}</p>`
+        );
+      }
+      group("Auto sync");
+      {
+        const syncIdx = handlers.length;
+        const syncOn = store.settings.subAutoSync !== false;
+        add({
+          active: false,
+          html: `<span class="sheet-main">${this._syncingSubs ? "Syncing subtitles…" : "Sync subtitles to audio"}</span><span class="sheet-sub">${this.subSync ? esc(syncLabel(this.subSync)) : syncOn ? "ElevenLabs word timing, or audio analysis · automatic" : "ElevenLabs word timing, or audio analysis"}</span>`,
+          onSelect: () => {
+            if (this._syncingSubs) return;
+            this.openSheet("subtitles", { focusIdx: syncIdx });
+            this.syncSubtitlesNow({ manual: true }).then(() => {
+              if (this.isOpen && this.sheetOpen === "subtitles") this.openSheet("subtitles", { focusIdx: syncIdx });
+            });
+          },
+        });
+      }
+      if (this.subSync) {
+        add({
+          active: false,
+          html: `<span class="sheet-main">Reset auto-sync</span><span class="sheet-sub">Back to the subtitle file's own timing</span>`,
+          onSelect: () => {
+            this.resetAutoSync();
+            this.openSheet("subtitles");
+          },
+        });
+      }
       group("Style");
       {
         const idx = handlers.length;
@@ -2077,6 +2268,9 @@ export class Player {
   _onEnded() {
     // Save the finished state before any switch or overlay, so history and Next up are always written.
     this.saveProgress(true);
+    try {
+      sync.flush();
+    } catch {}
     if (this.nextEpNumber != null && !this._nextDismissed) {
       if (store.settings.autoplayNext) this.nextEpisode();
       else this.showNextOverlay(0, "Next episode");
@@ -2270,10 +2464,44 @@ export class Player {
   // -------------------------------------------------------------------------
 
   _startTick() {
+    // The frame loop runs only while the video plays. When paused, the screen
+    // is repainted once per play/pause/seek instead of 60 times a second.
+    if (!this._tickBound) {
+      this._tickBound = true;
+      const wake = () => this._ensureTickLoop();
+      this.video.addEventListener("play", wake);
+      this.video.addEventListener("playing", wake);
+      this.video.addEventListener("pause", wake);
+      this.video.addEventListener("ended", wake);
+      this.video.addEventListener("seeked", () => {
+        if (this.isOpen) this._tick();
+      });
+    }
+    this._ensureTickLoop();
+  }
+
+  _ensureTickLoop() {
+    if (!this.isOpen) {
+      if (this._tickRaf) {
+        cancelAnimationFrame(this._tickRaf);
+        this._tickRaf = 0;
+      }
+      return;
+    }
+    const v = this.video;
+    if (v.paused || v.ended) {
+      if (this._tickRaf) {
+        cancelAnimationFrame(this._tickRaf);
+        this._tickRaf = 0;
+      }
+      this._tick();
+      return;
+    }
     if (this._tickRaf) return;
     const loop = () => {
-      if (!this.isOpen) {
+      if (!this.isOpen || this.video.paused || this.video.ended) {
         this._tickRaf = 0;
+        this._tick();
         return;
       }
       this._tick();

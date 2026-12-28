@@ -188,3 +188,51 @@ export function langName(code) {
   const raw = String(code || "").trim();
   return raw ? raw.toUpperCase() : "";
 }
+
+// ---------------------------------------------------------------------------
+// SDH (Subtitles for the Deaf and Hard of hearing)
+// SDH tracks include sound descriptions, music notes and speaker labels, so
+// the text lines up with what is heard on screen.
+// ---------------------------------------------------------------------------
+
+const SDH_LABEL_RE = /(^|[^a-z])(sdh|cc|closed[ -]?captions?|hearing[ -]?impaired|deaf|hoh)([^a-z]|$)/i;
+
+/** True when a subtitle label / track name marks it as SDH or CC. */
+export function isSdhLabel(label) {
+  return SDH_LABEL_RE.test(String(label || ""));
+}
+
+/** True when a subtitle object is marked as SDH. */
+export function isSdhSubtitle(sub) {
+  return !!(sub && (sub.sdh === true || isSdhLabel(sub.label)));
+}
+
+const SDH_MARK_RE = /\[[^\]]{1,60}\]|\([^)]{1,50}\)|[\u266a\u266b\u266c]|^\s*[A-Z][A-Z0-9 .'-]{1,20}:/;
+
+/** Content check: how many cues look like SDH (sound tags, notes, speaker labels). */
+export function sdhInfo(cues) {
+  const list = Array.isArray(cues) ? cues : [];
+  const total = list.length;
+  let marked = 0;
+  for (const c of list) {
+    const text = String((c && c.text) || "");
+    const lines = text.split("\n");
+    if (SDH_MARK_RE.test(text) || lines.some((l) => SDH_MARK_RE.test(l))) marked++;
+  }
+  const ratio = total ? marked / total : 0;
+  const sdh = total >= 10 ? marked >= 2 && ratio >= 0.05 : total > 0 && marked >= 1 && ratio >= 0.09;
+  return { total, marked, ratio, sdh };
+}
+
+/**
+ * English tracks for the Subtitles sheet.
+ * Anime with "SDH only" keeps only SDH tracks when the stream names any;
+ * when none is named, all English tracks stay so the player can pick the one
+ * whose text looks like SDH.
+ */
+export function pickAnimeSubtitles(subs, anime, sdhOnly = true) {
+  const list = Array.isArray(subs) ? subs : [];
+  if (!anime || !sdhOnly) return list;
+  const sdh = list.filter(isSdhSubtitle);
+  return sdh.length ? sdh : list;
+}
