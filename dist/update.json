@@ -1,8 +1,8 @@
 {
-  "versionCode": 10,
-  "versionName": "1.6.0",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/ZStream.apk",
-  "sha256": "69abf2c505852a363f8ce3b22efe19fe94ef958125b8b7e2b88ee44767d00d62",
-  "size": 875212,
-  "notes": "Mega account with profiles (Who is watching?), Catflix and MeowTV connected and synced in both directions, automatic update checks, anime SDH-only subtitles, subtitle auto-sync with the ElevenLabs proxy, a New & Recommended carousel, search split by Movies / TV Shows / Anime, a corner Settings page and a faster UI."
+  "versionCode": 20,
+  "versionName": "2.0.0",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/YahStream.apk",
+  "sha256": "553cbc366a964ba41efacc50d78423a7e44caf6729d0cf4b792adb698c31bfae",
+  "size": 822466,
+  "notes": "YahStream 2.0.0: a full rebuild in the classic Cinecat style. One streaming hub for Miruro, MeowTV and Catflix. Real account sync for Continue Watching, bookmarks and history. New skull icon, phones and Fire TV support, player sheets for sources, quality, subtitles, audio, video and watch party, and deep customization."
 }

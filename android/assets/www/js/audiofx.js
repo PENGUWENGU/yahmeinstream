@@ -25,6 +25,8 @@ export class AudioFX {
     this.source = null;
     this.chain = null;
     this.mode = "off";
+    this.boost = 1;
+    this.boostGain = null;
   }
 
   get supported() {
@@ -35,6 +37,19 @@ export class AudioFX {
     if (this.ctx && this.ctx.state === "suspended") this.ctx.resume().catch(() => {});
   }
 
+  /** Volume booster: 100 = normal, up to 300 = +9.5 dB through the Web Audio gain stage. */
+  setBoost(pct) {
+    const n = Math.max(100, Math.min(300, Number(pct) || 100));
+    const b = n / 100;
+    if (b > 1 && !this.ctx) {
+      if (!this._ensure()) return false;
+      this.resume();
+    }
+    this.boost = b;
+    if (this.boostGain) this.boostGain.gain.value = b;
+    return true;
+  }
+
   _ensure() {
     if (this.ctx) return true;
     const AC = window.AudioContext || window.webkitAudioContext;
@@ -42,7 +57,10 @@ export class AudioFX {
     try {
       this.ctx = new AC();
       this.source = this.ctx.createMediaElementSource(this.video);
-      this.source.connect(this.ctx.destination);
+      this.boostGain = this.ctx.createGain();
+      this.boostGain.gain.value = this.boost || 1;
+      this.source.connect(this.boostGain);
+      this.boostGain.connect(this.ctx.destination);
       return true;
     } catch {
       try {
@@ -50,6 +68,7 @@ export class AudioFX {
       } catch {}
       this.ctx = null;
       this.source = null;
+      this.boostGain = null;
       return false;
     }
   }
@@ -60,7 +79,7 @@ export class AudioFX {
       this.source.disconnect();
     } catch {}
     try {
-      this.source.connect(this.ctx.destination);
+      this.source.connect(this.boostGain || this.ctx.destination);
     } catch {}
     try {
       this.chain.dispose();
@@ -97,7 +116,7 @@ export class AudioFX {
     try {
       this.source.disconnect();
       this.source.connect(built.input);
-      built.output.connect(this.ctx.destination);
+      built.output.connect(this.boostGain || this.ctx.destination);
     } catch {
       try {
         built.dispose();
@@ -119,6 +138,7 @@ export class AudioFX {
     } catch {}
     this.ctx = null;
     this.source = null;
+    this.boostGain = null;
     this.mode = "off";
   }
 

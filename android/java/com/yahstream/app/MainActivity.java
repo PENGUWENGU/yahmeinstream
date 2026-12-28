@@ -1,0 +1,207 @@
+package com.yahstream.app;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.util.Log;
+import android.view.View;
+import android.view.WindowManager;
+import android.webkit.ConsoleMessage;
+import android.webkit.JavascriptInterface;
+import android.webkit.ValueCallback;
+import android.webkit.WebChromeClient;
+import android.webkit.WebResourceError;
+import android.webkit.WebResourceRequest;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+
+import org.json.JSONObject;
+
+/**
+ * YahStream host activity: starts the loopback server, loads the bundled web app
+ * into a full-screen WebView and maps the remote/Back button to the web app.
+ */
+public class MainActivity extends Activity {
+  private static final String TAG = "YahStream";
+  private WebView webView;
+  private LocalServer server;
+  private AppUpdater updater;
+  private int port;
+  private boolean backPending = false;
+
+  @Override
+  protected void onCreate(Bundle savedInstanceState) {
+    super.onCreate(savedInstanceState);
+    getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    applyImmersive();
+
+    try {
+      server = new LocalServer(getApplicationContext());
+      port = server.start();
+    } catch (Exception e) {
+      Log.e(TAG, "Local server failed to start", e);
+    }
+
+    WebView.setWebContentsDebuggingEnabled(true);
+    webView = new WebView(this);
+    webView.setBackgroundColor(0xFF000000);
+    WebSettings s = webView.getSettings();
+    s.setJavaScriptEnabled(true);
+    s.setDomStorageEnabled(true);
+    s.setDatabaseEnabled(true);
+    s.setMediaPlaybackRequiresUserGesture(false);
+    s.setAllowFileAccess(false);
+    s.setAllowContentAccess(false);
+    s.setSupportZoom(false);
+    s.setBuiltInZoomControls(false);
+    s.setDisplayZoomControls(false);
+    s.setLoadWithOverviewMode(true);
+    s.setUseWideViewPort(true);
+    s.setJavaScriptCanOpenWindowsAutomatically(false);
+    s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+
+    webView.setWebChromeClient(new WebChromeClient() {
+      @Override
+      public boolean onConsoleMessage(ConsoleMessage m) {
+        Log.d(TAG, "console: " + m.message() + " (" + m.sourceId() + ":" + m.lineNumber() + ")");
+        return true;
+      }
+    });
+    webView.setWebViewClient(new WebViewClient() {
+      @Override
+      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+        String u = request.getUrl() != null ? request.getUrl().toString() : "";
+        // Only the local app is allowed; external links do nothing.
+        return !(u.startsWith("http://127.0.0.1:" + port + "/") || u.startsWith("about:"));
+      }
+
+      @Override
+      public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+        Log.w(TAG, "web error: " + error.getDescription() + " " + request.getUrl());
+      }
+    });
+
+    updater = new AppUpdater(this);
+    AppUpdater.attach(updater);
+    webView.addJavascriptInterface(new UpdaterBridge(), "YahStreamUpdater");
+
+    setContentView(webView);
+    if (port > 0) {
+      webView.loadUrl("http://127.0.0.1:" + port + "/index.html");
+    }
+  }
+
+  /** WebView bridge for the in-app updater. */
+  private final class UpdaterBridge {
+    @JavascriptInterface
+    public String info() {
+      AppUpdater u = updater;
+      return u == null ? "{}" : u.infoJson();
+    }
+
+    @JavascriptInterface
+    public void downloadAndInstall(String url, String sha256, int versionCode, long size) {
+      AppUpdater u = updater;
+      if (u != null) u.start(url, sha256, versionCode, size);
+    }
+
+    @JavascriptInterface
+    public void cancel() {
+      AppUpdater u = updater;
+      if (u != null) u.cancel();
+    }
+
+    @JavascriptInterface
+    public void restart() {
+      AppUpdater u = updater;
+      if (u != null) u.restart();
+    }
+  }
+
+  /** Send an update status event to the web app. */
+  void postUpdateEvent(JSONObject ev) {
+    final WebView wv = webView;
+    if (wv == null) return;
+    final String js = "(function(){try{window.__zsUpdateEvent&&window.__zsUpdateEvent(" + ev.toString() + ")}catch(e){}})()";
+    wv.post(() -> {
+      if (webView != null) webView.evaluateJavascript(js, null);
+    });
+  }
+
+  private void applyImmersive() {
+    View d = getWindow().getDecorView();
+    d.setSystemUiVisibility(
+        View.SYSTEM_UI_FLAG_LAYOUT_STABLE
+            | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+            | View.SYSTEM_UI_FLAG_FULLSCREEN
+            | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+  }
+
+  @Override
+  public void onWindowFocusChanged(boolean hasFocus) {
+    super.onWindowFocusChanged(hasFocus);
+    if (hasFocus) applyImmersive();
+  }
+
+  @Override
+  protected void onPause() {
+    super.onPause();
+    if (webView != null) {
+      // Pause playback when the app goes to the background (Home button).
+      webView.evaluateJavascript(
+          "(function(){try{if(window.__zs&&window.__zs.player&&window.__zs.player.isOpen){window.__zs.player.video.pause();}}catch(e){}})()",
+          null);
+      webView.onPause();
+    }
+  }
+
+  @Override
+  protected void onResume() {
+    super.onResume();
+    if (webView != null) webView.onResume();
+    applyImmersive();
+  }
+
+  @Override
+  public void onBackPressed() {
+    if (webView == null) {
+      finish();
+      return;
+    }
+    if (backPending) return;
+    backPending = true;
+    webView.evaluateJavascript(
+        "(function(){try{return window.__onBack?String(window.__onBack()):'false';}catch(e){return 'false';}})()",
+        new ValueCallback<String>() {
+          @Override
+          public void onReceiveValue(String value) {
+            backPending = false;
+            boolean consumed = "\"true\"".equals(value) || "true".equals(value);
+            if (!consumed) finish();
+          }
+        });
+  }
+
+  @Override
+  protected void onDestroy() {
+    if (updater != null) {
+      updater.destroy();
+      updater = null;
+    }
+    if (webView != null) {
+      try {
+        webView.loadUrl("about:blank");
+      } catch (Exception ignored) {
+      }
+      webView.destroy();
+      webView = null;
+    }
+    if (server != null) {
+      server.stop();
+      server = null;
+    }
+    super.onDestroy();
+  }
+}

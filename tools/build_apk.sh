@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds dist/ZStream.apk without Gradle (aapt2 + javac + d8 + zipalign + apksigner).
+# Builds dist/YahStream.apk without Gradle (aapt2 + javac + d8 + zipalign + apksigner).
 # Needs an Android build-tools + platform + JDK 17 folder; point ZS_TOOLS at it:
 #   ZS_TOOLS=/path/to/tools tools/build_apk.sh
 # The folder layout expected inside ZS_TOOLS:
@@ -15,7 +15,7 @@ PF="$TOOLS/pf/android-35/android.jar"
 JDK="${ZS_JDK:-$TOOLS/jdk/jdk-17.0.21.1+2/bin}"
 OUT="$ROOT/build/android"
 DIST="$ROOT/dist"
-APK="$DIST/ZStream.apk"
+APK="$DIST/YahStream.apk"
 KS="$ROOT/android/keystore/zstream.keystore"
 KS_PASS="${ZS_KS_PASS:-}"
 if [ -z "$KS_PASS" ] && [ -f "$ROOT/android/keystore/keystore.pass" ]; then
@@ -26,10 +26,10 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-10}"
-VERSION_NAME="${VERSION_NAME:-1.6.0}"
-UPDATE_NOTES="${UPDATE_NOTES:-Mega account with profiles (Who is watching?), Catflix and MeowTV connected and synced in both directions, automatic update checks, anime SDH-only subtitles, subtitle auto-sync with the ElevenLabs proxy, a New & Recommended carousel, search split by Movies / TV Shows / Anime, a corner Settings page and a faster UI.}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/ZStream.apk}"
+VERSION_CODE="${VERSION_CODE:-20}"
+VERSION_NAME="${VERSION_NAME:-2.0.0}"
+UPDATE_NOTES="${UPDATE_NOTES:-YahStream 2.0.0: a full rebuild in the classic Cinecat style. One streaming hub for Miruro, MeowTV and Catflix. Real account sync for Continue Watching, bookmarks and history. New skull icon, phones and Fire TV support, player sheets for sources, quality, subtitles, audio, video and watch party, and deep customization.}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac
@@ -43,7 +43,7 @@ if [ ! -f "$KS" ]; then
   echo "[0/8] creating signing key"
   "$KEYTOOL" -genkeypair -keystore "$KS" -alias "$KS_ALIAS" -keyalg RSA -keysize 2048 -validity 10000 \
     -storepass "$KS_PASS" -keypass "$KS_PASS" \
-    -dname "CN=ZStream, OU=ZStream, O=ZStream, L=Local, ST=Local, C=US" >/dev/null 2>&1
+    -dname "CN=YahStream, OU=YahStream, O=YahStream, L=Local, ST=Local, C=US" >/dev/null 2>&1
 fi
 
 rm -rf "$OUT"

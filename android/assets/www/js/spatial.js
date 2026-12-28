@@ -133,7 +133,9 @@ class SpatialNav {
       if (tag !== "SELECT" && type !== "range" && type !== "radio" && type !== "checkbox") {
         if (dir === "left" || dir === "right") return;
       }
-      if (tag === "SELECT" || type === "range") return;
+      if (tag === "SELECT") return;
+      // Left/Right change a slider value (native); Up/Down leave the slider.
+      if (type === "range" && (dir === "left" || dir === "right")) return;
     }
 
     if (this.custom && this.custom(dir, e)) {

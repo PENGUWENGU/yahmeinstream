@@ -100,6 +100,8 @@ function seOf(raw) {
   return { season: Math.max(0, Math.floor(season)), episode: Math.max(0, Math.floor(episode)), seasonId, episodeId };
 }
 
+// The Catflix API validates tmdbId as a string in every request body.
+const catId = (v) => String(v == null ? "" : v);
 const metaType = (t) => (t === "show" || t === "tv" ? "tv" : "movie");
 const catType = (t) => (t === "tv" ? "show" : "movie");
 
@@ -535,7 +537,7 @@ function catProgressBody(rec, finished) {
   const body = {
     duration: d,
     watched: t,
-    tmdbId: numId(ref.id),
+    tmdbId: catId(ref.id),
     meta: catMeta(rec.item, ref.type),
   };
   if (isTv) {
@@ -561,7 +563,7 @@ function catHistoryBody(rec) {
     watched: t,
     watchedAt: new Date(Number(rec.updatedAt) || Date.now()).toISOString(),
     completed: !!rec.finished,
-    tmdbId: numId(ref.id),
+    tmdbId: catId(ref.id),
     meta: catMeta(rec.item, ref.type),
   };
   if (isTv) {
@@ -623,7 +625,7 @@ export function handleStoreEvent(evt) {
     const key = keyOf(ref.type, ref.id);
     if (evt.type === "list-add") {
       if (hasCf) {
-        enqueue({ service: "catflix", kind: "bookmark-add", profileId: pid, tmdbId: ref.id, body: { tmdbId: numId(ref.id), meta: catMeta(item, ref.type), group: [], favoriteEpisodes: [] } });
+        enqueue({ service: "catflix", kind: "bookmark-add", profileId: pid, tmdbId: ref.id, body: { tmdbId: catId(ref.id), meta: catMeta(item, ref.type), group: [], favoriteEpisodes: [] } });
       }
       if (hasMw) {
         enqueue({

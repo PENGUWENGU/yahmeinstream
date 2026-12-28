@@ -124,6 +124,16 @@ export const account = {
       dataMigrationDone(list, activeId);
     } else if (saved && list.length === 0) {
       activeId = "";
+    } else if (!list.length) {
+      // First run: start with a local "Guest" profile so the picker is never empty.
+      list = [
+        cleanProfile(
+          { id: newId(), name: "Guest", colorA: "#7c5cff", colorB: "#3b82f6", icon: "ghost", createdAt: Date.now(), lastActiveAt: Date.now() },
+          0
+        ),
+      ].filter(Boolean);
+      activeId = list[0] ? list[0].id : "";
+      dataMigrationDone(list, activeId);
     }
     this.profiles = list;
     this.activeId = list.some((p) => p.id === activeId) ? activeId : list[0] ? list[0].id : "";

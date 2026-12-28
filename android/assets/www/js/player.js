@@ -31,6 +31,8 @@ import { AudioFX } from "./audiofx.js";
 import { spatial } from "./spatial.js";
 import { cueAt, fetchSubtitleCues, langName, normLang, isSdhSubtitle, pickAnimeSubtitles, sdhInfo } from "./subtitles.js";
 import { mergeSubtitles, flattenStreams } from "./resolver.js";
+import { buildSheet } from "./player_sheets.js";
+import { installPlayerExtras } from "./player_extras.js";
 import { applySyncToCues, clearSync, getSavedSync, runAudioSync, saveSync, syncLabel } from "./subsync.js";
 import { sync } from "./sync.js";
 
@@ -91,6 +93,8 @@ export class Player {
     this.sheetTitleEl = $id("sheet-title");
     this.sheetListEl = $id("sheet-list");
     this.sheetCloseBtn = $id("sheet-close");
+    this.sheetBackBtn = $id("sheet-back");
+    this.sheetResetBtn = $id("sheet-reset");
     this.dockScrubTip = $id("dock-scrub-tip");
 
     this.upscaler = new Upscaler(this.canvas, this.video);
@@ -222,6 +226,12 @@ export class Player {
     });
     this.sheetCloseBtn.addEventListener("click", () => this.closeSheet({ restoreDock: true, back: true }));
     this.sheetBackdrop.addEventListener("click", () => this.closeSheet({ restoreDock: true, back: true }));
+    if (this.sheetBackBtn) this.sheetBackBtn.addEventListener("click", () => this.closeSheet({ restoreDock: true, back: true }));
+    if (this.sheetResetBtn) {
+      this.sheetResetBtn.addEventListener("click", () => {
+        if (typeof this._sheetReset === "function") this._sheetReset();
+      });
+    }
 
     this.dockEl.addEventListener("click", (e) => {
       const b = e.target.closest("[data-sheet]");
@@ -410,6 +420,8 @@ export class Player {
       this.showError("No playable sources were found.");
       return;
     }
+    // Remember the resume point so a fallback source starts at the same place.
+    this._resumeTarget = Number(startAt) || 0;
     this._peekOnPlay = true;
     this.applySpeed(store.settings.speed || 1, { silent: true });
     this.loadStream(sec, idx, { startAt: startAt || 0 });
@@ -501,7 +513,8 @@ export class Player {
       this._fallbackToastShown = true;
       toast(`${reason || "Source failed"} — trying another source…`);
     }
-    this.loadStream(next.section, next.index, { keepTime: true, autoFallback: true });
+    const resumeAt = isFinite(this.video.currentTime) && this.video.currentTime > 1 ? this.video.currentTime : Number(this._resumeTarget) || 0;
+    this.loadStream(next.section, next.index, { startAt: resumeAt, autoFallback: true });
     return true;
   }
 
@@ -576,6 +589,7 @@ export class Player {
           maxMaxBufferLength: 60,
           manifestLoadingTimeOut: 25000,
           fragLoadingTimeOut: 45000,
+          startPosition: startAt > 0 ? startAt : -1,
         });
         this.hls = hls;
         hls.on(Hls.Events.MANIFEST_PARSED, () => {
@@ -636,11 +650,12 @@ export class Player {
       const apply = () => {
         try {
           if (isFinite(v.duration) && startAt >= v.duration - 5) return;
-          v.currentTime = startAt;
+          if (Math.abs(v.currentTime - startAt) > 1.5) v.currentTime = startAt;
         } catch {}
       };
-      if (waitMetadata && v.readyState < 1) v.addEventListener("loadedmetadata", apply, { once: true });
-      else apply();
+      apply();
+      // The media may not be seekable yet (HLS manifest parsed before the first fragment).
+      if (v.readyState < 1 || waitMetadata) v.addEventListener("loadedmetadata", apply, { once: true });
     }
     const p = this.video.play();
     if (p && p.catch) {
@@ -672,7 +687,8 @@ export class Player {
         if (cur) {
           setTimeout(() => {
             if (this.isOpen && this.current === cur && !this._errorShown) {
-              this.loadStream(cur.section, cur.index, { startAt: 0, autoRetry: true });
+              const retryAt = isFinite(this.video.currentTime) && this.video.currentTime > 1 ? this.video.currentTime : Number(this._resumeTarget) || 0;
+              this.loadStream(cur.section, cur.index, { startAt: retryAt, autoRetry: true });
             }
           }, 400);
           return;
@@ -1539,24 +1555,41 @@ export class Player {
       toast("Nothing to show here");
       return;
     }
+    const prevScroll = opts.keepScroll ? this.sheetListEl.scrollTop : 0;
     this.hideDock();
     this.sheetOpen = kind;
-    this.sheetTitleEl.textContent = built.title;
-    this.sheetListEl.innerHTML = built.html;
-    this._sheetHandlers = built.handlers;
+    this.sheetTitleEl.textContent = built.title || "";
+    this.sheetListEl.innerHTML = built.html || "";
+    this._sheetHandlers = built.handlers || [];
+    this._sheetReset = built.reset || null;
+    if (this.sheetResetBtn) {
+      this.sheetResetBtn.hidden = !built.reset;
+      this.sheetResetBtn.classList.toggle("hidden", !built.reset);
+    }
+    if (typeof built.wire === "function") {
+      try {
+        built.wire(this.sheetListEl, this);
+      } catch {}
+    }
     this.sheetEl.hidden = false;
     this.sheetEl.classList.remove("hidden");
     this.sheetBackdrop.hidden = false;
     this.sheetBackdrop.classList.remove("hidden");
+    this.root.classList.add("sheet-open");
+    if (this.topEl) {
+      this.topEl.hidden = false;
+      this.topEl.classList.remove("hidden");
+      this.topEl.setAttribute("data-nav-skip", "1");
+    }
     spatial.setScope(this.sheetEl);
+    this.sheetListEl.scrollTop = prevScroll;
     let active = null;
     if (opts.focusIdx != null) active = this.sheetListEl.querySelector(`.sheet-item[data-idx="${Number(opts.focusIdx)}"]`);
-    if (!active || active.disabled) {
-      active = this.sheetListEl.querySelector(".sheet-item.active") || this.sheetListEl.querySelector(".sheet-item:not([disabled])") || this.sheetCloseBtn;
-    }
+    if (!active || active.disabled) active = this.sheetListEl.querySelector(".sheet-item.active:not([disabled])");
+    if (!active || active.disabled) active = spatial.focusables(this.sheetEl)[0] || this.sheetCloseBtn;
     const anyActive = this.sheetListEl.querySelector(".sheet-item:focus");
     this._sheetFocusIdx = active && active.dataset && active.dataset.idx != null ? Number(active.dataset.idx) : null;
-    spatial.focus(active || anyActive, { instant: true });
+    spatial.focus(active || anyActive || this.sheetCloseBtn, { instant: true });
   }
 
   closeSheet(opts = {}) {
@@ -1564,10 +1597,12 @@ export class Player {
     const kind = this.sheetOpen;
     this.sheetOpen = null;
     this._sheetHandlers = [];
+    this._sheetReset = null;
     this.sheetEl.hidden = true;
     this.sheetEl.classList.add("hidden");
     this.sheetBackdrop.hidden = true;
     this.sheetBackdrop.classList.add("hidden");
+    this.root.classList.remove("sheet-open");
     spatial.setScope(this.isOpen ? this.root : null);
     // A sub-page opened from Player settings returns to that menu on Back/Close.
     if (opts.back && this._sheetParent) {
@@ -1583,545 +1618,20 @@ export class Player {
     if (opts.restoreDock) {
       if (this._errorShown) spatial.focus(this.errRetryBtn, { instant: true });
       else {
-        const dockKind = ["speed", "qualitypref", "options", "upscaler", "spatial"].includes(kind) ? "more" : kind;
-        this.showDock(`[data-sheet='${dockKind}']`);
+        const dockKind = ["speed", "qualitypref", "options", "upscaler", "spatial", "customsubs", "video", "watchparty"].includes(kind) ? "video" : kind;
+        const sel = `[data-sheet='${dockKind}']`;
+        this.showDock(this.root.querySelector(sel) ? sel : null);
       }
+    } else if (this.topEl && !this.dockVisible) {
+      this.topEl.hidden = true;
+      this.topEl.classList.add("hidden");
+      this.topEl.removeAttribute("data-nav-skip");
     }
   }
 
   _buildSheet(kind) {
-    const parts = [];
-    const handlers = [];
-    const add = (it) => {
-      const idx = handlers.length;
-      handlers.push(it.onSelect);
-      parts.push(
-        `<button class="sheet-item${it.active ? " active" : ""}${it.cls ? " " + it.cls : ""}" data-idx="${idx}"${it.disabled ? " disabled" : ""}>${it.html}</button>`
-      );
-    };
-    const group = (label) => parts.push(`<div class="sheet-group">${esc(label)}</div>`);
-    const note = (text) => parts.push(`<div class="sheet-note">${esc(text)}</div>`);
-    const done = (title) => ({ title, html: parts.join(""), handlers });
-
-    if (kind === "more") {
-      const s = store.settings;
-      const speed = Number(s.speed) || 1;
-      const upscaler = s.upscaler === "off" ? "Off" : optionName(UPSCALER_MODES, s.upscaler);
-      const spatialName = s.spatial === "off" ? "Off" : optionName(SPATIAL_MODES, s.spatial);
-      const optionsSummary = `${s.autoSkip ? "Auto-skip on" : "Auto-skip off"} · ${s.autoplayNext ? "Autoplay on" : "Autoplay off"}`;
-      const child = (label, value, target, grp) => {
-        if (grp) group(grp);
-        const idx = handlers.length;
-        add({
-          active: false,
-          html: `<span class="sheet-main">${esc(label)}</span><span class="sheet-sub">${esc(value)}</span>`,
-          onSelect: () => {
-            this._sheetParent = "more";
-            this._sheetParentIdx = idx;
-            this.openSheet(target);
-          },
-        });
-      };
-      child("Playback speed", speed === 1 ? "1× (Normal)" : speed + "×", "speed", "Playback");
-      child("Preferred quality", optionName(QUALITY_PREFS, s.qualityPref), "qualitypref");
-      child("Player options", optionsSummary, "options");
-      child("Upscaler", upscaler, "upscaler", "Picture and sound");
-      child("Spatial audio", spatialName, "spatial");
-      return done("Player settings");
-    }
-
-    if (kind === "sources") {
-      const res = this.result;
-      if (!res) return null;
-      const sections = res.sections || [];
-      if (!sections.length) {
-        note("No sources are turned on. Turn a site back on in Settings > Sources.");
-      } else {
-        note("Grouped by site, then by source. Every stream is listed.");
-      }
-      // Name of the source (host / server) a stream comes from, inside its site.
-      const sourceName = (st, sec) => {
-        let name = "";
-        if (st.source === "miruro") name = st.serverName || st.provider || sec.name;
-        else if (st.source === "meowtv") {
-          const parts = String(st.provider || "").split("·");
-          name = parts[parts.length - 1].trim() || st.label || sec.name;
-        } else if (st.source === "catflix") name = st.provider || sec.name;
-        else name = st.serverName || st.server || st.provider || sec.name;
-        return String(name || sec.name).trim() || sec.name;
-      };
-      for (const sec of sections) {
-        const streams = sec.streams || [];
-        const count = streams.length;
-        // Every checked site stays visible, with its own sticky header.
-        parts.push(
-          `<div class="sheet-group sheet-site-head"><span class="badge ${esc(sec.id)}">${esc(sec.name)}</span><span class="sheet-site-count">${count ? `${count} stream${count === 1 ? "" : "s"}` : "No stream"}</span></div>`
-        );
-        if (!count) {
-          parts.push(`<div class="sheet-note site-empty">No working stream from this site right now. Try another site or try again later.</div>`);
-          continue;
-        }
-        // Split the site's streams by their source so each source website is its own group.
-        const groups = new Map();
-        streams.forEach((st, i) => {
-          const name = sourceName(st, sec);
-          if (!groups.has(name)) groups.set(name, []);
-          groups.get(name).push({ st, i });
-        });
-        for (const [name, list] of groups) {
-          parts.push(
-            `<div class="sheet-source-head"><span class="sheet-source-name">${esc(name)}</span><span class="sheet-source-count">${list.length} stream${list.length === 1 ? "" : "s"}</span></div>`
-          );
-          for (const { st, i } of list) {
-            const active = !!this.current && this.current.section === sec && this.current.index === i;
-            let main = "";
-            let sub = "";
-            if (st.source === "miruro") {
-              main = [st.audioLabel, st.quality].filter(Boolean).join(" · ") || st.label || "Stream";
-              sub = st.provider && st.provider.toLowerCase() !== name.toLowerCase() ? st.provider : st.format ? String(st.format).toUpperCase() : "";
-            } else if (st.source === "meowtv") {
-              main = [st.audioLabel || st.label || "Stream", st.quality].filter(Boolean).join(" · ");
-              sub = st.kind === "hls" ? "HLS" : "";
-            } else if (st.source === "catflix") {
-              main = [st.label || "Stream", st.audioLabel].filter(Boolean).join(" · ");
-              sub = st.kind === "hls" ? "HLS" : "";
-            } else {
-              main = [st.audioLabel || st.label || "Stream", st.quality].filter(Boolean).join(" · ");
-              sub = st.provider && st.provider !== name ? st.provider : st.kind === "hls" ? "HLS" : "";
-            }
-            if (sub && sub.toLowerCase() === String(main).toLowerCase()) sub = "";
-            add({
-              active,
-              cls: "sheet-stream",
-              html: `<span class="sheet-main">${esc(main)}</span>${sub ? `<span class="sheet-sub">${esc(sub)}</span>` : ""}`,
-              onSelect: () => {
-                this.closeSheet();
-                this.loadStream(sec, i, { keepTime: true });
-              },
-            });
-          }
-        }
-      }
-      return done("Sources");
-    }
-
-    if (kind === "episodes") {
-      const eps = this.episodesList || [];
-      if (!eps.length) {
-        note("No episode list is available for this title.");
-        return done("Episodes");
-      }
-      const seasonKey = this.ctx.item && this.ctx.item.source === "miruro" ? 1 : this.ctx.season || 1;
-      for (const e of eps) {
-        const n = Number(e.number);
-        const watched = !!(this.ctx.item && store.isWatched(this.ctx.item.key, seasonKey, n));
-        const meta = [watched ? "Watched" : "", e.title || ""].filter(Boolean).join(" · ");
-        add({
-          active: n === Number(this.ctx.episode),
-          html: `<span class="sheet-main">Episode ${esc(n)}${watched ? ` <span class="sheet-tick" aria-label="Watched">✓</span>` : ""}</span><span class="sheet-sub">${esc(meta)}</span>`,
-          onSelect: () => {
-            this.closeSheet();
-            this.switchEpisode(n);
-          },
-        });
-      }
-      return done("Episodes");
-    }
-
-    if (kind === "subtitles") {
-      const s = store.settings;
-      const scale = (Number(s.subSize) || 100) / 100;
-      const bg = Math.max(0, Math.min(1, Number(s.subBg) || 0));
-      parts.push(
-        `<div class="sheet-preview" aria-hidden="true"><span class="sheet-preview-text" style="font-size:${Math.max(14, Math.round(19 * scale))}px;background:rgba(0,0,0,${bg})">Sample subtitle text</span></div>`
-      );
-      group("Tracks");
-      add({ active: !this.subTrack, html: `<span class="sheet-main">Off</span>`, onSelect: () => { this.closeSheet({ restoreDock: true }); this.setSubtitle(null); } });
-      const anime = this._isAnime();
-      const sdhOnly = store.settings.subSdhOnly !== false;
-      const englishSubs = (this.currentSubs || []).filter((s) => !s.language || normLang(s.language) === "en");
-      const subs = pickAnimeSubtitles(englishSubs, anime, sdhOnly);
-      const anySdhLabel = englishSubs.some((s) => isSdhSubtitle(s));
-      for (const sub of subs) {
-        const langLabel = langName(sub.language) || "";
-        let label = String(sub.label || "Subtitle").trim();
-        if (!sub.provider && langLabel && label.toLowerCase() === langLabel.toLowerCase()) label = "Standard";
-        add({
-          active: !!this.subTrack && this.subTrack.file === sub.file,
-          html: `${sub.sdh ? '<span class="badge sdh">SDH</span>' : `<span class="badge">${esc(sub.provider || langLabel || "Sub")}</span>`}<span class="sheet-main">${esc(label)}</span>${sub.provider && sub.sdh ? `<span class="sheet-sub">${esc(sub.provider)}</span>` : ""}`,
-          onSelect: () => {
-            this.closeSheet({ restoreDock: true });
-            this.setSubtitle(sub);
-          },
-        });
-      }
-      if (!subs.length) note(anime && sdhOnly ? "No SDH subtitles were found for this stream." : "No English subtitles were found for this stream.");
-      if (anime && sdhOnly) {
-        parts.push(
-          `<p class="sheet-note">${anySdhLabel ? "Anime subtitles: SDH only. SDH tracks describe sounds and line up with what is said." : "Anime subtitles: SDH only. No track is named SDH, so the English track whose text looks most like SDH was picked."}</p>`
-        );
-      }
-      group("Auto sync");
-      {
-        const syncIdx = handlers.length;
-        const syncOn = store.settings.subAutoSync !== false;
-        add({
-          active: false,
-          html: `<span class="sheet-main">${this._syncingSubs ? "Syncing subtitles…" : "Sync subtitles to audio"}</span><span class="sheet-sub">${this.subSync ? esc(syncLabel(this.subSync)) : syncOn ? "ElevenLabs word timing, or audio analysis · automatic" : "ElevenLabs word timing, or audio analysis"}</span>`,
-          onSelect: () => {
-            if (this._syncingSubs) return;
-            this.openSheet("subtitles", { focusIdx: syncIdx });
-            this.syncSubtitlesNow({ manual: true }).then(() => {
-              if (this.isOpen && this.sheetOpen === "subtitles") this.openSheet("subtitles", { focusIdx: syncIdx });
-            });
-          },
-        });
-      }
-      if (this.subSync) {
-        add({
-          active: false,
-          html: `<span class="sheet-main">Reset auto-sync</span><span class="sheet-sub">Back to the subtitle file's own timing</span>`,
-          onSelect: () => {
-            this.resetAutoSync();
-            this.openSheet("subtitles");
-          },
-        });
-      }
-      group("Style");
-      {
-        const idx = handlers.length;
-        add({
-          active: false,
-          html: `<span class="sheet-main">Subtitle style</span><span class="sheet-sub">${esc(subColorName(s.subColor))} · ${s.subOutline === false ? "No outline" : "Outline"} · ${esc(subDelayLabel(s.subDelay))}</span>`,
-          onSelect: () => {
-            this._sheetParent = "subtitles";
-            this._sheetParentIdx = idx;
-            this.openSheet("substyle");
-          },
-        });
-      }
-      group("Text size");
-      SUB_SIZE_STEPS.forEach((v) => {
-        const idx = handlers.length;
-        add({
-          active: Number(s.subSize) === Number(v),
-          html: `<span class="sheet-main">${v <= 80 ? "Small" : v <= 100 ? "Normal" : v <= 125 ? "Large" : "Extra large"}</span><span class="sheet-sub">${v}%</span>`,
-          onSelect: () => {
-            s.subSize = v;
-            store.saveSettings();
-            applySubtitleStyle();
-            toast(`Subtitle size: ${v}%`);
-            this.openSheet("subtitles", { focusIdx: idx });
-          },
-        });
-      });
-      group("Background box");
-      SUB_BG_STEPS.forEach((v) => {
-        const idx = handlers.length;
-        add({
-          active: Number(s.subBg) === Number(v),
-          html: `<span class="sheet-main">${esc(subBgLabel(v))}</span>`,
-          onSelect: () => {
-            s.subBg = v;
-            store.saveSettings();
-            applySubtitleStyle();
-            toast(`Subtitle background: ${subBgLabel(v)}`);
-            this.openSheet("subtitles", { focusIdx: idx });
-          },
-        });
-      });
-      return done("Subtitles");
-    }
-
-    if (kind === "substyle") {
-      const s = store.settings;
-      const keep = (idx, msg) => {
-        store.saveSettings();
-        applySubtitleStyle();
-        toast(msg);
-        this.openSheet("substyle", { focusIdx: idx });
-      };
-      group("Text colour");
-      SUB_COLORS.forEach((c) => {
-        const idx = handlers.length;
-        add({
-          active: s.subColor === c.id,
-          html: `<i class="dot" style="background:${c.id}"></i><span class="sheet-main">${esc(c.name)}</span>`,
-          onSelect: () => {
-            s.subColor = c.id;
-            keep(idx, `Subtitle colour: ${c.name}`);
-          },
-        });
-      });
-      group("Outline");
-      [
-        { on: true, name: "Outline on" },
-        { on: false, name: "Outline off" },
-      ].forEach((o) => {
-        const idx = handlers.length;
-        add({
-          active: (o.on ? s.subOutline !== false : s.subOutline === false),
-          html: `<span class="sheet-main">${esc(o.name)}</span>`,
-          onSelect: () => {
-            s.subOutline = o.on;
-            keep(idx, `Subtitle outline: ${s.subOutline ? "On" : "Off"}`);
-          },
-        });
-      });
-      group("Sync offset");
-      SUB_DELAY_STEPS.forEach((v) => {
-        const idx = handlers.length;
-        add({
-          active: Number(s.subDelay) === Number(v),
-          html: `<span class="sheet-main">${v === 0 ? "0s (Synced)" : `${v > 0 ? "+" : ""}${v}s`}</span><span class="sheet-sub">${v === 0 ? "In time with the audio" : v > 0 ? "Subtitles show later" : "Subtitles show earlier"}</span>`,
-          onSelect: () => {
-            s.subDelay = v;
-            keep(idx, `Subtitle sync: ${subDelayLabel(v)}`);
-          },
-        });
-      });
-      return done("Subtitle style");
-    }
-
-    if (kind === "qualitypref") {
-      for (const q of QUALITY_PREFS) {
-        add({
-          active: store.settings.qualityPref === q.id,
-          html: `<span class="sheet-main">${esc(q.name)}</span><span class="sheet-sub">${esc(q.desc || "")}</span>`,
-          onSelect: () => {
-            this.applyQualityPref(q.id);
-            this.closeSheet({ restoreDock: true });
-          },
-        });
-      }
-      return done("Preferred quality");
-    }
-
-    if (kind === "speed") {
-      const cur = Number(store.settings.speed) || 1;
-      for (const r of SPEED_STEPS) {
-        add({
-          active: Math.abs(cur - r) < 0.001,
-          html: `<span class="sheet-main">${r === 1 ? "1× (Normal)" : r + "×"}</span><span class="sheet-sub">${r < 1 ? "Slower" : r > 1 ? "Faster" : "Default"}</span>`,
-          onSelect: () => {
-            this.applySpeed(r);
-            this.closeSheet({ restoreDock: true });
-          },
-        });
-      }
-      return done("Playback speed");
-    }
-
-    if (kind === "options") {
-      const s = store.settings;
-      group("Playback");
-      const i0 = handlers.length;
-      add({
-        active: !!s.autoSkip,
-        html: `<span class="sheet-main">Auto-skip intro / outro</span><span class="sheet-sub">${s.autoSkip ? "On" : "Off"}</span>`,
-        onSelect: () => {
-          s.autoSkip = !s.autoSkip;
-          store.saveSettings();
-          toast(`Auto-skip: ${s.autoSkip ? "On" : "Off"}`);
-          this.openSheet("options", { focusIdx: i0 });
-        },
-      });
-      const i1 = handlers.length;
-      add({
-        active: !!s.autoplayNext,
-        html: `<span class="sheet-main">Autoplay next episode</span><span class="sheet-sub">${s.autoplayNext ? "On" : "Off"}</span>`,
-        onSelect: () => {
-          s.autoplayNext = !s.autoplayNext;
-          store.saveSettings();
-          toast(`Autoplay next: ${s.autoplayNext ? "On" : "Off"}`);
-          this.openSheet("options", { focusIdx: i1 });
-        },
-      });
-      const i2 = handlers.length;
-      add({
-        active: false,
-        html: `<span class="sheet-main">Next episode starts when</span><span class="sheet-sub">${Number(s.switchWhen) || 30}s left</span>`,
-        onSelect: () => {
-          s.switchWhen = stepOption(SWITCH_WHEN_STEPS, s.switchWhen);
-          store.saveSettings();
-          toast(`Next episode starts with ${s.switchWhen}s left`);
-          this.openSheet("options", { focusIdx: i2 });
-        },
-      });
-      group("Languages");
-      const i3 = handlers.length;
-      add({
-        active: false,
-        html: `<span class="sheet-main">Subtitle language to load</span><span class="sheet-sub">${esc(SUB_LANG_NAMES[s.subLang] || "English")}</span>`,
-        onSelect: () => {
-          s.subLang = SUB_LANG_STATES[s.subLang] || "en";
-          store.saveSettings();
-          toast(`Subtitles to load: ${SUB_LANG_NAMES[s.subLang]}`);
-          this.openSheet("options", { focusIdx: i3 });
-        },
-      });
-      const isAnime = !!(this.ctx && this.ctx.item && (this.ctx.item.source === "miruro" || this.ctx.item.isAnime));
-      if (isAnime) {
-        const i5 = handlers.length;
-        add({
-          active: false,
-          html: `<span class="sheet-main">Anime audio</span><span class="sheet-sub">${s.miruroAudio === "dub" ? "Dub" : "Sub"}</span>`,
-          onSelect: () => {
-            s.miruroAudio = s.miruroAudio === "sub" ? "dub" : "sub";
-            store.saveSettings();
-            toast(`Anime audio: ${s.miruroAudio === "dub" ? "Dub" : "Sub"}`);
-            this.openSheet("options", { focusIdx: i5 });
-          },
-        });
-      }
-      note("These are the same options as Settings, inside the player. Subtitle text size and background are in the Subtitles menu.");
-      return done("Player options");
-    }
-
-    if (kind === "audio") {
-      group("Sound");
-      const iMute = handlers.length;
-      add({
-        active: false,
-        html: `<span class="sheet-main">Mute audio</span><span class="sheet-sub">${this.video.muted ? "On" : "Off"}</span>`,
-        onSelect: () => {
-          this.video.muted = !this.video.muted;
-          this._updateDockIndicators();
-          this.openSheet("audio", { focusIdx: iMute });
-        },
-      });
-      // The real audio tracks inside the stream that is playing now. Only the English track is offered.
-      group("Audio in this video");
-      const info = this.audioInfo || { mode: "", tracks: [], selected: "" };
-      const allTracks = info.tracks || [];
-      const englishTracks = allTracks.filter((tr) => tr.code === "en");
-      if (allTracks.length > 1 && englishTracks.length) {
-        for (const tr of englishTracks) {
-          const active =
-            info.mode === "renditions" && this.hls
-              ? this.hls.audioTrack === tr.idx
-              : info.selected === tr.code;
-          const idx = handlers.length;
-          add({
-            active,
-            html: `<span class="sheet-main">${esc(tr.label)}</span><span class="sheet-sub">${esc(tr.code ? String(tr.code).toUpperCase() : "")}</span>`,
-            onSelect: () => {
-              this.selectAudioTrack(tr);
-              this.openSheet("audio", { focusIdx: idx });
-            },
-          });
-        }
-      } else if (!this._audioProbeDone) {
-        note("Checking the audio tracks in this video…");
-      } else if (allTracks.length > 1) {
-        note("This video has no English audio track.");
-      } else if (info.mode === "ts" && allTracks.length === 1) {
-        note(englishTracks.length ? "This video has one audio track: English." : `This video has one audio track and it is not English: ${allTracks[0].label}.`);
-      } else {
-        note("This video has one audio track.");
-      }
-      group("Other streams");
-      const seen = new Set();
-      for (const sec of this.result.sections || []) {
-        if (!sec.streams.length) continue;
-        const firstByLabel = new Map();
-        sec.streams.forEach((st, i) => {
-          const label = st.audioLabel || "Default";
-          if (!firstByLabel.has(label)) firstByLabel.set(label, i);
-        });
-        for (const [label, i] of firstByLabel) {
-          const key = sec.id + "|" + label;
-          if (seen.has(key)) continue;
-          seen.add(key);
-          let active = !!this.current && this.current.section === sec && (this.current.stream.audioLabel || "Default") === label;
-          // With several real audio tracks, tick the current stream only when its audio matches the stream label
-          // (for example: Hindi picked in MeowTV's English stream ticks Hindi only).
-          if (active && info.mode === "ts" && info.tracks && info.tracks.length > 1) {
-            const now = this._currentAudioLabel();
-            if (now && now.toLowerCase() !== String(label).toLowerCase()) active = false;
-          }
-          let extra = sec.streams[i].provider || "";
-          if (extra.startsWith(sec.name + " · ")) extra = extra.slice(sec.name.length + 3);
-          if (extra.toLowerCase() === String(label).toLowerCase()) extra = "";
-          add({
-            active,
-            html: `<span class="badge ${esc(sec.id)}">${esc(sec.name)}</span><span class="sheet-main">${esc(label)}</span>${extra ? `<span class="sheet-sub">${esc(extra)}</span>` : ""}`,
-            onSelect: () => {
-              this.closeSheet();
-              this.loadStream(sec, i, { keepTime: true });
-            },
-          });
-        }
-      }
-      return done("Audio & language");
-    }
-
-    if (kind === "quality") {
-      if (!this.hls || !this.levels.length) {
-        note("Quality is set automatically for this stream.");
-        return done("Quality");
-      }
-      const pref = store.settings.qualityPref || "auto";
-      const prefName = optionName(QUALITY_PREFS, pref);
-      add({
-        active: this.hls.currentLevel === -1,
-        html: `<span class="sheet-main">Auto${pref !== "auto" ? ` · up to ${esc(prefName)}` : ""}</span>`,
-        onSelect: () => {
-          this.hls.currentLevel = -1;
-          this._applyQualityCap();
-          this.closeSheet();
-          toast(`Quality: Auto${pref !== "auto" ? ` (up to ${prefName})` : ""}`);
-        },
-      });
-      this.levels.forEach((lv, i) => {
-        const name = lv.height ? `${lv.height}p` : lv.name || `Level ${i + 1}`;
-        add({
-          active: this.hls.currentLevel === i,
-          html: `<span class="sheet-main">${esc(name)}</span><span class="sheet-sub">${lv.bitrate ? (lv.bitrate / 1e6).toFixed(1) + " Mbps" : ""}</span>`,
-          onSelect: () => {
-            this.hls.currentLevel = i;
-            this.closeSheet();
-            toast(`Quality: ${name}`);
-          },
-        });
-      });
-      return done("Quality");
-    }
-
-    if (kind === "upscaler") {
-      for (const m of UPSCALER_MODES) {
-        add({
-          active: store.settings.upscaler === m.id,
-          html: `<span class="sheet-main">${esc(m.name)}</span><span class="sheet-sub">${esc(m.desc || "")}</span>`,
-          onSelect: () => {
-            this.closeSheet({ restoreDock: true });
-            this.applyUpscaler(m.id);
-          },
-        });
-      }
-      return done("Upscaler");
-    }
-
-    if (kind === "spatial") {
-      for (const m of SPATIAL_MODES) {
-        add({
-          active: store.settings.spatial === m.id,
-          html: `<span class="sheet-main">${esc(m.name)}</span><span class="sheet-sub">${esc(m.desc || "")}</span>`,
-          onSelect: () => {
-            this.closeSheet({ restoreDock: true });
-            this.applySpatial(m.id);
-          },
-        });
-      }
-      return done("Spatial audio");
-    }
-
-    return null;
+    return buildSheet(this, kind);
   }
-
-  // -------------------------------------------------------------------------
-  // Upscaler / spatial audio
-  // -------------------------------------------------------------------------
 
   applyUpscaler(id, opts = {}) {
     const ok = this.upscaler.setMode(id);
@@ -2610,3 +2120,4 @@ export class Player {
   }
 }
 
+installPlayerExtras(Player);

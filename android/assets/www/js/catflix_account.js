@@ -17,22 +17,45 @@ function normalizeUser(raw) {
   };
 }
 
+// GET /users/@me with the session token. The backend answers { user, session };
+// older builds answered with the user object only, so accept both shapes.
 async function fetchMe(token) {
-  let me = null;
+  let rawUser = null;
+  let session = null;
   try {
-    me = await serviceCall(base(), "/users/me", { token });
+    const me = await serviceCall(base(), "/users/@me", { token });
+    const u = me && typeof me === "object" ? me.user || me.account || me : null;
+    if (u && (u.id || u.nickname || u.username)) rawUser = { ...u };
+    if (me && me.session && typeof me.session === "object") session = me.session;
   } catch (e) {
     if (e instanceof AccountError && e.status === 401) throw e;
   }
-  let status = null;
-  try {
-    status = await serviceCall(base(), "/auth/status", { token });
-  } catch (e) {
-    if (e instanceof AccountError && e.status === 401) throw e;
+  if (!rawUser) {
+    try {
+      const status = await serviceCall(base(), "/auth/status", { token });
+      const u = status && typeof status === "object" ? status.user || status : null;
+      if (u && (u.id || u.nickname || u.username)) rawUser = { ...u };
+      if (status && status.session && typeof status.session === "object") session = session || status.session;
+    } catch (e) {
+      if (e instanceof AccountError && e.status === 401) throw e;
+    }
   }
-  const raw = { ...(me && typeof me === "object" ? me : {}) };
-  if (!raw.username && status && status.username) raw.username = status.username;
-  return normalizeUser(raw);
+  if (!rawUser) throw new AccountError("Could not load your Catflix profile.", 0);
+  if (!session) {
+    try {
+      const st = await serviceCall(base(), "/auth/status", { token });
+      if (st && st.session && typeof st.session === "object") session = st.session;
+    } catch {}
+  }
+  return { user: normalizeUser(rawUser), session };
+}
+
+/** Merge the fresh user/session from /users/@me into a sign-in result. */
+function applyMe(out, me) {
+  const { raw: _raw, ...clean } = (me && me.user) || {};
+  out.user = { ...out.user, ...clean, raw: undefined };
+  if (me && me.session) out.session = { ...out.session, ...me.session };
+  return out;
 }
 
 function finishLogin(res, extra = {}) {
@@ -70,8 +93,7 @@ export const catflixAccount = {
     const res = await serviceCall(base(), "/auth/password/login", { method: "POST", body });
     const out = finishLogin(res);
     try {
-      const user = await fetchMe(out.token);
-      out.user = { ...out.user, ...user, raw: undefined };
+      applyMe(out, await fetchMe(out.token));
     } catch {}
     return out;
   },
@@ -87,8 +109,7 @@ export const catflixAccount = {
     const res = await serviceCall(base(), "/auth/password/register", { method: "POST", body });
     const out = finishLogin(res);
     try {
-      const user = await fetchMe(out.token);
-      out.user = { ...out.user, ...user, raw: undefined };
+      applyMe(out, await fetchMe(out.token));
     } catch {}
     return out;
   },
@@ -96,8 +117,9 @@ export const catflixAccount = {
   /** Verify a saved token and refresh the user. */
   async restore(acc) {
     if (!acc || !acc.token) throw new AccountError("Not signed in.", 401);
-    const user = await fetchMe(acc.token);
-    return { ...acc, user: { ...acc.user, ...user, raw: undefined } };
+    const me = await fetchMe(acc.token);
+    const out = { ...acc, session: { ...(acc.session || {}), ...(me.session || {}) } };
+    return applyMe(out, me);
   },
 
   async logout(acc) {

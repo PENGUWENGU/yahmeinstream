@@ -611,8 +611,8 @@ Bun.serve({
     }
     if (url.pathname === "/hls") return handleHls(url, req);
     if (url.pathname === "/favicon.ico") return new Response(null, { status: 204 });
-    if (req.method === "GET" && (url.pathname === "/update.json" || url.pathname === "/ZStream.apk")) {
-      const file = path.join(DIST, url.pathname === "/update.json" ? "update.json" : "ZStream.apk");
+    if (req.method === "GET" && (url.pathname === "/update.json" || url.pathname === "/YahStream.apk" || url.pathname === "/ZStream.apk")) {
+      const file = path.join(DIST, url.pathname === "/update.json" ? "update.json" : "YahStream.apk");
       try {
         if (!fs.statSync(file).isFile()) throw new Error("not a file");
       } catch {
@@ -644,4 +644,4 @@ Bun.serve({
   },
 });
 
-console.log(`ZStream dev server: http://${HOST === "0.0.0.0" ? "127.0.0.1" : HOST}:${PORT}/`);
+console.log(`YahStream dev server: http://${HOST === "0.0.0.0" ? "127.0.0.1" : HOST}:${PORT}/`);

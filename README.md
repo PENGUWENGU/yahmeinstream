@@ -1,117 +1,87 @@
-# ZStream
+# YahStream
 
-One streaming app for Android and Fire TV. It combines Miruro (anime), MeowTV (movies and TV) and Catflix in a single remote-first UI.
+One streaming hub for Android phones, tablets and Fire TV. It combines Miruro (anime), MeowTV (movies, TV, anime and live TV) and Catflix (movies and TV) in one app with the classic Cinecat / ZStream look and feature set.
 
-- Anime titles prefer Miruro sources first, with MeowTV and Catflix as backup.
-- Movies and TV shows check MeowTV and Catflix.
-- New in 1.6.0: one mega account for everything. Profiles ("Who's watching?") each connect a Catflix account, a MeowTV account, or both. Bookmarks, Continue Watching, playback positions and watch history load from those accounts and change on all of them: a movie you watch on Catflix shows on MeowTV and the other way round. The device keeps only an offline cache per profile. Also new: automatic update checks (the built-in link is `https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/update.json`; there is no link to enter, and the gear button shows a dot when an update is ready), anime SDH-only subtitles (tracks named SDH or Hearing Impaired are used first; if no track is named SDH, the English file whose text looks most like SDH is picked; setting: Audio & subtitles > Anime subtitles: SDH only), subtitle auto-sync (a 10-second audio chunk goes to the local proxy `/api/elevenlabs/transcribe`, which calls ElevenLabs speech-to-text `scribe_v1` with word timestamps; cue text is lined up to the spoken words for a time offset and a small speed fix; without a key it falls back to speech-energy detection on the same chunk; key: Audio & subtitles > ElevenLabs API key), a New & Recommended carousel on Home, search results split into Movies / TV Shows / Anime, Settings as its own page opened from the gear in the corner with a Back button, and performance work (fewer blur layers, lighter card shadows, the player clock runs only while a video plays, rails paint as they load).
-- New in 1.5.3: in-app updates. Open Settings > Library & data > Updates and press Check for updates. ZStream reads the update link, downloads the new APK, checks its size, SHA-256 checksum, version and signing key, then opens the system installer. The build writes `dist/ZStream.apk` and `dist/update.json`; host both files together. From 1.6.0 the app checks by itself at launch and the Update source is only an optional override. The first update asks the device to allow installs from ZStream.
-- New in 1.5.2: English only. Audio always plays the English track when the video has one. Subtitles keep English files only, and MeowTV streams in other languages are left out. The Preferred audio language setting and the extra language tracks in the Audio menu are removed.
-- New in 1.5.1: audio language is fixed. Some MeowTV and Catflix streams are one video file with many audio tracks (MeowTV's English server, for example, carries Hindi, English, Tamil, Telugu, Malayalam and Kannada). The player used to play the first track (Hindi). Now the local video proxy keeps only the English audio track, and the Audio menu shows the English track in the video. The Sources sheet now splits each site into its sources: site first (Miruro, MeowTV, Catflix), then the source host (Icarus, Cloudflare, Vault 6 Direct, Vidstream, HD, VidPlay, Aphrodite...), with every stream as its own row. New Seek control: the dock has a Seek button and the progress bar takes remote focus. Up from the dock, or Seek, pauses the video and lets Left/Right scroll slowly through it in 5-second steps (hold to keep scrolling). OK plays or pauses at that point, Down returns to the dock. Leaving the bar resumes playback.
-- New in 1.5: Settings are grouped like the sites, in five tabs: Appearance, Playback, Audio & subtitles, Sources, and Library & data. Options that did the same thing are combined: one theme picker, one poster size, one subtitle size, one background box, one subtitle style (size, box, color, outline, sync), one playback speed, one picture and sound group, and one place for source sites and order. The Sources sheet in the player now shows every checked site in its own group - Miruro, MeowTV, Catflix - with a stream count, each working stream as its own row, and a short note when a site has no working stream. Catflix stays visible even when it is down. Watch history is new: every movie and episode you play is saved on this device. The Watch history page (in My List, Account and Settings > Library & data) filters by All, Anime, TV and Movies, sorts newest or oldest, searches, plays, removes single entries, or clears all. Finished episodes move Continue Watching to the next episode, and finished movies leave Continue Watching. Watched episodes show a tick on the detail page and in the player Episodes sheet. New settings: card style, preferred quality, playback speed, subtitle color, outline and sync, site on/off switches, and source order for anime and for movies and TV.
-- New in 1.4: a cleaner player. The dock shows only the controls you use while watching. Speed, player options, upscaler and spatial audio sit in one Settings menu. The top bar shows one source badge and one audio/quality badge. Sheets are narrower, small screens get a bottom sheet, and the audio sheet has Mute. Hero, detail and search labels no longer show source names or raw errors, and Settings audio rows use plain names.
-- New in 1.3: the app keeps the same local address on every start, so your sign-in, My List, Continue Watching and settings stay after the app restarts. On a TV remote, Enter in a sign-in field moves to the next empty field.
-- New in 1.2: a new look for the whole app. The menus, home page, title page, My List, Account, Settings and player take the best parts of Catflix (pure black glass, big rounded shapes, clean bold text, pill buttons), MeowTV (large hero, numbered rails) and Miruro (floating top pill bar, hero pager, glass chips).
-- Built-in player with a slim floating glass dock: progress line with buffer and intro/outro marks, Play/Pause, Seek, -10s, +10s, Next (series), Subtitles, Audio, Quality, Sources, Episodes (series) and Settings. Settings holds Playback speed, Preferred quality, Player options, Upscaler and Spatial audio. Sheets open from the right at 420 px wide, or from the bottom on screens 820 px wide or less.
-- Player features: HLS (hls.js), subtitles (VTT, SRT, ASS; English only; provider tag on each track), English audio auto-pick (multi-audio MPEG-TS files are filtered by the local proxy), slow scrub bar, Mute, quality picker, speed 0.5×–2×, skip intro/outro, auto next episode, GPU upscaler modes, spatial audio modes, automatic source fallback.
-- Catflix account: sign in or create an account inside the app (Account tab). The app talks to Catflix's account server, `backend.catflix.mov`. Video sources stay the same (Miruro, MeowTV, Catflix).
-- Account tab when signed in: profile card (avatar, name, @username, device, session end date), Continue Watching, bookmarks grouped as Anime, TV Shows and Movies, and a "Your settings" panel whose tiles open the matching Settings picker.
-- My List groups bookmarks by kind and shows Continue Watching at the top.
-- Settings tabs: Appearance (theme, accent color, poster size, card style), Playback (speed, auto-skip, autoplay next, next episode timing, preferred quality, upscaler, spatial audio), Audio & subtitles (anime audio, subtitle language, size, background, color, outline, sync), Sources (Miruro, MeowTV and Catflix switches, anime source order, movies and TV source order), and Library & data (watch history, clear Continue Watching, clear watch history, clear My List, account, updates, reset, about). Each option shows an example before you pick it.
-- Watch history: one record per movie or episode you play, newest first. Continue Watching keeps only what is still in progress; when an episode ends, the next episode is marked Next up.
-- Remote-first UI: D-pad navigation, leanback launcher entry, TV banner, full-screen immersive mode.
+- Version 2.0.0 (`versionCode` 20), package `com.yahstream.app`.
+- New package name: this build installs next to ZStream, not over it. The signing key (`android/keystore/zstream.keystore`, alias `zstream`) is the same, so later YahStream builds update in place through the built-in updater.
+- Branding: black and white skull icons and banners (MeowTV style), YahStream name and wordmark.
 
-## Install
+## What is in 2.0
 
-APK: `dist/ZStream.apk` (ZStream 1.6.0, versionCode 10, package `com.zstream.app`, min Android 7.0 / API 24, target API 35). `dist/update.json` holds its size, SHA-256 and release notes for in-app updates. Both files are kept in this repo with the source; the APK is rebuilt and pushed after every change.
+**Look and app shell**
+- Classic Cinecat skin: deep-indigo background, rounded cards, indigo sheets with a drag handle, back chevron, white pill buttons, purple switches and sliders.
+- Top bar with brand, tabs (Home, Anime, Live TV, My List), Search and Settings buttons and the profile avatar. On phones it becomes a bottom navigation bar. On Fire TV the same bar shows and the focus ring is large and bright.
+- Home: greeting and sync line, featured hero, then rails (Continue Watching, Bookmarks, Trending, Popular TV, Now Playing, Anime, Top Rated, Upcoming, Watch History, Popular Movies). Each rail can be turned off, reordered or switched between rails and grid in Settings > Home.
+- Anime tab (Popular, Top rated, Anime movies; Miruro first), Search (All / Movies / TV Shows / Anime filters, recent searches), My List (Continue Watching, Bookmarks, History tabs), Detail page (backdrop, poster, rating, genres, overview, Play / Resume, Bookmark, season picker, episode list or compact number grid, resume line, Miruro match badge, source order note).
+- Live TV tab: MeowTV channel list with search and groups. When MeowTV's live service is down the tab shows a clear error with Retry.
 
-Public download: [GitHub Releases](https://github.com/PENGUWENGU/yahmeinstream/releases/latest). Download `ZStream.apk` from the latest release and install it. The same APK is also at `dist/ZStream.apk` in this repo.
+**Accounts that really sync**
+- Profiles ("Who's watching"): first launch creates a local **Guest** profile; add, rename, pick colors and icons, delete, switch. Each profile keeps its own Catflix and MeowTV sign-ins and its own cached library.
+- Catflix sign in / create account, MeowTV sign in / sign up (the Altcha proof-of-work check is solved in the app).
+- Bookmarks, Continue Watching (progress) and finished watch history are pulled from Catflix and MeowTV and pushed back: adding a bookmark, watching, finishing, removing or clearing changes both the app and the websites. Per-service sync state shows in Account and Sync now forces a pull + push.
+- Miruro account sign-in is blocked by Cloudflare, so Miruro cannot be linked. Miruro anime plays and is saved in the profile's local bookmarks, Continue Watching and history.
 
-Fire TV:
+**Player (old Cinecat sheets)**
+- Dock: progress line with buffer and markers, time, Play/Pause, Seek, -10s, +10s, Next, Subtitles, Audio, Quality, Sources, Episodes, Video, Fill and More. Top bar: back, title, episode line, source and language badges, info, bookmark and Watch Party buttons.
+- Sources sheet: sites in priority order (Miruro for anime; MeowTV, Catflix for movies and TV), streams grouped by source, active stream ticked, single-stream rows switch directly.
+- Episodes sheet: episode list with watched marks, or a compact number grid (setting).
+- Subtitles sheet: Off, English tracks (duplicates merged), Custom subtitles, Sync subtitles to audio (ElevenLabs word timing or audio analysis).
+- Custom subtitles sheet: Native video subtitles, Subtitle delay, Fix capitalization, Text size (50–400 % slider, press the percent for an exact size to 1000 %), Background opacity, Background blur, More style (bold, font, line spacing, vertical position, text color, text outline) and Reset.
+- Video settings sheet: Hold Fullscreen fill mode (Crop / Stretch), Fill mode (Fit / Crop / Stretch), Brightness, Volume booster (boost engine above 100 %), Just this movie / Always for this title, Autoplay, Hover thumbnails, Who's this? (actor lookup), playback speed, upscaler, spatial audio, extended buffering and Reset this title.
+- Quality sheet: 4K, 1080p, 720p, 480p, 360p rows with real availability and a tick on the active level, Automatic quality, and a link to switch source.
+- Watch Party sheet: Private / Public, Host a Watch Party (code + Copy / Leave), Join a Watch Party, Use legacy Watch Party.
+- Audio sheet, Playback speed, Upscaler and Spatial audio sheets.
+- Quality of life: automatic source fallback, resume position kept across fallback sources, HLS, subtitle auto-sync, skip intro/outro, next episode overlay, D-pad Seek mode with 5 second steps.
 
-1. Copy `ZStream.apk` to the device (for example with the Downloader app) or run `adb connect <fire-tv-ip>:5555` then `adb install -r dist/ZStream.apk`.
-2. Allow "Apps from Unknown Sources" for the installer app.
-3. ZStream appears in the Fire TV app row / "Your Apps" with its banner.
+**Customization (Settings, 8 tabs)**
+- Appearance: 8 themes (Midnight Indigo, Violet Dusk, Deep Sea, Emerald, Crimson, Gold, Rose Quartz, Carbon B&W), accent color override, app font, card size and style, low performance mode.
+- Home: home layout editor (show/hide and order rows), compact episodes.
+- Playback: autoplay, auto-skip intro/outro, next episode prompt, preferred quality, automatic quality, hover thumbnails, actor lookup, extended buffering, compact episodes.
+- Subtitles: auto English subtitles, anime SDH only, auto-sync, ElevenLabs key, text size, delay, background, blur, outline, bold, font, line spacing, vertical position, color, fill mode, brightness, volume booster, hold fullscreen mode.
+- Sources & picture: Miruro / MeowTV / Catflix on or off, priority order for anime and for movies and TV, Miruro audio (sub/dub), upscaler, spatial audio.
+- Library & data: counts for the active profile, export and import backups (JSON, no passwords or tokens), clear Continue Watching / history.
+- Updates: installed version, update source, Check for updates, update banner and download progress.
+- About: version, feature list, limits.
 
-Android phone or tablet: copy the APK and install it, or run `adb install -r dist/ZStream.apk`.
+**Accounts and data details**
+- Local storage keys stay `zstream.*`; only visible branding changed.
+- Profiles live in `zstream.profiles.v2`; each profile has its own cache (`zstream.scope.v2.<profile>.…`). Watch data is loaded from Catflix and MeowTV and pushed back, so the cache is for offline use.
+- Catflix: `backend.catflix.mov` (`/users/@me`, bookmarks, progress, watch-history). MeowTV: `api.meowtv.ru` (watchlist, progress). Passwords are never stored; only service tokens are kept in the profile.
+- Finished playback is written to Catflix watch history; in-progress positions use the progress endpoints of both services.
 
-From 1.5.3, updates do not need adb. ZStream checks `https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/update.json` by itself at launch and shows a dot on the gear button when a newer release exists. Open Settings (gear in the corner) > Library & data > Updates and press Check for updates to install. On the first update, allow ZStream to install apps in the device settings screen that opens. To test against your own manifest, run `bun tools/dev_server.mjs` and set Update source to `http://10.0.2.2:8787/update.json` (emulator) or `http://<computer-ip>:8787/update.json` (TV, with `ZS_HOST=0.0.0.0`).
+## Known limits
 
-## App shell
-
-- A floating glass pill bar sits at the top: logo, five tabs (Home, Anime, Search, My List, Account), a sync state dot, a profile chip (or a Sign in button), and a gear button in the corner that opens the Settings page. The active tab is a white pill. On small screens (820 px wide or less) the bar becomes a floating bottom dock.
-- Profiles: when two or more profiles exist, the app opens with "Who's watching?" (profile cards with their Catflix / MeowTV badges, an Add profile card, Manage profiles and Close). The picker also opens from the profile chip and from Account.
-- Settings is a separate page: Back at the top returns to the tab you came from, followed by the five tabs (Appearance, Playback, Audio & subtitles, Sources, Library & data).
-- Home and Anime: a hero carousel with up to five featured titles, glass info chips, Play / More Info / My List buttons, arrow buttons and dots. It moves to the next title every 9 seconds when focus is not on the hero.
-- Home starts with a New & Recommended carousel: wide 16:9 cards in one row with left and right arrow buttons. Then come Continue Watching (when something is in progress) and numbered rails (01, 02, ...). Cards show a type badge, a star rating and, for unfinished titles, a progress bar inside the artwork.
-- My List: a Watch history button, then Continue Watching, then bookmarks grouped under Anime, TV Shows and Movies. An empty list shows a short guide with a Browse Home button.
-- Watch history page: filter chips with counts (All, Anime, TV, Movies), search, newest/oldest sort, rows with poster, title, episode, progress state and time, a Remove button on each row, and Back.
-- Search: results are split into Movies, TV Shows and Anime. Type chips (All, Movies, TV Shows, Anime) with counts filter the list. Miruro anime results get a poster, rating and year from TMDB when the hit has a TMDB id; otherwise they show a letter tile.
-
-## Remote controls
-
-Player:
-
-- When an episode starts, the dock shows for about 4.5 seconds (peek): you see the progress line and only the main controls (Play/Pause, -10s, +10s and Next for series). Focus stays off them so playback starts right away.
-- OK toggles play/pause while no button is focused. Pausing shows the dock with Play focused.
-- Left/Right seek 10 seconds while the dock is hidden. A small symbol in the middle shows what happened.
-- Up shows the dock: Play/Pause, Seek, -10s, +10s, Next (series), Subtitles, Audio, Quality, Sources, Episodes (series), Settings. Down hides it again.
-- Slow scroll through the video: pick Seek in the dock, or press Up to the progress bar. The video pauses, the bar grows a focus ring, and a tip shows the controls. Left/Right move 5 seconds per press; hold the key to keep scrolling slowly (about 5 seconds every 0.15 seconds after a short delay). The video frame and the time change as you move. OK plays or pauses at that point. Down returns to the dock; if the video was playing before you scrubbed, it resumes from the new point.
-- The progress line above the dock shows the current time, the duration, the buffered part, and intro/outro marks when the source has them. With a mouse or touch screen, click or tap it to jump.
-- When the video plays, the dock hides after 5 seconds. Left/Right/Up/Down and OK work again as soon as it is hidden. When paused, it stays.
-- The top bar shows the title, the episode, and at most two short badges: source and audio/quality. Provider names and stream details stay in the Sources sheet. A small dot marks Subtitles when a track is on, and Settings when auto-skip, upscaler or spatial audio is on.
-- Subtitles sheet: live sample, tracks (provider tag and language), text size, background box and Subtitle style (text color, outline, sync). Audio sheet: Mute toggle, "Audio in this video" with the English audio track and a tick when it is active, then other streams by site. Quality sheet: Auto (capped by Preferred quality), the stream's levels and Preferred quality. Sources sheet: every checked site stays as a sticky group header with a badge and count or "No stream"; inside a site, streams are grouped by their source host (Icarus, Cloudflare, Vault 6 Direct, Vidstream, HD, VidPlay, Aphrodite...) with a count, and every stream is its own selectable row (for example Sub / Dub and provider name). A site with no working stream keeps its group and a short note. Episodes sheet marks watched episodes. Settings has Playback speed, Preferred quality, Player options, Upscaler and Spatial audio. A sub-page returns to its parent on Back or Close.
-- Subtitles, audio, quality and source choices close the sheet and bring the dock back with focus on that button. Option toggles, subtitle text size, background, color, outline and sync stay open with focus on the row you pressed. Speed, Preferred quality, Upscaler and Spatial audio choices return to the dock with focus on Settings.
-- Back closes a Settings sub-page → Settings → dock → player → screen, in that order. For a sheet opened from the dock, Back closes it → dock. In app Settings, Back closes an open picker first. On the Watch history page, Back returns to where you opened it. On the home screen Back leaves the app.
-- Media keys: play/pause, rewind (30 s), fast-forward (30 s), next episode.
-- Skip Intro / Skip Outro gets remote focus automatically when it appears.
-- When a stream fails, the player tries the next source by itself. If all fail it shows Retry and Choose source.
-
-App:
-
-- Arrows move focus. OK selects. Exception: while a text box has focus, the TV keyboard takes the arrow keys. In a sign-in or create-account field, Enter (or the keyboard's → key) moves to the next empty field, and the form submits once every field is filled; Back closes the keyboard. In Search, Enter runs the search and focus moves to the first result; Back leaves the Search tab.
-- In Settings, the five tabs sit in one row (they scroll sideways on small screens). Left/Right moves across tabs, Up/Down moves through the rows. Each row has an icon and opens a picker with examples or a short note: theme swatches with mini previews, accent colors with live sample buttons, poster sizes and card styles, subtitle size, background, color, outline and sync with a live sample, and video/audio/source options with a line for each choice.
-- Watch history page: Left/Right moves across filter chips, Up/Down through rows; each row has a Play button and a Remove button. Pressing the title plays the movie or episode and resumes where you stopped.
-- Account tab: make a profile (name, two colors, icon), then connect Catflix and MeowTV. Each service card has Sign in and Create account tabs; MeowTV's Altcha proof-of-work captcha is solved automatically. When connected, the card shows the account, device and session, with its own Sign out button.
-- Account tab, signed in: the profile hero (avatar, name, connected service badges, Last synced, Edit profile, Who's watching?, Sync now), the Catflix and MeowTV cards, Continue Watching, Bookmarks, the "Your settings" tiles, and buttons for Switch profile, New profile and Log out of all accounts. Edit profile opens a dialog to change the name, colors and icon.
-- Settings > Library & data > Updates: Check for updates runs by itself at launch (quiet check, gear button gets a dot when an update is ready) and when the Library tab opens. Press it to check now and install. Update source is optional and only changes the built-in GitHub Releases link to `update.json`, a folder that holds it, or a direct `ZStream.apk` link. During install, a progress dialog shows the download percent, then the Android installer asks you to confirm. Back or Cancel stops a download before it reaches the installer.
+- Miruro account linking is blocked by Cloudflare. Miruro anime catalog and streams still work without a Miruro sign-in.
+- Watch Party works between YahStream windows on the same device (BroadcastChannel + localStorage ping: second window, split screen, another browser profile). The public relay used by "legacy Watch Party" was unreachable during development; that row shows an offline notice.
+- "Who's this? (actor lookup)" shows the top cast of the title from TMDB while paused. It is not face recognition.
+- Live TV depends on MeowTV's channel service, which answered HTTP 500 during this build; the tab is ready and shows Retry.
+- Subtitles and audio are English only. No offline downloads, casting, Trakt or Simkl sync.
+- Fire TV: use Fire OS 7 or newer (WebView Chromium 84+). The JavaScript needs Chromium 80+.
 
 ## Project layout
 
-- `android/assets/www` – UI and logic (HTML, CSS, JS modules), `js/account.js` (profiles and the mega account hub), `js/catflix_account.js` and `js/meowtv_account.js` (service adapters, MeowTV Altcha solver), `js/sync.js` (pull, merge and push watch data to both services), `js/subsync.js` (subtitle auto-sync: ElevenLabs word alignment and audio fallback), `js/endpoints.js` (service addresses; `zstream.endpoints.v1` override for tests), `js/core.js` (settings, scoped store, events), `vendor/hls.min.js`, Catflix engine files, MeowTV decoder wasm.
-- `android/java/com/zstream/app` – `MainActivity` (WebView shell, Back handling, immersive mode, updater bridge), `LocalServer` (loopback HTTP server for assets and the proxy API), `Proxy` (remote fetch, ElevenLabs speech-to-text proxy, HLS proxy with header injection, m3u8 rewrite, MPEG-TS audio track filter, Range pass-through), `TsAudio` (MPEG-TS audio track picker for the proxy), `AppUpdater` (update download, checksum, APK checks, package installer), `UpdateReceiver` (installer status events).
-- `android/res` – launcher icons, TV banner, theme.
-- `android/keystore/zstream.keystore` – local signing key, alias `zstream` (not in this repo). Keep the key and its password safe; updates must use the same key. The build reads the password from `ZS_KS_PASS` or the local file `android/keystore/keystore.pass`.
-- `tools/dev_server.mjs` – desktop dev server with the same API as `LocalServer`: run `bun tools/dev_server.mjs` and open http://127.0.0.1:8787/ (uses port `ZS_PORT`, default 8787; also serves `dist/update.json` and `dist/ZStream.apk` for in-app update tests). It also has in-memory mock Catflix and MeowTV services under `/mock/catflix` and `/mock/meowtv` (point the app at them with `localStorage.setItem("zstream.endpoints.v1", JSON.stringify({catflix: location.origin + "/mock/catflix", meowtv: location.origin + "/mock/meowtv"}))`) and the ElevenLabs proxy `POST /api/elevenlabs/transcribe` (env `ELEVENLABS_API_KEY`, `ELEVENLABS_API_URL`, `ELEVENLABS_MODEL`). `tools/ts_audio.mjs` is the JavaScript twin of `TsAudio.java`.
-- `tools/build_apk.sh` – builds and signs the APK without Gradle, and writes `dist/update.json` with the version, size and SHA-256 checksum for in-app updates. `tools/make_update_manifest.py` creates the manifest. `dist/ZStream.apk` and `dist/update.json` belong together on the update host. The default `apkUrl` points at the latest GitHub Release asset.
-- `screenshots/` – app screenshots (open `screenshots/index.html` for the gallery with captions).
-- `scrape_miruro.py`, `scrape_meowtv.mjs`, `scrape_catflix.mjs` – source scrapers used to study the three sites.
+- `android/assets/www/js/app.js` – app shell, home, anime, search, my list, detail, playback start, modals, input and keys.
+- `pages.js` – account, settings, live TV, updates UI. `updater.js` – update manifest, download and install bridge. `watchparty.js` – same-device party transport.
+- `core.js` – settings, themes, store, icons. `player.js` – player core (HLS, subtitles, dock, input). `player_sheets.js` – old-style sheet builder and all sheets. `player_extras.js` – fill/brightness/boost, quality, actor card, hover thumbnails, watch party, native subtitles.
+- `account.js`, `catflix_account.js`, `meowtv_account.js`, `sync.js` – profiles, service adapters and two-way sync.
+- `miruro.js`, `meowtv.js`, `catflix.js`, `resolver.js`, `tmdb.js`, `subtitles.js`, `subsync.js`, `audiofx.js`, `spatial.js`, `upscaler.js`, `upscaler_shader.js` – sources and playback helpers.
+- `android/assets/www/css/app.css` – the full Cinecat-style skin, themes and responsive / low-performance rules.
+- `android/java/com/yahstream/app` – `MainActivity`, `LocalServer`, `Proxy`, `TsAudio`, `AppUpdater`, `UpdateReceiver` (WebView shell, loopback server and proxy API, updater bridge `YahStreamUpdater`).
+- `android/res` – skull launcher icons, TV banners, strings. `android/keystore` – local signing key.
+- `tools/build_apk.sh` – builds and signs `dist/YahStream.apk` and writes `dist/update.json` (default `apkUrl`: `https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/YahStream.apk`).
+- `tools/dev_server.mjs` – desktop dev server with the same API as `LocalServer` (port `ZS_PORT`, default 8787) and mock Catflix / MeowTV endpoints.
+- `scrape_miruro.py`, `scrape_meowtv.mjs`, `scrape_catflix.mjs` and `*_sources.json` – site study scripts and findings.
 
 ## Build
 
-Needs JDK 17, Android build-tools 15 (aapt2, zipalign, d8, apksigner) and the Android 35 platform jar. `tools/build_apk.sh` looks for them under `$ZS_TOOLS` (default `/tmp/zs-tools`):
+Needs JDK 17, Android build-tools 35 and the Android 35 platform jar under `$ZS_TOOLS` (default `/tmp/zs-tools`): `bt/android-15`, `pf/android-35`, `jdk/jdk-17*`. Run:
 
 ```
-$ZS_TOOLS/bt/android-15/{aapt2.exe|aapt2, zipalign, lib/d8.jar, lib/apksigner.jar}
-$ZS_TOOLS/pf/android-35/android.jar
-$ZS_TOOLS/jdk/jdk-17*/bin/{java, javac, jar, keytool}
+ZS_TOOLS=/tmp/zs-tools PYTHON=python3 bash tools/build_apk.sh
 ```
 
-Run `bash tools/build_apk.sh` (it also needs Python 3 for `tools/package_apk.py`, which packs `classes.dex` and `assets/` into the APK). The signed APK is written to `dist/ZStream.apk` and the update manifest to `dist/update.json`. Keep the same signing key in `android/keystore/zstream.keystore` so installed copies can update. The key and password are not committed: set `ZS_KS_PASS` or put the password in `android/keystore/keystore.pass` before building. After every build, commit and push `dist/ZStream.apk`, `dist/ZStream.apk.idsig`, `dist/update.json`, the `build/android` files and the source, so the repo always holds the latest APK.
+The script writes `dist/YahStream.apk` and `dist/update.json`. Defaults: `VERSION_CODE=20`, `VERSION_NAME=2.0.0`. The signing key is `android/keystore/zstream.keystore` (alias `zstream`); the password comes from `ZS_KS_PASS` or `android/keystore/keystore.pass` (not committed).
 
-To try updates locally, run `bun tools/dev_server.mjs`; it serves `dist/update.json` and `dist/ZStream.apk` at `/update.json` and `/ZStream.apk` (for an emulator, use `http://10.0.2.2:8787/update.json` as the Update source). For a TV on the same network, start it with `ZS_HOST=0.0.0.0` and use `http://<computer-ip>:8787/update.json`. The optional build variables are `VERSION_CODE`, `VERSION_NAME`, `UPDATE_NOTES`, and `ZS_APK_URL` (default `https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/ZStream.apk`). To publish, create a GitHub Release tagged with the version (for example `v1.6.0`) and upload `dist/ZStream.apk` and `dist/update.json` as assets. Mark it as the latest release. Installed copies then update from `https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/update.json`; the default build variables are `VERSION_CODE=10`, `VERSION_NAME=1.6.0`.
+Dev server: `bun tools/dev_server.mjs` and open `http://127.0.0.1:8787/`. For a TV on the same network use `ZS_HOST=0.0.0.0`.
 
-## Notes and limits
-
-- Not included in 1.6.0: live TV channels, watch party, forum or comments, offline downloads, AniList/MyAnimeList sync, 3D, Debrid links and extensions. These need extra servers, accounts or site access that ZStream does not have. The 1.6 features work on the device with the current Miruro, MeowTV and Catflix sources.
-- Mega account: profiles live in `localStorage` (`zstream.profiles.v2`). Each profile has a per-profile cache (`zstream.scope.v2.<profile>.mylist`, `.progress`, `.history`). Watch data is loaded from the connected Catflix and MeowTV accounts and pushed back to both, so the cache is only for offline use. Settings stay on this device. The account hub sends the Catflix username/password/device to `backend.catflix.mov`, and the MeowTV email/username/password to `api.meowtv.ru`, both over HTTPS. Passwords are not stored; only the service tokens are kept in the profile.
-- Subtitle auto-sync: the ElevenLabs key is stored on this device (`zstream.settings.v1`, `elevenLabsKey`) and sent only to ElevenLabs through the local proxy. Without a key the player uses speech-energy analysis of the recorded chunk, which is less precise. On streams where the browser cannot capture audio (`captureStream` / `MediaRecorder` unavailable) the sheet shows a message and manual Subtitle sync still works.
-- Subtitle sync results are saved per subtitle file in `zstream.subsync.v1` and applied again when the same file loads.
-- APK signing: the 1.6.0 APK in `dist/` is signed with a new key created for this build (`android/keystore/zstream.keystore`, not in Git; the key that signed 1.5.3 is not in this repo). Android rejects an update signed with a different key, so a device with 1.5.3 or older must uninstall it once and install 1.6.0. Later builds in this workspace reuse the same key, so in-app updates work from 1.6.0 on. If you sign with your own key, replace `android/keystore/zstream.keystore` and `keystore.pass` before building.
-- In-app updates: automatic checks use `https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/update.json` at launch and when Settings > Library & data opens (at most every 6 hours). A custom Update source, if set, must be HTTP or HTTPS. `update.json` fields are `versionCode`, `versionName`, `apkUrl` (relative to the manifest or a full URL), `sha256`, `size`, and optional `notes`. The APK must have a higher versionCode and the same signing key as the installed app. Android and Fire TV show their own install confirmation, and the first update asks for permission to install apps.
-- Subtitles are English only. Audio: the player picks English when the video has several language tracks, and the Audio menu offers only the English track. A stream that has no English track falls back to its first track and shows that language in the top bar. MeowTV streams labelled in other languages are left out.
-- Fire TV: use Fire OS 7 or newer (Android 9+, WebView Chromium 84 or newer). The app's JavaScript needs Chromium 80+ (`??` and optional chaining), so Fire OS 5/6 devices with older WebViews are not supported even though minSdk is 24.
-- Catflix and Miruro media hosts are sometimes blocked by local networks or ISPs. The player then falls back to the next source automatically.
-- Catflix sources come from the Catflix web engine bundled in `android/assets/www/catflix`.
-- The app serves its pages from a fixed local port (24123) so saved sign-in and settings stay after the app restarts. If that port is busy it tries 24124 to 24130 and then a random port; on such a fallback port the app starts with empty local data for that session.
-- If `catflix.mov` is blocked on your network, the account server may still work because it uses a different host name.
+Publish: push `main`, create a GitHub Release tagged with the version (for example `v2.0.0`), upload `dist/YahStream.apk` and `dist/update.json`, and mark it latest. Installed copies read `https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/update.json`.

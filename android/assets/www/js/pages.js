@@ -1,0 +1,1548 @@
+// Pages beyond the main catalog: Account, Settings, Live TV and the Updates UI.
+// app.js calls these render functions and sends data-act clicks to the matching
+// handle*Action functions.
+import {
+  store,
+  esc,
+  icon,
+  toast,
+  APP_VERSION,
+  THEMES,
+  ACCENTS,
+  CARD_SIZES,
+  CARD_STYLES,
+  APP_FONTS,
+  SUB_FONTS,
+  SUB_COLORS,
+  FILL_MODES,
+  HOME_SECTION_DEFS,
+  UPSCALER_MODES,
+  SPATIAL_MODES,
+  QUALITY_PREFS,
+  SPEED_STEPS,
+  SWITCH_WHEN_STEPS,
+  SOURCE_FIRST_ANIME,
+  SOURCE_FIRST_TV,
+  DEFAULT_UPDATE_URL,
+  applySubtitleStyle,
+  optionName,
+} from "./core.js";
+import { account, PROFILE_ICONS, PROFILE_COLORS, profileIconMarkup } from "./account.js";
+import { sync } from "./sync.js";
+import { httpJson } from "./api.js";
+import { updaterInfo, fetchUpdateManifest, startUpdateInstall, normalizeUpdateSource, formatBytes, setUpdateProgressHandler } from "./updater.js";
+
+const $ = (sel, root = document) => root.querySelector(sel);
+const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+// ---------------------------------------------------------------------------
+// Small helpers
+// ---------------------------------------------------------------------------
+
+export function timeAgo(ts) {
+  const t = Number(ts) || 0;
+  if (!t) return "";
+  const s = Math.max(0, Math.floor((Date.now() - t) / 1000));
+  if (s < 45) return "just now";
+  if (s < 3600) return `${Math.round(s / 60)} min ago`;
+  if (s < 86400) return `${Math.round(s / 3600)} h ago`;
+  if (s < 7 * 86400) return `${Math.round(s / 86400)} d ago`;
+  return new Date(t).toLocaleDateString();
+}
+
+export function avatarHtml(profile, size = 44) {
+  const p = profile || {};
+  const a = /^#[0-9a-f]{6}$/i.test(String(p.colorA || "")) ? p.colorA : "#ff8a2a";
+  const b = /^#[0-9a-f]{6}$/i.test(String(p.colorB || "")) ? p.colorB : "#0a54ff";
+  const ic = Math.round(size * 0.56);
+  return (
+    `<span class="avatar" style="width:${size}px;height:${size}px;background:linear-gradient(135deg, ${a}, ${b})">` +
+    `<svg viewBox="0 0 24 24" width="${ic}" height="${ic}" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${profileIconMarkup(p.icon)}</svg></span>`
+  );
+}
+
+function ui(state) {
+  if (!state.accountUi) {
+    state.accountUi = {
+      cfMode: "login",
+      mwMode: "login",
+      busy: false,
+      busySvc: "",
+      cfError: "",
+      cfMsg: "",
+      mwError: "",
+      mwMsg: "",
+      edit: null,
+      error: "",
+    };
+  }
+  return state.accountUi;
+}
+
+function syncStateText(svcState) {
+  if (svcState === "ok") return "Synced";
+  if (svcState === "syncing") return "Syncing…";
+  if (svcState === "error") return "Error";
+  return "Off";
+}
+
+function boolValue(key) {
+  const s = store.settings;
+  const defTrue = ["autoplayNext", "autoQuality", "subSdhOnly", "subAutoSync", "subBgBlur", "useMiruro", "useMeowTV", "useCatflix", "hoverThumbs"];
+  if (key === "subLang") return s.subLang !== "off";
+  if (defTrue.includes(key)) return s[key] !== false;
+  return !!s[key];
+}
+
+const CYCLE_KEYS = {
+  switchWhen: { list: SWITCH_WHEN_STEPS, fmt: (v) => `${v} s before the end`, label: "Next episode prompt" },
+  speed: { list: SPEED_STEPS, fmt: (v) => (Number(v) === 1 ? "1× (Normal)" : `${v}×`), label: "Default playback speed" },
+  qualityPref: { list: ["auto", "2160", "1080", "720", "480", "360"], fmt: (v) => (v === "auto" ? "Auto" : v === "2160" ? "4K" : `${v}p`), label: "Preferred quality" },
+  animeSourceFirst: { list: SOURCE_FIRST_ANIME.map((x) => x.id), fmt: (v) => (SOURCE_FIRST_ANIME.find((x) => x.id === v) || {}).name || v, label: "Anime priority" },
+  tvSourceFirst: { list: SOURCE_FIRST_TV.map((x) => x.id), fmt: (v) => (SOURCE_FIRST_TV.find((x) => x.id === v) || {}).name || v, label: "Movies & TV priority" },
+  miruroAudio: { list: ["sub", "dub"], fmt: (v) => (v === "dub" ? "English dub first" : "Sub first"), label: "Miruro audio" },
+  upscaler: { list: UPSCALER_MODES.map((x) => x.id), fmt: (v) => optionName(UPSCALER_MODES, v), label: "Upscaler" },
+  spatial: { list: SPATIAL_MODES.map((x) => x.id), fmt: (v) => optionName(SPATIAL_MODES, v), label: "Spatial audio" },
+};
+
+async function runSync(app, { silent = true } = {}) {
+  try {
+    await sync.syncNow({ silent: true });
+  } catch {}
+  if (!silent) toast("Sync finished");
+}
+
+// ---------------------------------------------------------------------------
+// Account page
+// ---------------------------------------------------------------------------
+
+function switchRow(iconName, title, desc, on) {
+  return (
+    `<div class="set-row">` +
+    `<span class="set-ico">${icon(iconName)}</span>` +
+    `<span class="set-text"><span class="set-label">${esc(title)}</span>${desc ? `<span class="set-desc">${esc(desc)}</span>` : ""}</span>` +
+    `<span class="switch${on ? " on" : ""}" aria-hidden="true"><i></i></span>` +
+    `</div>`
+  );
+}
+
+export function renderAccount(app) {
+  const state = app.state;
+  const u = ui(state);
+  const profiles = account.profiles;
+  const active = account.active();
+  const st = sync.status || { services: {} };
+  const cfOn = account.catflixConnected;
+  const mwOn = account.meowtvConnected;
+
+  const profileChips = profiles
+    .map((p) => {
+      const on = active && p.id === active.id;
+      const dots = `${p.services.catflix ? `<i class="svc-dot catflix" title="Catflix"></i>` : ""}${p.services.meowtv ? `<i class="svc-dot meowtv" title="MeowTV"></i>` : ""}`;
+      return `<button type="button" class="profile-chip${on ? " active" : ""}" data-act="switch-profile" data-id="${esc(p.id)}">${avatarHtml(p, 44)}<span class="pc-name">${esc(p.name)}</span><span class="pc-dots">${dots || `<i class="svc-dot off"></i>`}</span></button>`;
+    })
+    .join("");
+
+  let editorHtml = "";
+  if (u.edit) {
+    const ed = u.edit;
+    editorHtml =
+      `<div class="profile-editor"><div class="pe-head">${ed.mode === "new" ? "New profile" : "Edit profile"}</div>` +
+      `<label class="field"><span class="field-label">Profile name</span><input id="pf-name" class="field-input" type="text" maxlength="24" value="${esc(ed.name || "")}" autocomplete="off"></label>` +
+      `<div class="pe-row"><span class="field-label">Color</span><div class="swatches">` +
+      PROFILE_COLORS.map((c) => `<button type="button" class="swatch${ed.colorA === c.id ? " active" : ""}" data-act="pf-color" data-color="${esc(c.id)}" style="--sw:${esc(c.id)}" aria-label="${esc(c.name)}"></button>`).join("") +
+      `</div></div>` +
+      `<div class="pe-row"><span class="field-label">Icon</span><div class="icon-picks">` +
+      PROFILE_ICONS.map((ic) => `<button type="button" class="icon-pick${ed.icon === ic.id ? " active" : ""}" data-act="pf-icon" data-icon="${esc(ic.id)}" aria-label="${esc(ic.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${profileIconMarkup(ic.id)}</svg></button>`).join("") +
+      `</div></div>` +
+      `<div class="row-actions"><button type="button" class="btn" data-act="pf-cancel">Cancel</button>` +
+      (ed.mode === "edit" ? `<button type="button" class="btn danger-ghost" data-act="pf-delete">Delete profile</button>` : "") +
+      `<button type="button" class="btn primary" data-act="pf-save">Save profile</button></div></div>`;
+  } else if (active) {
+    editorHtml = `<div class="active-profile"><span class="ap-hello">Watching as <strong>${esc(active.name)}</strong></span><button type="button" class="btn small" data-act="pf-edit">${icon("edit")} Edit profile</button></div>`;
+  }
+
+  const statusLine = cfOn || mwOn ? (st.state === "syncing" ? "Syncing your library…" : st.lastSync ? `Last synced ${timeAgo(st.lastSync)}` : "Not synced yet") : "Connect a service to sync your library.";
+
+  const cfForm =
+    u.cfMode === "register"
+      ? `<label class="field"><span class="field-label">Username</span><input id="cf-user" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="3–32 letters, numbers, . _ -"></label>` +
+        `<label class="field"><span class="field-label">Password</span><input id="cf-pass" class="field-input" type="password" autocomplete="new-password" placeholder="At least 8 characters"></label>` +
+        `<label class="field"><span class="field-label">Confirm password</span><input id="cf-pass2" class="field-input" type="password" autocomplete="new-password"></label>`
+      : `<label class="field"><span class="field-label">Username</span><input id="cf-user" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Your Catflix username"></label>` +
+        `<label class="field"><span class="field-label">Password</span><input id="cf-pass" class="field-input" type="password" autocomplete="current-password" placeholder="Your Catflix password"></label>`;
+
+  const mwForm =
+    u.mwMode === "signup"
+      ? `<label class="field"><span class="field-label">Email</span><input id="mw-email" class="field-input" type="email" autocomplete="email" autocapitalize="none" spellcheck="false"></label>` +
+        `<label class="field"><span class="field-label">Username</span><input id="mw-user" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"></label>` +
+        `<label class="field"><span class="field-label">Display name</span><input id="mw-name" class="field-input" type="text" autocomplete="name"></label>` +
+        `<label class="field"><span class="field-label">Password</span><input id="mw-pass" class="field-input" type="password" autocomplete="new-password"></label>`
+      : `<label class="field"><span class="field-label">Email or username</span><input id="mw-id" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="You@example.com or username"></label>` +
+        `<label class="field"><span class="field-label">Password</span><input id="mw-pass" class="field-input" type="password" autocomplete="current-password"></label>`;
+
+  return (
+    `<section class="view page account-view">` +
+    `<div class="page-head"><h1 class="page-title">Account</h1><p class="page-lead">Profiles, connected services and sync for your bookmarks, Continue Watching and watch history.</p></div>` +
+    // Profiles
+    `<div class="panel"><div class="panel-title">${icon("user")}<span>Who’s watching</span></div>` +
+    `<div class="profile-row">${profileChips}<button type="button" class="profile-chip add" data-act="profile-add"><span class="avatar add-art">${icon("plus")}</span><span class="pc-name">Add profile</span></button></div>` +
+    editorHtml +
+    `</div>` +
+    // Sync panel
+    `<div class="panel"><div class="panel-title">${icon("refresh")}<span>Sync</span><span class="panel-side">${esc(statusLine)}</span></div>` +
+    `<div class="sync-services">` +
+    `<div class="sync-svc"><span class="svc-dot catflix"></span><span>Catflix</span><span class="sync-pill ${esc(st.services && st.services.catflix ? st.services.catflix : "off")}">${esc(cfOn ? syncStateText(st.services && st.services.catflix) : "Not connected")}</span></div>` +
+    `<div class="sync-svc"><span class="svc-dot meowtv"></span><span>MeowTV</span><span class="sync-pill ${esc(st.services && st.services.meowtv ? st.services.meowtv : "off")}">${esc(mwOn ? syncStateText(st.services && st.services.meowtv) : "Not connected")}</span></div>` +
+    `</div>` +
+    (st.error ? `<p class="form-error">${esc(st.error)}</p>` : "") +
+    `<p class="panel-note">Bookmarks, Continue Watching and history are pulled from your connected accounts and pushed back when you add, play or finish something. Changes made on the websites show up here after a sync.</p>` +
+    `<div class="row-actions"><button type="button" class="btn primary" data-act="sync-now"${u.busy || (st.state === "syncing") ? " disabled" : ""}>${icon("refresh")} ${st.state === "syncing" ? "Syncing…" : "Sync now"}</button></div>` +
+    `</div>` +
+    // Catflix
+    `<div class="panel service-panel"><div class="svc-head"><span class="svc-logo catflix" aria-hidden="true">C</span><div class="svc-info"><div class="svc-name">Catflix</div><div class="svc-desc">catflix.mov · bookmarks, Continue Watching, watch history</div></div><span class="svc-state ${cfOn ? "ok" : "off"}">${cfOn ? "Connected" : "Not connected"}</span></div>` +
+    (cfOn
+      ? `<div class="svc-account"><div><div class="svc-user">${esc((account.catflix.user && (account.catflix.user.nickname || account.catflix.user.username)) || active.name)}</div><div class="svc-sub">Sign in active${account.device ? ` · ${esc(account.device)}` : ""}</div></div><button type="button" class="btn" data-act="cf-signout"${u.busy ? " disabled" : ""}>Sign out</button></div>`
+      : `<div class="seg-row" role="tablist">` +
+        `<button type="button" class="seg-btn${u.cfMode === "login" ? " active" : ""}" data-act="cf-mode" data-mode="login" role="tab">Sign in</button>` +
+        `<button type="button" class="seg-btn${u.cfMode === "register" ? " active" : ""}" data-act="cf-mode" data-mode="register" role="tab">Create account</button>` +
+        `</div>` +
+        `<div class="form-grid">${cfForm}<label class="field"><span class="field-label">Device name</span><input id="cf-device" class="field-input" type="text" maxlength="32" value="${esc(account.deviceName())}"></label></div>` +
+        (u.cfError ? `<p class="form-error" role="alert">${esc(u.cfError)}</p>` : "") +
+        (u.cfMsg ? `<p class="form-ok">${esc(u.cfMsg)}</p>` : "") +
+        `<div class="row-actions"><button type="button" class="btn primary" data-act="cf-submit"${u.busy ? " disabled" : ""}>${u.busy && u.busySvc === "catflix" ? "Please wait…" : u.cfMode === "register" ? "Create Catflix account" : "Sign in to Catflix"}</button></div>` +
+        `<p class="panel-note">Use the same username and password as catflix.mov.</p>`) +
+    `</div>` +
+    // MeowTV
+    `<div class="panel service-panel"><div class="svc-head"><span class="svc-logo meowtv" aria-hidden="true">M</span><div class="svc-info"><div class="svc-name">MeowTV</div><div class="svc-desc">meowtv.ru · watchlist, Continue Watching, watch progress</div></div><span class="svc-state ${mwOn ? "ok" : "off"}">${mwOn ? "Connected" : "Not connected"}</span></div>` +
+    (mwOn
+      ? `<div class="svc-account"><div><div class="svc-user">${esc((account.meowtv.user && (account.meowtv.user.displayName || account.meowtv.user.username || account.meowtv.user.email)) || active.name)}</div><div class="svc-sub">${esc((account.meowtv.user && account.meowtv.user.email) || "Signed in")}</div></div><button type="button" class="btn" data-act="mw-signout"${u.busy ? " disabled" : ""}>Sign out</button></div>`
+      : `<div class="seg-row" role="tablist">` +
+        `<button type="button" class="seg-btn${u.mwMode === "login" ? " active" : ""}" data-act="mw-mode" data-mode="login" role="tab">Sign in</button>` +
+        `<button type="button" class="seg-btn${u.mwMode === "signup" ? " active" : ""}" data-act="mw-mode" data-mode="signup" role="tab">Create account</button>` +
+        `</div>` +
+        `<div class="form-grid">${mwForm}</div>` +
+        (u.mwError ? `<p class="form-error" role="alert">${esc(u.mwError)}</p>` : "") +
+        (u.mwMsg ? `<p class="form-ok">${esc(u.mwMsg)}</p>` : "") +
+        `<div class="row-actions"><button type="button" class="btn primary" data-act="mw-submit"${u.busy ? " disabled" : ""}>${u.busy && u.busySvc === "meowtv" ? "Please wait…" : u.mwMode === "signup" ? "Create MeowTV account" : "Sign in to MeowTV"}</button></div>` +
+        `<p class="panel-note">Use the same account as meowtv.ru. The sign-in is protected by a small proof-of-work check.</p>`) +
+    `</div>` +
+    // Miruro
+    `<div class="panel service-panel"><div class="svc-head"><span class="svc-logo miruro" aria-hidden="true">M</span><div class="svc-info"><div class="svc-name">Miruro</div><div class="svc-desc">miruro.cx · anime streams, subtitles, skip times</div></div><span class="svc-state off">Streaming only</span></div>` +
+    `<p class="panel-note">Miruro account sign-in is protected by Cloudflare and cannot be linked from the app. Miruro anime still plays, and Miruro picks are saved in this profile’s bookmarks, Continue Watching and history.</p></div>` +
+    // Danger zone
+    `<div class="panel"><div class="panel-title">${icon("logout")}<span>Session</span></div>` +
+    `<p class="panel-note">Sign out of every connected service on all profiles of this device. Your local bookmarks and history stay in each profile.</p>` +
+    `<div class="row-actions"><button type="button" class="btn danger-ghost" data-act="signout-all"${u.busy || !account.hasAny ? " disabled" : ""}>Sign out of all services</button></div></div>` +
+    `<div class="footer-space"></div></section>`
+  );
+}
+
+export async function handleAccountAction(act, el, app) {
+  const u = ui(app.state);
+  const active = account.active();
+  switch (act) {
+    case "switch-profile": {
+      if (u.busy || !el.dataset.id || el.dataset.id === account.activeId) return true;
+      account.selectProfile(el.dataset.id);
+      store.switchScope(account.scopeId());
+      sync.reset();
+      u.cfError = u.mwError = u.cfMsg = u.mwMsg = "";
+      u.edit = null;
+      app.go("home");
+      const p = account.active();
+      if (p && (p.services.catflix || p.services.meowtv)) runSync(app);
+      return true;
+    }
+    case "profile-add": {
+      if (u.busy) return true;
+      const n = account.profiles.length;
+      const p = account.addProfile({ name: `Viewer ${n + 1}` });
+      store.switchScope(account.scopeId());
+      sync.reset();
+      u.edit = { mode: "new", id: p.id, name: p.name, colorA: p.colorA, colorB: p.colorB, icon: p.icon };
+      app.render({ focus: "#pf-name" });
+      return true;
+    }
+    case "pf-edit": {
+      if (!active) return true;
+      u.edit = { mode: "edit", id: active.id, name: active.name, colorA: active.colorA, colorB: active.colorB, icon: active.icon };
+      app.render({ focus: "#pf-name" });
+      return true;
+    }
+    case "pf-cancel": {
+      if (u.edit && u.edit.mode === "new") {
+        // Remove the empty profile again if the user cancels right away.
+        account.removeProfile(u.edit.id);
+        store.switchScope(account.scopeId());
+        sync.reset();
+      }
+      u.edit = null;
+      app.render();
+      return true;
+    }
+    case "pf-color": {
+      if (!u.edit) return true;
+      const nameEl = $("#pf-name");
+      if (nameEl) u.edit.name = nameEl.value;
+      u.edit.colorA = el.dataset.color || u.edit.colorA;
+      const idx = PROFILE_COLORS.findIndex((c) => c.id === u.edit.colorA);
+      u.edit.colorB = PROFILE_COLORS[(idx + 2) % PROFILE_COLORS.length].id;
+      u.edit.keepFocus = "pf-color:" + u.edit.colorA;
+      app.render({ focus: `[data-act="pf-color"][data-color="${u.edit.colorA}"]` });
+      return true;
+    }
+    case "pf-icon": {
+      if (!u.edit) return true;
+      const nameEl = $("#pf-name");
+      if (nameEl) u.edit.name = nameEl.value;
+      u.edit.icon = el.dataset.icon || u.edit.icon;
+      app.render({ focus: `[data-act="pf-icon"][data-icon="${u.edit.icon}"]` });
+      return true;
+    }
+    case "pf-save": {
+      if (!u.edit) return true;
+      const nameEl = $("#pf-name");
+      const name = String((nameEl && nameEl.value) || u.edit.name || "").trim();
+      if (!name) {
+        toast("Type a profile name");
+        if (nameEl) nameEl.focus();
+        return true;
+      }
+      account.updateProfile(u.edit.id, { name, colorA: u.edit.colorA, colorB: u.edit.colorB, icon: u.edit.icon });
+      u.edit = null;
+      toast("Profile saved");
+      app.render();
+      return true;
+    }
+    case "pf-delete": {
+      if (!u.edit) return true;
+      const id = u.edit.id;
+      const name = u.edit.name || "this profile";
+      app.modal.confirm({
+        title: `Delete ${name}?`,
+        body: "Its local bookmarks, Continue Watching and history on this device are removed. Your online accounts are not deleted.",
+        okLabel: "Delete profile",
+        danger: true,
+        onOk: () => {
+          account.removeProfile(id);
+          store.switchScope(account.scopeId());
+          sync.reset();
+          u.edit = null;
+          toast("Profile deleted");
+          app.render();
+        },
+      });
+      return true;
+    }
+    case "cf-mode": {
+      u.cfMode = el.dataset.mode === "register" ? "register" : "login";
+      u.cfError = "";
+      u.cfMsg = "";
+      app.render({ focus: `[data-act="cf-mode"][data-mode="${u.cfMode}"]` });
+      return true;
+    }
+    case "mw-mode": {
+      u.mwMode = el.dataset.mode === "signup" ? "signup" : "login";
+      u.mwError = "";
+      u.mwMsg = "";
+      app.render({ focus: `[data-act="mw-mode"][data-mode="${u.mwMode}"]` });
+      return true;
+    }
+    case "cf-submit": {
+      if (u.busy) return true;
+      const register = u.cfMode === "register";
+      const username = String(($("#cf-user") || {}).value || "").trim();
+      const password = String(($("#cf-pass") || {}).value || "");
+      const confirmPw = String(($("#cf-pass2") || {}).value || "");
+      const device = String(($("#cf-device") || {}).value || "").trim() || account.deviceName();
+      u.cfError = "";
+      u.cfMsg = "";
+      if (!username) {
+        u.cfError = "Type your Catflix username.";
+        app.render({ focus: "#cf-user" });
+        return true;
+      }
+      if (!password) {
+        u.cfError = "Type your Catflix password.";
+        app.render({ focus: "#cf-pass" });
+        return true;
+      }
+      if (register && password.length < 8) {
+        u.cfError = "Password must be at least 8 characters.";
+        app.render({ focus: "#cf-pass" });
+        return true;
+      }
+      if (register && password !== confirmPw) {
+        u.cfError = "The passwords do not match.";
+        app.render({ focus: "#cf-pass2" });
+        return true;
+      }
+      u.cfUser = username;
+      u.busy = true;
+      u.busySvc = "catflix";
+      app.render();
+      try {
+        await account.signInCatflix({ mode: u.cfMode, username, password, device });
+        u.busy = false;
+        u.busySvc = "";
+        u.cfMsg = "Signed in. Loading bookmarks, Continue Watching and history…";
+        app.render();
+        await runSync(app);
+        u.cfMsg = "";
+        toast("Catflix connected. Your library is synced.", 3600);
+        app.render();
+      } catch (e) {
+        u.busy = false;
+        u.busySvc = "";
+        u.cfError = (e && e.message) || "Sign in failed.";
+        app.render({ focus: "#cf-user" });
+      }
+      return true;
+    }
+    case "cf-signout": {
+      if (u.busy) return true;
+      u.busy = true;
+      u.busySvc = "catflix";
+      app.render();
+      try {
+        await account.signOutCatflix();
+      } catch {}
+      u.busy = false;
+      u.busySvc = "";
+      sync.reset();
+      toast("Catflix signed out");
+      app.render();
+      return true;
+    }
+    case "mw-submit": {
+      if (u.busy) return true;
+      const signup = u.mwMode === "signup";
+      u.mwError = "";
+      u.mwMsg = "";
+      const fail = (msg, focus) => {
+        u.mwError = msg;
+        app.render({ focus });
+        return true;
+      };
+      let args;
+      if (signup) {
+        const email = String(($("#mw-email") || {}).value || "").trim();
+        const username = String(($("#mw-user") || {}).value || "").trim();
+        const displayName = String(($("#mw-name") || {}).value || "").trim();
+        const password = String(($("#mw-pass") || {}).value || "");
+        if (!email || !username || !password) return fail("Fill in email, username and password.", !email ? "#mw-email" : !username ? "#mw-user" : "#mw-pass");
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail("Type a valid email address.", "#mw-email");
+        if (password.length < 8) return fail("Password must be at least 8 characters.", "#mw-pass");
+        args = { email, username, displayName: displayName || username, password };
+      } else {
+        const identifier = String(($("#mw-id") || {}).value || "").trim();
+        const password = String(($("#mw-pass") || {}).value || "");
+        if (!identifier || !password) return fail("Type your MeowTV email (or username) and password.", !identifier ? "#mw-id" : "#mw-pass");
+        args = { identifier, password };
+      }
+      u.busy = true;
+      u.busySvc = "meowtv";
+      app.render();
+      try {
+        if (signup) await account.signUpMeowTV(args);
+        else await account.signInMeowTV(args);
+        u.busy = false;
+        u.busySvc = "";
+        u.mwMsg = "Signed in. Loading your MeowTV watchlist and progress…";
+        app.render();
+        await runSync(app);
+        u.mwMsg = "";
+        toast("MeowTV connected. Your library is synced.", 3600);
+        app.render();
+      } catch (e) {
+        u.busy = false;
+        u.busySvc = "";
+        u.mwError = (e && e.message) || "Sign in failed.";
+        app.render({ focus: "#mw-id" });
+      }
+      return true;
+    }
+    case "mw-signout": {
+      if (u.busy) return true;
+      u.busy = true;
+      u.busySvc = "meowtv";
+      app.render();
+      try {
+        await account.signOutMeowTV();
+      } catch {}
+      u.busy = false;
+      u.busySvc = "";
+      sync.reset();
+      toast("MeowTV signed out");
+      app.render();
+      return true;
+    }
+    case "signout-all": {
+      if (u.busy) return true;
+      app.modal.confirm({
+        title: "Sign out of all services?",
+        body: "Every profile on this device is signed out of Catflix and MeowTV. Local bookmarks and history stay on this device.",
+        okLabel: "Sign out everywhere",
+        danger: true,
+        onOk: async () => {
+          u.busy = true;
+          app.render();
+          try {
+            await account.logoutAll();
+          } catch {}
+          u.busy = false;
+          sync.reset();
+          toast("Signed out of all services");
+          app.render();
+        },
+      });
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Settings page
+// ---------------------------------------------------------------------------
+
+const SETTINGS_TABS = [
+  { id: "appearance", name: "Appearance", icon: "palette" },
+  { id: "home", name: "Home", icon: "home" },
+  { id: "playback", name: "Playback", icon: "play" },
+  { id: "subtitles", name: "Subtitles", icon: "cc" },
+  { id: "sources", name: "Sources & picture", icon: "layers" },
+  { id: "data", name: "Library & data", icon: "download" },
+  { id: "updates", name: "Updates", icon: "refresh" },
+  { id: "about", name: "About", icon: "info" },
+];
+
+function toggleRow(key, label, desc) {
+  return (
+    `<button type="button" class="set-row" data-act="set-toggle" data-key="${esc(key)}">` +
+    `<span class="set-text"><span class="set-label">${esc(label)}</span>${desc ? `<span class="set-desc">${esc(desc)}</span>` : ""}</span>` +
+    `<span class="switch${boolValue(key) ? " on" : ""}" aria-hidden="true"><i></i></span></button>`
+  );
+}
+
+function cycleRow(key, desc = "") {
+  const c = CYCLE_KEYS[key];
+  const cur = store.settings[key];
+  return (
+    `<button type="button" class="set-row" data-act="set-cycle" data-key="${esc(key)}">` +
+    `<span class="set-text"><span class="set-label">${esc(c.label)}</span>${desc ? `<span class="set-desc">${esc(desc)}</span>` : ""}</span>` +
+    `<span class="set-val">${esc(c.fmt(cur))} ${icon("next")}</span></button>`
+  );
+}
+
+function segRow(key, label, options, desc = "") {
+  const cur = store.settings[key];
+  return (
+    `<div class="set-block"><div class="set-block-head"><span class="set-label">${esc(label)}</span>${desc ? `<span class="set-desc">${esc(desc)}</span>` : ""}</div>` +
+    `<div class="seg-wrap">` +
+    options
+      .map((o) => `<button type="button" class="seg-btn${cur === o.id ? " active" : ""}" data-act="set-seg" data-key="${esc(key)}" data-value="${esc(o.id)}">${esc(o.name || o.label)}</button>`)
+      .join("") +
+    `</div></div>`
+  );
+}
+
+function rangeRow(key, label, min, max, step, fmt, note = "") {
+  const val = rangeValue(key);
+  return (
+    `<div class="set-block range-block"><div class="set-block-head"><span class="set-label">${esc(label)}</span><span class="val-text" data-range-val="${esc(key)}">${esc(fmt(val))}</span></div>` +
+    `<input type="range" class="sheet-range" data-setting-range="${esc(key)}" min="${min}" max="${max}" step="${step}" value="${val}" aria-label="${esc(label)}">` +
+    (note ? `<p class="block-note">${esc(note)}</p>` : "") +
+    `</div>`
+  );
+}
+
+function rangeValue(key) {
+  const s = store.settings;
+  if (key === "subBg") return Math.round((Number(s.subBg) || 0) * 100);
+  return s[key];
+}
+
+function rangeFmt(key, v) {
+  switch (key) {
+    case "subSize":
+      return `${Math.round(v)}%`;
+    case "subBg":
+      return `${Math.round(v)}%`;
+    case "subLineSp":
+      return `${Number(v).toFixed(2)}×`;
+    case "subVPos":
+      return `+${Math.round(v)}%`;
+    case "brightness":
+      return `${Math.round(v)}%`;
+    case "volumeBoost":
+      return `${Math.round(v)}%${v > 100 ? ` (+${(20 * Math.log10(v / 100)).toFixed(1)} dB)` : ""}`;
+    default:
+      return String(v);
+  }
+}
+
+export function handleSettingRange(key, raw, done, app) {
+  const s = store.settings;
+  const v = Number(raw);
+  if (!Number.isFinite(v)) return false;
+  switch (key) {
+    case "subSize":
+      s.subSize = Math.max(50, Math.min(1000, Math.round(v)));
+      break;
+    case "subBg":
+      s.subBg = Math.max(0, Math.min(100, Math.round(v))) / 100;
+      break;
+    case "subLineSp":
+      s.subLineSp = Math.round(v * 100) / 100;
+      break;
+    case "subVPos":
+      s.subVPos = Math.round(v);
+      break;
+    case "brightness":
+      s.brightness = Math.round(v);
+      break;
+    case "volumeBoost":
+      s.volumeBoost = Math.round(v);
+      break;
+    default:
+      return false;
+  }
+  store.saveSettings();
+  if (key.startsWith("sub")) applySubtitleStyle();
+  const label = $(`[data-range-val="${key}"]`);
+  if (label) label.textContent = rangeFmt(key, v);
+  return true;
+}
+
+function settingsAppearance() {
+  const s = store.settings;
+  return (
+    `<div class="panel"><div class="panel-title">${icon("palette")}<span>Theme</span></div><div class="theme-grid">` +
+    THEMES.map(
+      (t) =>
+        `<button type="button" class="theme-tile${s.theme === t.id ? " active" : ""}" data-act="theme" data-id="${esc(t.id)}" style="--t-bg:${t.bg};--t-surface:${t.surface};--t-surface2:${t.surface2};--t-accent:${t.accent}">` +
+        `<span class="tt-preview"><i class="tt-bar"></i><i class="tt-card"></i><i class="tt-card"></i><i class="tt-pill"></i></span><span class="tt-name">${esc(t.name)}</span></button>`
+    ).join("") +
+    `</div></div>` +
+    `<div class="panel"><div class="panel-title">${icon("drop")}<span>Accent color</span></div><div class="swatches">` +
+    ACCENTS.map(
+      (a) =>
+        `<button type="button" class="swatch dark${(s.accent || "") === a.id ? " active" : ""}" data-act="accent" data-id="${esc(a.id)}" style="--sw:${esc(a.id || "#a877ff")}" aria-label="${esc(a.name)}" title="${esc(a.name)}">${a.id ? "" : `<i>auto</i>`}</button>`
+    ).join("") +
+    `</div><p class="panel-note">Theme default follows the theme. Pick a color to override it everywhere.</p>` +
+    segRow("appFont", "App font", APP_FONTS, "The typeface used across the app.") +
+    segRow("cardStyle", "Card style", CARD_STYLES, "Minimal hides badges and ratings on posters.") +
+    segRow("cardSize", "Poster size", CARD_SIZES.map((c) => ({ id: c.id, name: c.name }))) +
+    segRow("viewMode", "Home layout", [{ id: "rails", name: "Rows" }, { id: "grid", name: "Grid" }], "Rows scroll sideways; Grid wraps cards like a poster wall.") +
+    `</div>` +
+    `<div class="panel">` +
+    toggleRow("lowPerf", "Low performance mode", "Turns off blur, shadows and extra animation. Helpful on older Fire TV sticks and phones.") +
+    `</div>`
+  );
+}
+
+function settingsHome() {
+  const s = store.settings;
+  const hidden = new Set(s.homeHidden || []);
+  const order = s.homeSections || HOME_SECTION_DEFS.map((d) => d.id);
+  const defs = Object.fromEntries(HOME_SECTION_DEFS.map((d) => [d.id, d]));
+  const rows = order
+    .map((id, i) => {
+      const d = defs[id];
+      if (!d) return "";
+      const isHidden = hidden.has(id);
+      return (
+        `<div class="home-row${isHidden ? " is-off" : ""}">` +
+        `<button type="button" class="home-toggle" data-act="home-toggle" data-id="${esc(id)}" aria-pressed="${!isHidden}">` +
+        `<span class="set-label">${esc(d.name)}</span><span class="home-state">${isHidden ? "Hidden" : "Shown"}</span></button>` +
+        `<button type="button" class="icon-chip" data-act="home-up" data-id="${esc(id)}"${i === 0 ? " disabled" : ""} aria-label="Move ${esc(d.name)} up">${icon("up")}</button>` +
+        `<button type="button" class="icon-chip" data-act="home-down" data-id="${esc(id)}"${i === order.length - 1 ? " disabled" : ""} aria-label="Move ${esc(d.name)} down">${icon("down")}</button>` +
+        `</div>`
+      );
+    })
+    .join("");
+  return (
+    `<div class="panel"><div class="panel-title">${icon("home")}<span>Home layout</span></div>` +
+    `<p class="panel-note">Turn home rows on or off and change their order. Continue Watching, Bookmarks and History show real account data for the active profile.</p>` +
+    `<div class="home-list">${rows}</div></div>`
+  );
+}
+
+function settingsPlayback() {
+  return (
+    `<div class="panel"><div class="panel-title">${icon("play")}<span>Playback</span></div>` +
+    toggleRow("autoplayNext", "Autoplay next episode", "Play the next episode when one finishes.") +
+    toggleRow("autoSkip", "Auto-skip intros and outros", "Jump past intro and outro marks without asking. Miruro and TheIntroDB provide the times.") +
+    cycleRow("switchWhen", "When the Next episode card appears near the end.") +
+    cycleRow("speed", "Speed for new videos. You can still change it in the player.") +
+    cycleRow("qualityPref", "Preferred quality. Automatic quality adapts up to this level.") +
+    toggleRow("autoQuality", "Automatic quality", "Adapt to your connection. Turn off to lock the chosen level.") +
+    toggleRow("extendedBuffering", "Extended buffering", "Larger HLS buffers for slow connections. Uses more memory.") +
+    toggleRow("compactEpisodes", "Compact episode list", "Show episodes as a grid of numbers instead of full rows.") +
+    `</div>` +
+    `<div class="panel"><div class="panel-title">${icon("fill")}<span>Picture defaults</span></div>` +
+    segRow("fillMode", "Fill mode", FILL_MODES, "Fit keeps the whole picture. Crop trims edges to fill. Stretch fills without trimming.") +
+    segRow("holdFill", "Hold Fullscreen: fill mode", [{ id: "crop", name: "Crop" }, { id: "stretch", name: "Stretch" }], "Used by the Fill button in the player. Crop trims the edges; Stretch fills the screen without trimming but changes proportions.") +
+    rangeRow("brightness", "Brightness", 40, 160, 5, (v) => `${Math.round(v)}%`) +
+    rangeRow("volumeBoost", "Volume booster", 100, 300, 5, (v) => `${Math.round(v)}%${v > 100 ? ` (+${(20 * Math.log10(v / 100)).toFixed(1)} dB)` : ""}`, "Boost engine: idle (starts above 100%). Works with spatial audio.") +
+    `<p class="panel-note">The player’s Video settings sheet can override fill, brightness and volume for just one title or for every viewing of a title.</p></div>`
+  );
+}
+
+function settingsSubtitles() {
+  const s = store.settings;
+  return (
+    `<div class="panel"><div class="panel-title">${icon("cc")}<span>Subtitles</span></div>` +
+    toggleRow("subLang", "English subtitles by default", "Load the best English subtitle automatically when a stream has one.") +
+    toggleRow("subSdhOnly", "Anime SDH subtitles only", "Prefer hearing-impaired tracks for anime, the way Cinecat did.") +
+    toggleRow("subAutoSync", "Auto-sync subtitles", "Listen to the audio and line up the subtitles (ElevenLabs word timing, or on-device audio analysis).") +
+    toggleRow("subNative", "Native video subtitles", "Use subtitles built into the stream instead of the overlay.") +
+    `</div>` +
+    `<div class="panel"><div class="panel-title">${icon("text")}<span>Subtitle style</span></div>` +
+    rangeRow("subSize", "Text size", 50, 1000, 5, (v) => `${Math.round(v)}%`, "Any size from 50% to 1000%.") +
+    rangeRow("subBg", "Background opacity", 0, 100, 1, (v) => `${Math.round(v)}%`) +
+    toggleRow("subBgBlur", "Background blur", "Blur the picture behind the subtitle text.") +
+    rangeRow("subLineSp", "Line spacing", 0.8, 2, 0.05, (v) => `${Number(v).toFixed(2)}×`) +
+    rangeRow("subVPos", "Vertical position", 0, 40, 1, (v) => `+${Math.round(v)}%`, "Raises the subtitles from the bottom of the player.") +
+    segRow("subFont", "Font", SUB_FONTS) +
+    toggleRow("subBold", "Bold text") +
+    toggleRow("subFixCaps", "Fix capitalization", "Turn ALL CAPS subtitle lines into normal sentence case.") +
+    toggleRow("subOutline", "Text outline", "Dark edge so text reads on bright scenes.") +
+    `<div class="set-block"><div class="set-block-head"><span class="set-label">Text color</span></div><div class="swatches">` +
+    SUB_COLORS.map((c) => `<button type="button" class="swatch${s.subColor === c.id ? " active" : ""}" data-act="sub-color" data-color="${esc(c.id)}" style="--sw:${esc(c.id)}" aria-label="${esc(c.name)}" title="${esc(c.name)}"></button>`).join("") +
+    `</div></div>` +
+    `<div class="row-actions"><button type="button" class="btn" data-act="reset-substyle">Reset subtitle style</button></div>` +
+    `</div>` +
+    `<div class="panel"><div class="panel-title">${icon("wand")}<span>ElevenLabs (optional)</span></div>` +
+    `<label class="field"><span class="field-label">ElevenLabs API key</span><input id="set-el-key" class="field-input" type="password" autocomplete="off" spellcheck="false" placeholder="Paste a key for word-level sync" value="${esc(s.elevenLabsKey || "")}"></label>` +
+    `<p class="panel-note">The key stays on this device. Without a key, subtitle sync still runs with audio analysis on the device.</p>` +
+    `<div class="row-actions"><button type="button" class="btn" data-act="save-el-key">Save key</button></div></div>`
+  );
+}
+
+function settingsSources() {
+  return (
+    `<div class="panel"><div class="panel-title">${icon("layers")}<span>Sites</span></div>` +
+    toggleRow("useMiruro", "Miruro", "miruro.cx · anime streams, subtitles and skip times.") +
+    toggleRow("useMeowTV", "MeowTV", "meowtv.ru · movies, TV and anime streams.") +
+    toggleRow("useCatflix", "Catflix", "catflix.mov · movies and TV streams.") +
+    cycleRow("animeSourceFirst", "Which site is asked first for anime.") +
+    cycleRow("tvSourceFirst", "Which site is asked first for movies and TV.") +
+    cycleRow("miruroAudio", "Miruro audio track to look for first.") +
+    `</div>` +
+    `<div class="panel"><div class="panel-title">${icon("wand")}<span>Picture and sound</span></div>` +
+    cycleRow("upscaler", "Real-time upscaling and sharpening in the player.") +
+    cycleRow("spatial", "Spatial audio and sound modes in the player.") +
+    `<p class="panel-note">Both are applied live in the player and can be changed there from More or Video settings.</p></div>`
+  );
+}
+
+function settingsData() {
+  const cont = store.continueList().length;
+  const list = store.myList.length;
+  const hist = store.historyList().length;
+  const active = account.active();
+  return (
+    `<div class="panel"><div class="panel-title">${icon("download")}<span>Library & data</span><span class="panel-side">${esc(active ? active.name : "Guest")}</span></div>` +
+    `<div class="stat-grid"><div class="stat"><b>${cont}</b><span>Continue Watching</span></div><div class="stat"><b>${list}</b><span>Bookmarks</span></div><div class="stat"><b>${hist}</b><span>History entries</span></div></div>` +
+    `<p class="panel-note">Data shown here belongs to the active profile. With a connected account it is a live copy of the account library; the sync panel shows the state of Catflix and MeowTV.</p>` +
+    `<div class="row-actions"><button type="button" class="btn" data-act="clear-progress"${cont ? "" : " disabled"}>Clear Continue Watching</button><button type="button" class="btn" data-act="clear-history"${hist ? "" : " disabled"}>Clear watch history</button></div>` +
+    `</div>` +
+    `<div class="panel"><div class="panel-title">${icon("layers")}<span>Backup</span></div>` +
+    `<p class="panel-note">Export this device’s library and settings as JSON, or paste a backup to restore it. Account passwords and tokens are never included.</p>` +
+    `<div class="row-actions"><button type="button" class="btn" data-act="export-backup">Export backup</button><button type="button" class="btn" data-act="import-backup">Import backup</button></div></div>` +
+    `<div class="panel"><div class="panel-title">${icon("trash")}<span>Reset</span></div>` +
+    `<p class="panel-note">Reset settings and clear bookmarks, Continue Watching and history of this profile. Connected accounts are updated on the next sync.</p>` +
+    `<div class="row-actions"><button type="button" class="btn danger-ghost" data-act="reset-all">Reset everything</button></div></div>`
+  );
+}
+
+function settingsUpdates(app) {
+  const info = updaterInfo();
+  const u = app.state.updates || {};
+  const avail = u.available;
+  const source = store.update.url || "";
+  return (
+    `<div class="panel"><div class="panel-title">${icon("refresh")}<span>Updates</span></div>` +
+    `<div class="set-row static"><span class="set-text"><span class="set-label">Installed version</span><span class="set-desc">YahStream ${esc(info.versionName || APP_VERSION)}${info.versionCode ? ` · build ${info.versionCode}` : " · browser preview"}</span></span></div>` +
+    `<div class="set-row static"><span class="set-text"><span class="set-label">Last checked</span><span class="set-desc">${store.update.lastCheck ? esc(timeAgo(store.update.lastCheck)) : "Not checked yet"}</span></span></div>` +
+    `<div class="set-row static"><span class="set-text"><span class="set-label">Update source</span><span class="set-desc">${esc(source || DEFAULT_UPDATE_URL)}</span></span></div>` +
+    (avail
+      ? `<div class="update-banner"><div><b>YahStream ${esc(avail.versionName)} is ready</b><span>${avail.size ? `${esc(formatBytes(avail.size))} · ` : ""}You have ${esc(info.versionName || APP_VERSION)}.</span></div><button type="button" class="btn primary" data-act="install-update">Install update</button></div>`
+      : "") +
+    `<div class="row-actions"><button type="button" class="btn primary" data-act="check-updates"${u.checking ? " disabled" : ""}>${u.checking ? "Checking…" : "Check for updates"}</button><button type="button" class="btn" data-act="edit-update-source">Change source</button>${source ? `<button type="button" class="btn" data-act="reset-update-source">Use default</button>` : ""}</div>` +
+    `<p class="panel-note">New versions come from GitHub releases (PENGUWENGU/yahmeinstream). The app downloads the APK, checks its signature and checksum, then opens the Android installer. Your profiles and synced accounts stay the same.</p>` +
+    `</div>`
+  );
+}
+
+function settingsAbout() {
+  return (
+    `<div class="panel about-panel"><div class="about-brand"><img class="about-logo" src="img/icon.png" alt=""><div><div class="about-name">YahStream</div><div class="about-ver">Version ${esc(APP_VERSION)} · classic Cinecat style</div></div></div>` +
+    `<p class="panel-note">One streaming hub for three sites: Miruro (anime), MeowTV (movies, TV, anime and live TV) and Catflix (movies and TV). Catalog, posters and cast come from TMDB.</p></div>` +
+    `<div class="panel"><div class="panel-title">${icon("check")}<span>What’s inside</span></div><ul class="about-list">` +
+    [
+      "Classic bottom-sheet player: Sources, Quality, Audio, Subtitles, Episodes, Video settings, Watch Party and More.",
+      "Continue Watching, Bookmarks and History that really load from and save to Catflix and MeowTV.",
+      "Anime first: Miruro search, episode lists, SDH subtitles, intro/outro skip times and sub/dub choice.",
+      "Custom subtitles: delay, capitalization fix, exact size up to 1000%, opacity, blur, font, spacing, position and colours.",
+      "Video settings: fill mode (Fit, Crop, Stretch), hold-fullscreen fill, brightness, volume boost, autoplay, hover thumbnails and cast overlay.",
+      "Real-time upscaler and spatial audio, autoplay next, auto-skip, extended buffering and per-title overrides.",
+      "Profiles (Who’s watching), phone and Fire TV / Android TV layouts with D-pad navigation, themes, fonts, home layout editor and backups.",
+      "Automatic updates from GitHub releases with checksum and signature checks.",
+    ]
+      .map((t) => `<li>${esc(t)}</li>`)
+      .join("") +
+    `</ul></div>` +
+    `<div class="panel"><div class="panel-title">${icon("info")}<span>Good to know</span></div><ul class="about-list limits">` +
+    [
+      "Watch Party syncs YahStream windows on the same device (second window, split screen or another browser profile) with a private code or the public room. The old Catflix party relay is offline, so “legacy Watch Party” is not available.",
+      "Miruro sign-in is behind Cloudflare and is not linked in the app; Miruro streams still work.",
+      "“Who’s this?” shows the title’s cast index while paused; it does not scan faces in the video.",
+      "Native downloads, casting to a TV and Simkl/Trakt sync are not part of this build.",
+    ]
+      .map((t) => `<li>${esc(t)}</li>`)
+      .join("") +
+    `</ul></div>`
+  );
+}
+
+export function renderSettings(app) {
+  const tab = SETTINGS_TABS.some((t) => t.id === app.state.settingsTab) ? app.state.settingsTab : "appearance";
+  let body = "";
+  if (tab === "appearance") body = settingsAppearance();
+  else if (tab === "home") body = settingsHome();
+  else if (tab === "playback") body = settingsPlayback();
+  else if (tab === "subtitles") body = settingsSubtitles();
+  else if (tab === "sources") body = settingsSources();
+  else if (tab === "data") body = settingsData();
+  else if (tab === "updates") body = settingsUpdates(app);
+  else body = settingsAbout();
+  return (
+    `<section class="view page settings-view">` +
+    `<div class="page-head"><h1 class="page-title">Settings</h1><p class="page-lead">Make YahStream yours: how it looks, what plays, how subtitles read and where your data lives.</p></div>` +
+    `<div class="set-tabs" role="tablist">` +
+    SETTINGS_TABS.map((t) => `<button type="button" class="set-tab${tab === t.id ? " active" : ""}" data-act="set-tab" data-tab="${t.id}" role="tab" aria-selected="${tab === t.id}">${icon(t.icon)}<span>${esc(t.name)}</span></button>`).join("") +
+    `</div>` +
+    body +
+    `<div class="footer-space"></div></section>`
+  );
+}
+
+function resetSubtitleStyleToDefault() {
+  const s = store.settings;
+  s.subDelay = 0;
+  s.subFixCaps = false;
+  s.subSize = 100;
+  s.subBg = 0.85;
+  s.subBgBlur = true;
+  s.subBold = false;
+  s.subFont = "default";
+  s.subLineSp = 1;
+  s.subVPos = 0;
+  s.subColor = "#ffffff";
+  s.subOutline = true;
+  s.subNative = false;
+  store.saveSettings();
+  applySubtitleStyle();
+}
+
+function backupData() {
+  return JSON.stringify(
+    {
+      app: "YahStream",
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      settings: store.settings,
+      myList: store.myList,
+      progress: store.progress,
+      history: store.history,
+    },
+    null,
+    2
+  );
+}
+
+function importBackup(text) {
+  let data;
+  try {
+    data = JSON.parse(String(text || ""));
+  } catch {
+    return { ok: false, error: "The backup is not valid JSON." };
+  }
+  if (!data || typeof data !== "object" || (data.app !== "YahStream" && !data.settings && !data.myList)) {
+    return { ok: false, error: "This does not look like a YahStream backup." };
+  }
+  const list = Array.isArray(data.myList) ? data.myList.filter((x) => x && x.key) : [];
+  const progress = data.progress && typeof data.progress === "object" && !Array.isArray(data.progress) ? data.progress : {};
+  const history = data.history && typeof data.history === "object" && !Array.isArray(data.history) ? data.history : {};
+  // Merge: backup entries fill gaps; newer local entries win.
+  const mergedList = [...store.myList];
+  for (const it of list) if (!mergedList.some((x) => x.key === it.key)) mergedList.push(it);
+  const mergedProgress = { ...progress, ...store.progress };
+  for (const [k, v] of Object.entries(progress)) {
+    const local = store.progress[k];
+    if (local && (local.updatedAt || 0) >= (v.updatedAt || 0)) mergedProgress[k] = local;
+    else mergedProgress[k] = v;
+  }
+  const mergedHistory = { ...history };
+  for (const [k, v] of Object.entries(store.history)) {
+    const old = mergedHistory[k];
+    if (!old || (v.updatedAt || 0) >= (old.updatedAt || 0)) mergedHistory[k] = v;
+  }
+  store.replaceData({ myList: mergedList, progress: mergedProgress, history: mergedHistory });
+  if (data.settings && typeof data.settings === "object") {
+    const cur = store.settings;
+    for (const k of Object.keys(cur)) {
+      if (k === "titlePrefs") {
+        if (data.settings.titlePrefs && typeof data.settings.titlePrefs === "object") cur.titlePrefs = { ...cur.titlePrefs, ...data.settings.titlePrefs };
+        continue;
+      }
+      if (data.settings[k] !== undefined) cur[k] = data.settings[k];
+    }
+    store.saveSettings();
+    applySubtitleStyle();
+  }
+  return { ok: true, list: list.length, history: Object.keys(history).length };
+}
+
+function homeMove(id, dir, app) {
+  const s = store.settings;
+  const order = s.homeSections.slice();
+  const i = order.indexOf(id);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= order.length) return;
+  [order[i], order[j]] = [order[j], order[i]];
+  s.homeSections = order;
+  store.saveSettings();
+  app.render({ focus: `[data-act="home-${dir < 0 ? "up" : "down"}"][data-id="${id}"]` });
+}
+
+export async function handleSettingsAction(act, el, app) {
+  const s = store.settings;
+  switch (act) {
+    case "set-tab": {
+      const t = el.dataset.tab;
+      if (!SETTINGS_TABS.some((x) => x.id === t) || t === app.state.settingsTab) return true;
+      app.state.settingsTab = t;
+      app.render({ focus: `[data-act="set-tab"][data-tab="${t}"]` });
+      return true;
+    }
+    case "theme": {
+      s.theme = el.dataset.id;
+      store.saveSettings();
+      app.render({ focus: `[data-act="theme"][data-id="${s.theme}"]` });
+      return true;
+    }
+    case "accent": {
+      s.accent = s.accent === el.dataset.id ? "" : el.dataset.id || "";
+      store.saveSettings();
+      app.render({ focus: `[data-act="accent"][data-id="${s.accent}"]` });
+      return true;
+    }
+    case "set-toggle": {
+      const key = el.dataset.key;
+      if (key === "subLang") s.subLang = s.subLang === "off" ? "en" : "off";
+      else s[key] = !boolValue(key);
+      store.saveSettings();
+      if (key === "lowPerf") toast(s.lowPerf ? "Low performance mode on" : "Low performance mode off");
+      app.render({ focus: `[data-act="set-toggle"][data-key="${key}"]` });
+      return true;
+    }
+    case "set-cycle": {
+      const key = el.dataset.key;
+      const c = CYCLE_KEYS[key];
+      if (!c) return true;
+      const i = c.list.indexOf(s[key]);
+      s[key] = c.list[(i + 1) % c.list.length];
+      store.saveSettings();
+      app.render({ focus: `[data-act="set-cycle"][data-key="${key}"]` });
+      return true;
+    }
+    case "set-seg": {
+      const key = el.dataset.key;
+      const v = el.dataset.value;
+      if (!(key in s)) return true;
+      s[key] = v;
+      store.saveSettings();
+      app.render({ focus: `[data-act="set-seg"][data-key="${key}"][data-value="${v}"]` });
+      return true;
+    }
+    case "sub-color": {
+      s.subColor = el.dataset.color || "#ffffff";
+      store.saveSettings();
+      applySubtitleStyle();
+      app.render({ focus: `[data-act="sub-color"][data-color="${s.subColor}"]` });
+      return true;
+    }
+    case "reset-substyle": {
+      resetSubtitleStyleToDefault();
+      toast("Subtitle style reset");
+      app.render();
+      return true;
+    }
+    case "save-el-key": {
+      const inp = $("#set-el-key");
+      s.elevenLabsKey = String((inp && inp.value) || "").trim().slice(0, 200);
+      store.saveSettings();
+      toast(s.elevenLabsKey ? "ElevenLabs key saved" : "ElevenLabs key removed");
+      app.render();
+      return true;
+    }
+    case "home-toggle": {
+      const id = el.dataset.id;
+      const hidden = new Set(s.homeHidden || []);
+      if (hidden.has(id)) hidden.delete(id);
+      else hidden.add(id);
+      if (hidden.size >= (s.homeSections || []).length) {
+        toast("Keep at least one home row visible");
+        return true;
+      }
+      s.homeHidden = Array.from(hidden);
+      store.saveSettings();
+      app.render({ focus: `[data-act="home-toggle"][data-id="${id}"]` });
+      return true;
+    }
+    case "home-up":
+      homeMove(el.dataset.id, -1, app);
+      return true;
+    case "home-down":
+      homeMove(el.dataset.id, 1, app);
+      return true;
+    case "clear-progress": {
+      app.modal.confirm({
+        title: "Clear Continue Watching?",
+        body: "Unfinished positions are removed from this profile and from connected accounts on the next sync. Watch history stays.",
+        okLabel: "Clear Continue Watching",
+        danger: true,
+        onOk: () => {
+          store.clearProgress();
+          toast("Continue Watching cleared");
+          app.render();
+        },
+      });
+      return true;
+    }
+    case "clear-history": {
+      app.modal.confirm({
+        title: "Clear watch history?",
+        body: "Every history entry of this profile is removed and deleted from connected accounts on the next sync.",
+        okLabel: "Clear history",
+        danger: true,
+        onOk: () => {
+          store.clearHistory();
+          toast("Watch history cleared");
+          app.render();
+        },
+      });
+      return true;
+    }
+    case "reset-all": {
+      app.modal.confirm({
+        title: "Reset everything?",
+        body: "Settings go back to defaults and this profile’s bookmarks, Continue Watching and history are cleared. Connected accounts are updated on the next sync.",
+        okLabel: "Reset everything",
+        danger: true,
+        onOk: () => {
+          store.clearAll();
+          app.render();
+          toast("YahStream reset to defaults");
+        },
+      });
+      return true;
+    }
+    case "export-backup": {
+      const text = backupData();
+      app.modal.open(
+        `<div class="kicker">Backup</div><h2 class="modal-title">Export backup</h2>` +
+          `<p class="modal-status">Copy this text or download it as a file. Keep it safe: it holds this profile’s library and your settings, but no passwords or tokens.</p>` +
+          `<textarea id="backup-text" class="modal-textarea" rows="9" readonly>${esc(text)}</textarea>` +
+          `<div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="download-backup">Download JSON</button></div>`,
+        { kind: "backup", focus: "#backup-text" }
+      );
+      return true;
+    }
+    case "download-backup": {
+      const ta = $("#backup-text");
+      const text = (ta && ta.value) || backupData();
+      try {
+        const blob = new Blob([text], { type: "application/json" });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement("a");
+        a.href = url;
+        a.download = `yahstream-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 4000);
+        toast("Backup file created");
+      } catch {
+        toast("Could not create the file. Copy the text instead.");
+      }
+      return true;
+    }
+    case "import-backup": {
+      app.modal.open(
+        `<div class="kicker">Backup</div><h2 class="modal-title">Import backup</h2>` +
+          `<p class="modal-status">Paste the text of a YahStream backup. Entries that are missing here are added; newer local entries are kept.</p>` +
+          `<textarea id="import-text" class="modal-textarea" rows="9" placeholder="{ &quot;app&quot;: &quot;YahStream&quot;, ... }"></textarea>` +
+          `<p class="form-error" id="import-error" role="alert" hidden></p>` +
+          `<div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Cancel</button><button type="button" class="btn primary" data-act="do-import">Import</button></div>`,
+        { kind: "backup", focus: "#import-text" }
+      );
+      return true;
+    }
+    case "do-import": {
+      const ta = $("#import-text");
+      const err = $("#import-error");
+      const res = importBackup(ta ? ta.value : "");
+      if (!res.ok) {
+        if (err) {
+          err.hidden = false;
+          err.textContent = res.error;
+        }
+        return true;
+      }
+      app.modal.close();
+      toast(`Backup imported: ${res.list} bookmarks and ${res.history} history entries checked`);
+      app.render();
+      return true;
+    }
+    case "check-updates": {
+      await checkUpdates(app, { quiet: false });
+      return true;
+    }
+    case "install-update": {
+      const avail = app.state.updates && app.state.updates.available;
+      if (!avail) return true;
+      const res = startUpdateInstall(avail);
+      if (!res.ok) {
+        app.modal.open(
+          `<div class="kicker">Updates</div><h2 class="modal-title">Updates on Android only</h2><p class="modal-status">${esc(res.error)}</p><div class="modal-actions"><button type="button" class="btn primary" data-act="upd-close">Close</button></div>`,
+          { kind: "update", focus: '[data-act="upd-close"]' }
+        );
+        return true;
+      }
+      showUpdateProgress({ state: "downloading", progress: 0 }, app);
+      return true;
+    }
+    case "edit-update-source": {
+      openUpdateSourceModal(app, false);
+      return true;
+    }
+    case "reset-update-source": {
+      store.update.url = "";
+      store.saveUpdate();
+      toast("Update source set to the GitHub default");
+      app.render();
+      return true;
+    }
+    default:
+      return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Updates UI
+// ---------------------------------------------------------------------------
+
+let updateApp = null;
+
+export function initUpdates(app) {
+  updateApp = app;
+  app.state.updates = app.state.updates || { available: null, checking: false, active: null, notifiedCode: 0 };
+  setUpdateProgressHandler((ev) => {
+    if (updateApp && updateApp.state.modal && updateApp.state.modal.kind === "update" && updateApp.state.modal.progressStage) {
+      showUpdateProgress(ev, updateApp);
+    }
+  });
+}
+
+function openUpdateSourceModal(app, fromCheck) {
+  const current = store.update.url || "";
+  app.modal.open(
+    `<div class="kicker">Updates</div><h2 class="modal-title">Update source</h2>` +
+      `<p class="modal-status">Updates are checked automatically from GitHub releases. You only need a link here if you host your own update.json (or the folder that holds update.json and YahStream.apk).</p>` +
+      `<label class="field"><span class="field-label">Update link</span><input class="field-input" id="update-url-input" type="url" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${esc(DEFAULT_UPDATE_URL || "https://example.com/yahstream/update.json")}" value="${esc(current)}"></label>` +
+      `<p class="form-error" id="update-source-error" role="alert" hidden></p>` +
+      `<div class="modal-actions">${DEFAULT_UPDATE_URL && current ? `<button type="button" class="btn" data-act="upd-source-reset">Use default</button>` : ""}<button type="button" class="btn" data-act="upd-close">Cancel</button><button type="button" class="btn primary" data-act="upd-source-save">Save</button></div>`,
+    { kind: "update-source", focus: "#update-url-input" }
+  );
+  app.state.updates.afterSource = !!fromCheck;
+}
+
+export async function checkUpdates(app, { quiet = false } = {}) {
+  const u = app.state.updates;
+  if (u.checking) return;
+  const info = updaterInfo();
+  const source = normalizeUpdateSource(store.updateUrl());
+  if (!source) {
+    if (!quiet) openUpdateSourceModal(app, true);
+    return;
+  }
+  u.checking = true;
+  if (!quiet) {
+    app.modal.open(
+      `<div class="kicker">Updates</div><h2 class="modal-title">Checking for updates</h2><p class="modal-status">Looking for a newer version of YahStream…</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Cancel</button></div>`,
+      { kind: "update", focus: '[data-act="upd-close"]', busy: true }
+    );
+  }
+  if (app.state.tab === "settings") app.render();
+  const res = await fetchUpdateManifest();
+  u.checking = false;
+  if (!res.ok) {
+    if (quiet) {
+      if (app.state.tab === "settings") app.render();
+      return;
+    }
+    app.modal.open(
+      `<div class="kicker">Updates</div><h2 class="modal-title">Could not check for updates</h2><p class="modal-status">${esc(res.error)}</p><p class="modal-status">Updates are checked by themselves, so try again when the device is online. You can also change the update link.</p>` +
+        `<div class="modal-actions"><button type="button" class="btn" data-act="upd-source">Update source</button><button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="upd-retry">Try again</button></div>`,
+      { kind: "update", focus: '[data-act="upd-retry"]' }
+    );
+    if (app.state.tab === "settings") app.render();
+    return;
+  }
+  const m = res.manifest;
+  if (res.upToDate) {
+    u.available = null;
+    if (quiet) {
+      if (app.state.tab === "settings") app.render();
+      return;
+    }
+    app.modal.open(
+      `<div class="kicker">Updates</div><h2 class="modal-title">YahStream is up to date</h2><p class="modal-status">You have the newest version: YahStream ${esc(info.versionName || APP_VERSION)}.</p><div class="modal-actions"><button type="button" class="btn primary" data-act="upd-close">Close</button></div>`,
+      { kind: "update", focus: '[data-act="upd-close"]' }
+    );
+    return;
+  }
+  u.available = m;
+  store.update.seenCode = m.versionCode;
+  store.saveUpdate();
+  if (quiet) {
+    if (u.notifiedCode !== m.versionCode) {
+      u.notifiedCode = m.versionCode;
+      toast(`YahStream ${m.versionName} is ready. Open Settings › Updates to install it.`, 6000);
+    }
+    if (app.state.tab === "settings") app.render();
+    return;
+  }
+  const sizeText = m.size > 0 ? `${formatBytes(m.size)} · ` : "";
+  app.modal.open(
+    `<div class="kicker">Update available</div><h2 class="modal-title">YahStream ${esc(m.versionName)}</h2>` +
+      `<p class="modal-status">${esc(sizeText)}You have YahStream ${esc(info.versionName || APP_VERSION)}. Install the new version here. Your profiles load their bookmarks, Continue Watching and history from your connected accounts after the update.</p>` +
+      `<p class="modal-status">${esc(m.notes || "The app will download the update, check it, and open the system installer.")}</p>` +
+      `<div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Later</button><button type="button" class="btn primary" data-act="upd-install">Install update</button></div>`,
+    { kind: "update", focus: '[data-act="upd-install"]' }
+  );
+  if (app.state.tab === "settings") app.render();
+}
+
+export function showUpdateProgress(ev = {}, app = updateApp) {
+  if (!app) return;
+  const u = app.state.updates || {};
+  const act = u.available || {};
+  const stage = String(ev.state || "downloading");
+  const name = act.versionName ? `YahStream ${act.versionName}` : "the update";
+  const pct = Math.max(0, Math.min(100, Number(ev.progress) || 0));
+  let title = "Updating YahStream";
+  let status = ev.message || "Downloading the update…";
+  let bar = "";
+  let actions = "";
+  let focus = "";
+  if (stage === "downloading") {
+    status = act.size > 0 ? `Downloading ${name}… ${Math.round(pct)}% (${formatBytes((act.size * pct) / 100)} of ${formatBytes(act.size)})` : `Downloading ${name}…${pct > 0 ? ` ${Math.round(pct)}%` : ""}`;
+    bar = `<div class="update-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i id="update-bar-fill" style="width:${Math.max(2, pct)}%"></i></div>`;
+    actions = `<button type="button" class="btn" data-act="upd-close">Cancel</button>`;
+  } else if (stage === "verifying") {
+    status = ev.message || "Checking the update file…";
+    bar = `<div class="update-progress"><i id="update-bar-fill" style="width:100%"></i></div>`;
+    actions = `<button type="button" class="btn" data-act="upd-close">Cancel</button>`;
+  } else if (stage === "permission") {
+    title = "Allow installs";
+    status = ev.message || "Allow YahStream to install apps in the settings that opened. Then come back and press Try again.";
+    actions = `<button type="button" class="btn" data-act="upd-close">Cancel</button><button type="button" class="btn primary" data-act="upd-install">Try again</button>`;
+    focus = '[data-act="upd-install"]';
+  } else if (stage === "installing") {
+    title = "Finish the update";
+    status = ev.message || "Confirm the update on your screen to finish.";
+    bar = `<div class="update-progress"><i style="width:100%"></i></div>`;
+    actions = `<button type="button" class="btn" data-act="upd-close">Close</button>`;
+  } else if (stage === "success") {
+    title = "Update installed";
+    status = ev.message || "Update installed. Open YahStream again to use the new version.";
+    actions = `<button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="upd-restart">Restart YahStream</button>`;
+    focus = '[data-act="upd-restart"]';
+  } else if (stage === "cancelled") {
+    title = "Update cancelled";
+    status = "The update stopped. Nothing changed.";
+    actions = `<button type="button" class="btn primary" data-act="upd-close">Close</button>`;
+    focus = '[data-act="upd-close"]';
+  } else {
+    title = "Update failed";
+    status = ev.message || "The update could not be installed. Try again.";
+    actions = `<button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="upd-install">Try again</button>`;
+    focus = '[data-act="upd-install"]';
+  }
+  const m = app.state.modal;
+  const same = m && m.kind === "update" && m.progressStage === stage && (stage === "downloading" || stage === "verifying");
+  if (same) {
+    const st = $("#update-status");
+    if (st) st.textContent = status;
+    const fill = $("#update-bar-fill");
+    if (fill) fill.style.width = `${Math.max(2, pct)}%`;
+    const barEl = $(".update-progress");
+    if (barEl) barEl.setAttribute("aria-valuenow", String(Math.round(pct)));
+    return;
+  }
+  app.modal.open(
+    `<div class="kicker">Updates</div><h2 class="modal-title">${esc(title)}</h2><p class="modal-status" id="update-status">${esc(status)}</p>${bar}<div class="modal-actions">${actions}</div>`,
+    { kind: "update", focus, progressStage: stage, busy: stage === "downloading" || stage === "verifying" }
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Live TV (MeowTV)
+// ---------------------------------------------------------------------------
+
+function normalizeChannels(data) {
+  const arr = Array.isArray(data) ? data : (data && (data.channels || data.items || data.results || data.data || data.list)) || [];
+  const list = Array.isArray(arr) ? arr : [];
+  return list
+    .map((c) => {
+      if (typeof c === "string") return { name: c, title: c, group: "", logo: "" };
+      if (!c || typeof c !== "object") return null;
+      const name = String(c.name || c.id || c.slug || c.channel || c.key || "").trim();
+      if (!name) return null;
+      return {
+        name,
+        title: String(c.title || c.displayName || c.tvgName || c.tvg_name || c.name || name),
+        group: String(c.group || c.category || c.country || c.region || "").trim(),
+        logo: String(c.logo || c.logoUrl || c.logo_url || c.icon || c.image || c.tvgLogo || c.tvg_logo || ""),
+      };
+    })
+    .filter(Boolean);
+}
+
+export function renderLive(app) {
+  const lv = app.state.live || (app.state.live = { started: false, loading: false, error: "", channels: [], q: "", group: "All" });
+  if (!lv.started) {
+    lv.started = true;
+    lv.loading = true;
+    loadLive(app);
+  }
+  let body = "";
+  if (lv.loading) {
+    body = `<div class="state-card"><div class="spinner"></div><p>Loading live channels from MeowTV…</p></div>`;
+  } else if (lv.error) {
+    body = `<div class="state-card"><div class="state-ico">${icon("tv")}</div><h3>Live TV is not answering</h3><p>${esc(lv.error)}</p><p class="state-note">MeowTV’s live channel list comes from its own servers (zlive). When the list is up, channels play here with the same player as movies and TV.</p><div class="row-actions"><button type="button" class="btn primary" data-act="live-retry">${icon("refresh")} Try again</button></div></div>`;
+  } else if (!lv.channels.length) {
+    body = `<div class="state-card"><div class="state-ico">${icon("tv")}</div><h3>No live channels right now</h3><p>MeowTV returned an empty channel list. Try again in a moment.</p><div class="row-actions"><button type="button" class="btn primary" data-act="live-retry">${icon("refresh")} Try again</button></div></div>`;
+  } else {
+    const groups = Array.from(new Set(lv.channels.map((c) => c.group).filter(Boolean))).slice(0, 10);
+    const q = lv.q.trim().toLowerCase();
+    const list = lv.channels.filter((c) => (lv.group === "All" || c.group === lv.group) && (!q || c.title.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)));
+    body =
+      `<div class="live-tools"><input id="live-q" class="search-input small" type="search" placeholder="Search channels" value="${esc(lv.q)}" autocomplete="off"><button type="button" class="btn small" data-act="live-retry">${icon("refresh")} Refresh</button></div>` +
+      (groups.length
+        ? `<div class="chips">` +
+          ["All", ...groups].map((g) => `<button type="button" class="chip${lv.group === g ? " active" : ""}" data-act="live-group" data-group="${esc(g)}">${esc(g)}</button>`).join("") +
+          `</div>`
+        : "") +
+      `<div class="live-grid">` +
+      list
+        .map((c) => {
+          const nm = c.title || c.name;
+          return (
+            `<button type="button" class="live-card" data-act="live-play" data-name="${esc(c.name)}" data-title="${esc(nm)}">` +
+            `<span class="live-logo">${c.logo ? `<img src="${esc(c.logo)}" alt="" loading="lazy" onerror="this.style.display='none'">` : `<span class="live-ph">${esc(nm.charAt(0).toUpperCase())}</span>`}</span>` +
+            `<span class="live-meta"><span class="live-name">${esc(nm)}</span><span class="live-sub">${c.group ? esc(c.group) + " · " : ""}Live</span></span><span class="live-dot" aria-hidden="true"></span></button>`
+          );
+        })
+        .join("") +
+      `</div>` +
+      (list.length ? "" : `<p class="panel-note">No channel matches your search.</p>`);
+  }
+  return (
+    `<section class="view page live-view">` +
+    `<div class="page-head"><h1 class="page-title">Live TV</h1><p class="page-lead">Live channels from MeowTV, played with the YahStream player.</p></div>` +
+    body +
+    `<div class="footer-space"></div></section>`
+  );
+}
+
+async function loadLive(app) {
+  const lv = app.state.live;
+  lv.loading = true;
+  lv.error = "";
+  if (app.state.tab === "live") app.render();
+  try {
+    const data = await httpJson("https://api.meowtv.ru/livetv/channels", { headers: { accept: "application/json" } });
+    lv.channels = normalizeChannels(data);
+    lv.loading = false;
+    lv.error = "";
+  } catch (e) {
+    lv.loading = false;
+    lv.channels = [];
+    lv.error = `MeowTV’s live channel list did not load (${(e && e.message) || "network error"}). The service answered with an error when the app asked for channels.`;
+  }
+  if (app.state.tab === "live") app.render({ focus: '[data-act="live-play"]' });
+}
+
+function findStreamUrl(obj, depth = 0) {
+  if (!obj || depth > 6) return "";
+  if (typeof obj === "string") return /^https?:\/\//i.test(obj) && /\.m3u8|\.mpd|\.ts($|\?)|\.mp4|\/live\/|\/stream\//i.test(obj) ? obj : "";
+  if (Array.isArray(obj)) {
+    for (const x of obj) {
+      const u = findStreamUrl(x, depth + 1);
+      if (u) return u;
+    }
+    return "";
+  }
+  for (const k of ["url", "streamUrl", "stream_url", "hls", "hlsUrl", "hls_url", "m3u8", "link", "file", "manifest"]) {
+    const v = obj[k];
+    if (typeof v === "string" && /^https?:\/\//i.test(v)) return v;
+  }
+  for (const k of ["stream", "streams", "sources", "servers", "data", "result", "results", "qualities", "items", "playlist", "playback"]) {
+    const u = findStreamUrl(obj[k], depth + 1);
+    if (u) return u;
+  }
+  return "";
+}
+
+export async function handleLiveAction(act, el, app) {
+  const lv = app.state.live;
+  switch (act) {
+    case "live-retry": {
+      lv.started = true;
+      loadLive(app);
+      return true;
+    }
+    case "live-group": {
+      lv.group = el.dataset.group || "All";
+      app.render({ focus: `[data-act="live-group"][data-group="${lv.group}"]` });
+      return true;
+    }
+    case "live-play": {
+      const name = el.dataset.name;
+      const title = el.dataset.title || name;
+      if (!name) return true;
+      app.modal.open(
+        `<div class="kicker">Live TV</div><h2 class="modal-title">Tuning ${esc(title)}…</h2><p class="modal-status">Getting the live stream from MeowTV.</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Cancel</button></div>`,
+        { kind: "live", focus: '[data-act="upd-close"]' }
+      );
+      try {
+        const data = await httpJson(`https://api.meowtv.ru/livetv/stream/${encodeURIComponent(name)}?stream=0`, { headers: { accept: "application/json" } });
+        const url = findStreamUrl(data);
+        if (!url) throw new Error("MeowTV did not return a playable stream link for this channel.");
+        app.modal.close();
+        app.openLive({ name, title, url });
+      } catch (e) {
+        app.modal.open(
+          `<div class="kicker">Live TV</div><h2 class="modal-title">Could not open ${esc(title)}</h2><p class="modal-status">${esc((e && e.message) || "The channel did not answer.")}</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="live-play-retry" data-name="${esc(name)}" data-title="${esc(title)}">Try again</button></div>`,
+          { kind: "live", focus: '[data-act="live-play-retry"]' }
+        );
+      }
+      return true;
+    }
+    case "live-play-retry": {
+      const fake = { dataset: { name: el.dataset.name, title: el.dataset.title } };
+      return handleLiveAction("live-play", fake, app);
+    }
+    default:
+      return false;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Modal actions (updates + shared)
+// ---------------------------------------------------------------------------
+
+export async function handleModalAction(act, el, app) {
+  const u = app.state.updates || {};
+  switch (act) {
+    case "upd-close": {
+      const m = app.state.modal;
+      if (m && m.kind === "update" && m.busy) {
+        try {
+          const b = window.YahStreamUpdater || window.ZStreamUpdater;
+          b && b.cancel && b.cancel();
+        } catch {}
+      }
+      app.modal.close();
+      if (app.state.tab === "settings") app.render();
+      return true;
+    }
+    case "upd-install": {
+      if (!u.available) {
+        app.modal.close();
+        return true;
+      }
+      const res = startUpdateInstall(u.available);
+      if (!res.ok) {
+        app.modal.open(
+          `<div class="kicker">Updates</div><h2 class="modal-title">Updates on Android only</h2><p class="modal-status">${esc(res.error)}</p><div class="modal-actions"><button type="button" class="btn primary" data-act="upd-close">Close</button></div>`,
+          { kind: "update", focus: '[data-act="upd-close"]' }
+        );
+        return true;
+      }
+      showUpdateProgress({ state: "downloading", progress: 0 }, app);
+      return true;
+    }
+    case "upd-restart": {
+      try {
+        const b = window.YahStreamUpdater || window.ZStreamUpdater;
+        if (b && b.restart) {
+          b.restart();
+          return true;
+        }
+      } catch {}
+      app.modal.close();
+      toast("Close and open YahStream again to use the new version.");
+      return true;
+    }
+    case "upd-retry": {
+      await checkUpdates(app, { quiet: false });
+      return true;
+    }
+    case "upd-source": {
+      openUpdateSourceModal(app, false);
+      return true;
+    }
+    case "upd-source-save": {
+      const inp = $("#update-url-input");
+      const err = $("#update-source-error");
+      const norm = normalizeUpdateSource(inp ? inp.value : "");
+      if (!norm) {
+        if (err) {
+          err.hidden = false;
+          err.textContent = "Enter a web address that starts with http:// or https://.";
+        }
+        if (inp) inp.focus();
+        return true;
+      }
+      store.update.url = norm;
+      store.saveUpdate();
+      const again = !!u.afterSource;
+      u.afterSource = false;
+      app.modal.close();
+      toast("Update source saved");
+      if (again) await checkUpdates(app, { quiet: false });
+      else if (app.state.tab === "settings") app.render();
+      return true;
+    }
+    case "upd-source-reset": {
+      store.update.url = "";
+      store.saveUpdate();
+      app.modal.close();
+      toast("Update source set to the GitHub default");
+      if (app.state.tab === "settings") app.render();
+      return true;
+    }
+    default:
+      return false;
+  }
+}

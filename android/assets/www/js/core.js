@@ -2,6 +2,7 @@
 
 export const $ = (sel, root = document) => root.querySelector(sel);
 export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+export const $id = (id) => document.getElementById(id);
 
 export function esc(v) {
   return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -30,7 +31,7 @@ export function saveJSON(key, value) {
 }
 
 // Shown in Settings -> About. Keep it equal to the versionName in tools/build_apk.sh.
-export const APP_VERSION = "1.6.0";
+export const APP_VERSION = "2.0.0";
 
 // Built-in update link. The app checks this by itself at launch and from
 // Settings; the user never has to enter a link. The value points to update.json
@@ -43,21 +44,25 @@ export const DEFAULT_UPDATE_URL =
 // ---------------------------------------------------------------------------
 
 // Colors are also used for the theme preview tiles in Settings.
+// Classic Cinecat palette: deep indigo surfaces, soft white text, purple accent.
+// Each theme also sets its own --accent in css/app.css ([data-theme="..."]).
 export const THEMES = [
-  { id: "midnight", name: "Midnight", accent: "#ff8a2a", bg: "#070708", surface: "#15151b", surface2: "#1e1e27", text: "#f5f5f7" },
-  { id: "ocean", name: "Deep Sea", accent: "#38bdf8", bg: "#03070e", surface: "#0c1a2a", surface2: "#12263b", text: "#f5f5f7" },
-  { id: "violet", name: "Violet", accent: "#b58cff", bg: "#090512", surface: "#191226", surface2: "#241a38", text: "#f5f5f7" },
-  { id: "emerald", name: "Emerald", accent: "#34d399", bg: "#03100b", surface: "#0c2219", surface2: "#123024", text: "#f5f5f7" },
-  { id: "crimson", name: "Crimson", accent: "#fb5a6a", bg: "#100507", surface: "#241014", surface2: "#32171d", text: "#f5f5f7" },
-  { id: "gold", name: "Gold", accent: "#f5b73b", bg: "#0d0a04", surface: "#211a0c", surface2: "#2e2411", text: "#f5f5f7" },
+  { id: "midnight", name: "Midnight Indigo", accent: "#a877ff", bg: "#0c0a1a", surface: "#171430", surface2: "#262246", text: "#f6f4ff" },
+  { id: "violet", name: "Violet Dusk", accent: "#c084fc", bg: "#0f0717", surface: "#1c102b", surface2: "#2d1a42", text: "#f8f3ff" },
+  { id: "ocean", name: "Deep Sea", accent: "#4cc9f0", bg: "#050b16", surface: "#0d1828", surface2: "#152a42", text: "#f2f8ff" },
+  { id: "emerald", name: "Emerald", accent: "#34d399", bg: "#04120d", surface: "#0c2119", surface2: "#143227", text: "#f1fbf6" },
+  { id: "crimson", name: "Crimson", accent: "#ff5c7a", bg: "#12060a", surface: "#241018", surface2: "#371925", text: "#fff4f6" },
+  { id: "gold", name: "Gold", accent: "#f5b73b", bg: "#0f0b03", surface: "#1f190b", surface2: "#2f2612", text: "#fffaf0" },
+  { id: "rose", name: "Rose Quartz", accent: "#f472b6", bg: "#130812", surface: "#241126", surface2: "#361b3a", text: "#fff4fb" },
+  { id: "carbon", name: "Carbon (B&W)", accent: "#e5e7eb", bg: "#060607", surface: "#131316", surface2: "#202025", text: "#f5f5f5" },
 ];
 
 // Accent colors that can override the theme accent. "" = keep the theme color.
 export const ACCENTS = [
   { id: "", name: "Theme default" },
+  { id: "#a877ff", name: "Purple" },
   { id: "#ff8a2a", name: "Orange" },
   { id: "#38bdf8", name: "Sky blue" },
-  { id: "#b58cff", name: "Violet" },
   { id: "#34d399", name: "Emerald" },
   { id: "#fb5a6a", name: "Crimson" },
   { id: "#f5b73b", name: "Gold" },
@@ -65,6 +70,42 @@ export const ACCENTS = [
   { id: "#a3e635", name: "Lime" },
   { id: "#2dd4bf", name: "Teal" },
   { id: "#e5e7eb", name: "Silver" },
+];
+
+// Home rails the user can turn on/off and reorder in Settings > Home layout.
+export const HOME_SECTION_DEFS = [
+  { id: "continue", name: "Continue Watching" },
+  { id: "bookmarks", name: "Bookmarks" },
+  { id: "trending", name: "Trending" },
+  { id: "popularMovies", name: "Popular Movies" },
+  { id: "popularTv", name: "Popular TV" },
+  { id: "nowPlaying", name: "In Cinemas" },
+  { id: "topRated", name: "Top Rated" },
+  { id: "upcoming", name: "Coming Soon" },
+  { id: "anime", name: "Anime Spotlight" },
+  { id: "history", name: "Watch History" },
+];
+// Full home order (including hidden rails). Rail "popularMovies" starts hidden.
+export const DEFAULT_HOME_SECTIONS = ["continue", "bookmarks", "trending", "popularTv", "nowPlaying", "anime", "topRated", "upcoming", "history", "popularMovies"];
+export const DEFAULT_HOME_HIDDEN = ["popularMovies"];
+
+export const FILL_MODES = [
+  { id: "fit", name: "Fit", desc: "Whole picture, black bars where needed." },
+  { id: "crop", name: "Crop", desc: "Fills the screen and trims the edges." },
+  { id: "stretch", name: "Stretch", desc: "Fills the screen without trimming, but changes proportions." },
+];
+export const SUB_FONTS = [
+  { id: "default", name: "Default" },
+  { id: "rounded", name: "Rounded" },
+  { id: "serif", name: "Serif" },
+  { id: "condensed", name: "Condensed" },
+  { id: "mono", name: "Mono" },
+];
+export const APP_FONTS = [
+  { id: "default", name: "Default" },
+  { id: "rounded", name: "Rounded" },
+  { id: "serif", name: "Serif" },
+  { id: "condensed", name: "Condensed" },
 ];
 
 export const CARD_SIZES = [
@@ -120,6 +161,7 @@ export const QUALITY_PREFS = [
   { id: "1080", name: "1080p", desc: "Full HD. Lower levels are used if needed." },
   { id: "720", name: "720p", desc: "HD. Saves data and helps on slow links." },
   { id: "480", name: "480p", desc: "Small files and low data use." },
+  { id: "360", name: "360p", desc: "Smallest files. Good for very slow links." },
 ];
 
 export const CARD_STYLES = [
@@ -132,6 +174,8 @@ export const SUB_COLORS = [
   { id: "#ffe14d", name: "Yellow" },
   { id: "#66e0ff", name: "Cyan" },
   { id: "#8dff9a", name: "Green" },
+  { id: "#ff9ad5", name: "Pink" },
+  { id: "#ffb066", name: "Orange" },
 ];
 
 export const SOURCE_FIRST_ANIME = [
@@ -172,6 +216,7 @@ export const DEFAULT_SETTINGS = {
   upscaler: "off",
   spatial: "off",
   autoSkip: false,
+  autoQuality: true, // adaptive quality up to qualityPref; off = fixed level
   autoplayNext: true,
   switchWhen: 30,
   speed: 1,
@@ -181,6 +226,27 @@ export const DEFAULT_SETTINGS = {
   subColor: "#ffffff",
   subOutline: true,
   subDelay: 0, // seconds; positive = subtitles show later
+  subNative: false, // use the video's own (native / embedded) subtitles
+  subFixCaps: false, // fix ALL CAPS subtitle lines
+  subBold: false,
+  subFont: "default", // default | rounded | serif | condensed | mono
+  subLineSp: 1, // line spacing 0.8 - 2
+  subVPos: 0, // raise the subtitles, percent of the player height
+  subBgBlur: true, // blur behind the subtitle box
+  fillMode: "fit", // fit | crop | stretch
+  holdFill: "crop", // fill mode used by the Fill button: crop | stretch
+  brightness: 100, // 40 - 160
+  volumeBoost: 100, // 100 - 300 (Web Audio boost above 100)
+  hoverThumbs: true, // preview frame above the seek bar
+  actorLookup: false, // cast overlay while paused
+  homeSections: DEFAULT_HOME_SECTIONS.slice(),
+  homeHidden: DEFAULT_HOME_HIDDEN.slice(),
+  viewMode: "rails", // rails | grid
+  appFont: "default", // default | rounded | serif | condensed
+  compactEpisodes: false,
+  lowPerf: false, // lighter UI and no heavy effects
+  extendedBuffering: false, // bigger HLS buffers for slow links
+  titlePrefs: {}, // per-title video overrides: { [item.key]: { fillMode, holdFill, brightness, volumeBoost, autoplayNext, hoverThumbs, actorLookup } }
   subLang: "en", // preferred subtitle language: "en" | "off" (English only)
   subSdhOnly: true, // anime: use SDH (hearing-impaired) subtitles only
   subAutoSync: true, // sync subtitles to the audio automatically (ElevenLabs or audio analysis)
@@ -251,15 +317,44 @@ function sanitizeSettings(raw) {
   if (!QUALITY_PREFS.some((x) => x.id === s.qualityPref)) s.qualityPref = d.qualityPref;
   if (!SPATIAL_MODES.some((x) => x.id === s.spatial)) s.spatial = d.spatial;
   s.autoSkip = !!s.autoSkip;
+  s.autoQuality = s.autoQuality !== false;
   s.autoplayNext = s.autoplayNext !== false;
   s.switchWhen = nearestStep(SWITCH_WHEN_STEPS, s.switchWhen, d.switchWhen);
   s.speed = nearestStep(SPEED_STEPS, s.speed, d.speed);
-  s.subSize = nearestStep(SUB_SIZE_STEPS, s.subSize, d.subSize);
-  s.subBg = nearestStep(SUB_BG_STEPS, s.subBg, d.subBg);
+  const clamp = (v, lo, hi, fb) => {
+    const n = typeof v === "boolean" || v === null || v === "" || v === undefined ? NaN : Number(v);
+    return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : fb;
+  };
+  s.subSize = Math.round(clamp(s.subSize, 50, 1000, d.subSize));
+  s.subBg = Math.round(clamp(s.subBg, 0, 1, d.subBg) * 100) / 100;
   s.subColor = String(s.subColor || "").toLowerCase();
   if (!SUB_COLORS.some((x) => x.id === s.subColor)) s.subColor = d.subColor;
   s.subOutline = s.subOutline !== false;
-  s.subDelay = nearestStep(SUB_DELAY_STEPS, s.subDelay, d.subDelay);
+  s.subDelay = Math.round(clamp(s.subDelay, -15, 15, d.subDelay) * 10) / 10;
+  s.subNative = !!s.subNative;
+  s.subFixCaps = !!s.subFixCaps;
+  s.subBold = !!s.subBold;
+  if (!SUB_FONTS.some((x) => x.id === s.subFont)) s.subFont = d.subFont;
+  s.subLineSp = Math.round(clamp(s.subLineSp, 0.8, 2, d.subLineSp) * 100) / 100;
+  s.subVPos = Math.round(clamp(s.subVPos, 0, 40, d.subVPos));
+  s.subBgBlur = s.subBgBlur !== false;
+  if (!FILL_MODES.some((x) => x.id === s.fillMode)) s.fillMode = d.fillMode;
+  if (s.holdFill !== "crop" && s.holdFill !== "stretch") s.holdFill = d.holdFill;
+  s.brightness = Math.round(clamp(s.brightness, 40, 160, d.brightness));
+  s.volumeBoost = Math.round(clamp(s.volumeBoost, 100, 300, d.volumeBoost));
+  s.hoverThumbs = s.hoverThumbs !== false;
+  s.actorLookup = !!s.actorLookup;
+  if (!Array.isArray(s.homeSections)) s.homeSections = d.homeSections.slice();
+  s.homeSections = s.homeSections.filter((id, i, arr) => HOME_SECTION_DEFS.some((x) => x.id === id) && arr.indexOf(id) === i);
+  for (const def of HOME_SECTION_DEFS) if (!s.homeSections.includes(def.id)) s.homeSections.push(def.id);
+  if (!Array.isArray(s.homeHidden)) s.homeHidden = d.homeHidden.slice();
+  s.homeHidden = s.homeHidden.filter((id, i, arr) => HOME_SECTION_DEFS.some((x) => x.id === id) && arr.indexOf(id) === i);
+  if (s.viewMode !== "grid") s.viewMode = "rails";
+  if (!APP_FONTS.some((x) => x.id === s.appFont)) s.appFont = d.appFont;
+  s.compactEpisodes = !!s.compactEpisodes;
+  s.lowPerf = !!s.lowPerf;
+  s.extendedBuffering = !!s.extendedBuffering;
+  if (!s.titlePrefs || typeof s.titlePrefs !== "object" || Array.isArray(s.titlePrefs)) s.titlePrefs = {};
   s.subSdhOnly = s.subSdhOnly !== false;
   s.subAutoSync = s.subAutoSync !== false;
   s.elevenLabsKey = typeof s.elevenLabsKey === "string" ? s.elevenLabsKey.trim().slice(0, 200) : "";
@@ -458,11 +553,38 @@ export const store = {
     );
   },
 
+  /** Saved video overrides for one title (Watch Party, brightness, fill, and so on). */
+  getTitlePrefs(key) {
+    const all = this.settings.titlePrefs;
+    const p = key && all && typeof all === "object" ? all[key] : null;
+    return p && typeof p === "object" ? { ...p } : {};
+  },
+  saveTitlePrefs(key, prefs) {
+    if (!key) return;
+    if (!this.settings.titlePrefs || typeof this.settings.titlePrefs !== "object") this.settings.titlePrefs = {};
+    const clean = {};
+    for (const [k, v] of Object.entries(prefs || {})) {
+      if (v === undefined || v === null) continue;
+      if (typeof v === "number" && !Number.isFinite(v)) continue;
+      clean[k] = v;
+    }
+    if (Object.keys(clean).length) this.settings.titlePrefs[key] = clean;
+    else delete this.settings.titlePrefs[key];
+    this.saveSettings();
+  },
+  clearTitlePrefs(key) {
+    if (!key || !this.settings.titlePrefs) return;
+    if (this.settings.titlePrefs[key]) {
+      delete this.settings.titlePrefs[key];
+      this.saveSettings();
+    }
+  },
+
   clearAll() {
     this.myList = [];
     this.progress = {};
     this.history = {};
-    this.settings = { ...DEFAULT_SETTINGS };
+    this.settings = { ...DEFAULT_SETTINGS, homeSections: DEFAULT_HOME_SECTIONS.slice(), homeHidden: DEFAULT_HOME_HIDDEN.slice(), titlePrefs: {} };
     this.saveMyList();
     this.saveProgress();
     this.saveHistory();
@@ -524,32 +646,75 @@ export function inkFor(hex) {
 }
 
 /** Apply theme, accent color and poster size (called on every settings save). */
+function hexA(hex, a) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if (!m) return `rgba(168, 119, 255, ${a})`;
+  const n = parseInt(m[1], 16);
+  return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
+}
+
+/** Apply theme, accent color, font, poster size and performance mode. */
 export function applyTheme() {
   const s = store.settings;
   const t = (THEMES.find((x) => x.id === s.theme) || THEMES[0]).id;
   const root = document.documentElement;
   root.dataset.theme = t;
   root.dataset.cards = s.cardStyle === "minimal" ? "minimal" : "full";
+  root.dataset.font = s.appFont || "default";
+  root.dataset.perf = s.lowPerf ? "low" : "full";
   const r = root.style;
   const accent = /^#[0-9a-f]{6}$/i.test(String(s.accent || "")) ? s.accent : "";
   if (accent) {
     r.setProperty("--accent", accent);
     r.setProperty("--accent-ink", inkFor(accent));
+    r.setProperty("--accent-soft", hexA(accent, 0.2));
   } else {
     r.removeProperty("--accent");
     r.removeProperty("--accent-ink");
+    r.removeProperty("--accent-soft");
   }
   const cs = CARD_SIZES.find((x) => x.id === s.cardSize) || CARD_SIZES[1];
   r.setProperty("--card-scale", String(cs.scale));
 }
 
-/** Apply subtitle text size and background box. */
+const SUB_FONT_STACKS = {
+  default: "system-ui, -apple-system, 'Segoe UI', Roboto, 'Noto Sans', sans-serif",
+  rounded: "'sans-serif-rounded', ui-rounded, 'SF Pro Rounded', 'Nunito', system-ui, sans-serif",
+  serif: "Georgia, 'Noto Serif', 'Times New Roman', serif",
+  condensed: "'sans-serif-condensed', 'Roboto Condensed', 'Arial Narrow', sans-serif",
+  mono: "'Roboto Mono', 'JetBrains Mono', ui-monospace, Menlo, monospace",
+};
+
+/** Apply subtitle size, box, blur, colour and typography (called on every settings save). */
 export function applySubtitleStyle() {
+  const s = store.settings;
   const r = document.documentElement.style;
-  r.setProperty("--sub-scale", String((Number(store.settings.subSize) || 100) / 100));
-  r.setProperty("--sub-bg", String(Number(store.settings.subBg) || 0));
-  r.setProperty("--sub-color", store.settings.subColor || "#ffffff");
-  r.setProperty("--sub-shadow", store.settings.subOutline === false ? "none" : "0 2px 6px #000, 0 0 3px #000");
+  r.setProperty("--sub-scale", String((Number(s.subSize) || 100) / 100));
+  r.setProperty("--sub-bg", String(Number(s.subBg) || 0));
+  r.setProperty("--sub-color", s.subColor || "#ffffff");
+  r.setProperty("--sub-shadow", s.subOutline === false ? "none" : "0 2px 6px #000, 0 0 3px #000");
+  r.setProperty("--sub-weight", s.subBold ? "800" : "600");
+  r.setProperty("--sub-lh", String(Number(s.subLineSp) || 1));
+  r.setProperty("--sub-blur", s.subBgBlur === false ? "none" : "blur(10px)");
+  r.setProperty("--sub-bottom", String(Number(s.subVPos) || 0));
+  r.setProperty("--sub-font", SUB_FONT_STACKS[s.subFont] || SUB_FONT_STACKS.default);
+}
+
+/** Fix ALL CAPS subtitle lines into normal sentence case. */
+export function fixCaps(text) {
+  const raw = String(text || "");
+  return raw
+    .split("\n")
+    .map((line) => {
+      const letters = line.replace(/[^A-Za-z]/g, "");
+      if (!letters) return line;
+      const upper = line.replace(/[a-z]/g, "").length;
+      // Only touch lines that are mostly capitals (at least 4 letters).
+      if (letters.length < 4 || upper / letters.length < 0.8) return line;
+      const lower = line.toLowerCase();
+      return lower.replace(/(^|[.!?\u2026]\s+|[-\u2013\u2014]\s+)([a-z])/g, (m, p, c) => p + c.toUpperCase()).replace(/\bi\b/g, "I");
+    })
+    .join("\n");
 }
 
 export function subBgLabel(v) {
@@ -589,6 +754,16 @@ export function toast(msg, ms = 3000) {
 // ---------------------------------------------------------------------------
 const P = {
   back: '<path d="M15 5l-7 7 7 7"/>',
+  tv: '<rect x="3" y="7" width="18" height="12" rx="2"/><path d="M8 3.5 12 7l4-3.5"/>',
+  cast: '<rect x="3" y="4" width="18" height="14" rx="2"/><path d="M3 18v3M3 13a8 8 0 0 1 8 8"/>',
+  party: '<circle cx="9" cy="8" r="3"/><path d="M3 20c.8-3.2 3-5 6-5s5.2 1.8 6 5"/><circle cx="17" cy="9" r="2.4"/><path d="M16.5 14.5c2.4.4 4 1.9 4.5 4.5"/>',
+  eye: '<path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  speed: '<path d="M4 18a9 9 0 1 1 16 0"/><path d="M12 14l4-4"/><circle cx="12" cy="14" r="1.6" fill="currentColor" stroke="none"/>',
+  up: '<path d="M12 19V5M6 11l6-6 6 6"/>',
+  down: '<path d="M12 5v14M6 13l6 6 6-6"/>',
+  edit: '<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M14 6l4 4"/>',
+  fill: '<path d="M4 5h16v14H4z"/><path d="M8 9l8 6M16 9l-8 6"/>',
+  dots: '<circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/>',
   play: '<path d="M7 4l13 8-13 8z" fill="currentColor" stroke="none"/>',
   pause: '<rect x="6" y="4" width="4" height="16" fill="currentColor" stroke="none"/><rect x="14" y="4" width="4" height="16" fill="currentColor" stroke="none"/>',
   home: '<path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v10h13V10"/>',
