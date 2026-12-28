@@ -19,6 +19,8 @@ async function get(path, params = {}) {
 
 export const tmdb = {
   trending: (page = 1) => get("/trending/all/week", { page }),
+  nowPlaying: (page = 1) => get("/movie/now_playing", { page }),
+  upcomingMovies: (page = 1) => get("/movie/upcoming", { page }),
   popularMovies: (page = 1) => get("/movie/popular", { page }),
   popularTv: (page = 1) => get("/tv/popular", { page }),
   topRatedMovies: (page = 1) => get("/movie/top_rated", { page }),

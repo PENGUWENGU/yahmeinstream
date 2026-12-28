@@ -1,0 +1,947 @@
+// Account sync engine.
+// Pulls bookmarks, progress and history from the connected services (Catflix,
+// MeowTV) into the active profile, merges them, and pushes local changes
+// (progress, finished episodes, My List, deletes) back to every service.
+// The profile's localStorage data is only an offline cache of the account.
+import { store } from "./core.js";
+import { account } from "./account.js";
+import { AccountError } from "./account_common.js";
+import { catflixAccount } from "./catflix_account.js";
+import { meowtvAccount } from "./meowtv_account.js";
+import { img } from "./tmdb.js";
+
+// ---------------------------------------------------------------------------
+// Item / record conversion helpers
+// ---------------------------------------------------------------------------
+
+/** TMDB reference of an item: {id, type} or null for Miruro-only titles. */
+export function tmdbRef(item) {
+  if (!item || typeof item !== "object") return null;
+  if (item.source === "tmdb" && item.id != null && (item.type === "movie" || item.type === "tv")) {
+    return { id: String(item.id), type: item.type };
+  }
+  const fb = item.fallbackTmdb;
+  if (fb && fb.id != null) return { id: String(fb.id), type: fb.type === "movie" ? "movie" : "tv" };
+  return null;
+}
+
+const keyOf = (type, id) => `tmdb:${type}:${id}`;
+const numId = (id) => (/^\d+$/.test(String(id)) ? Number(id) : id);
+
+function fullPoster(p) {
+  const s = String(p || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith("/")) return img(s, "w342");
+  return "";
+}
+function fullBackdrop(p) {
+  const s = String(p || "").trim();
+  if (!s) return "";
+  if (/^https?:\/\//i.test(s)) return s;
+  if (s.startsWith("/")) return img(s, "w1280");
+  return "";
+}
+function posterPathOf(item) {
+  if (!item) return "";
+  if (typeof item.posterPath === "string" && item.posterPath) return item.posterPath;
+  const m = /image\.tmdb\.org\/t\/p\/[^/]+\/(.+)$/i.exec(String(item.poster || ""));
+  return m ? "/" + m[1] : "";
+}
+function backdropPathOf(item) {
+  if (!item) return "";
+  if (typeof item.backdropPath === "string" && item.backdropPath) return item.backdropPath;
+  const m = /image\.tmdb\.org\/t\/p\/[^/]+\/(.+)$/i.exec(String(item.backdrop || ""));
+  return m ? "/" + m[1] : "";
+}
+
+function remoteItem({ tmdbId, type, title, poster, posterPath, backdropPath, year, overview, local }) {
+  const t = type === "tv" ? "tv" : "movie";
+  const id = String(tmdbId);
+  const key = keyOf(t, id);
+  const base = local || {};
+  const posterUrl = fullPoster(poster) || fullPoster(posterPath) || base.poster || "";
+  const backdropUrl = fullBackdrop(backdropPath) || base.backdrop || "";
+  return {
+    key,
+    source: "tmdb",
+    id: numId(id),
+    type: t,
+    title: base.title || title || "Untitled",
+    year: base.year || (Number(year) || (year ? Number(String(year).slice(0, 4)) || null : null)),
+    rating: base.rating || null,
+    posterPath: base.posterPath || posterPathOf({ poster: posterUrl, posterPath }) || "",
+    backdropPath: base.backdropPath || backdropPath || "",
+    poster: posterUrl || base.poster || "",
+    backdrop: backdropUrl || base.backdrop || "",
+    overview: base.overview || overview || "",
+    isAnime: !!base.isAnime,
+    miruro: base.miruro || null,
+    tmdbTvId: undefined,
+  };
+}
+
+function parseNum(v) {
+  const n = Number(v);
+  return Number.isFinite(n) ? n : 0;
+}
+function parseTime(v) {
+  if (!v) return 0;
+  if (typeof v === "number") return v;
+  const t = Date.parse(String(v));
+  return Number.isFinite(t) ? t : 0;
+}
+/** Season / episode numbers from flat fields or nested {number} objects. */
+function seOf(raw) {
+  const season = parseNum(raw.seasonNumber ?? (raw.season && raw.season.number) ?? (typeof raw.season === "number" ? raw.season : 0));
+  const episode = parseNum(raw.episodeNumber ?? (raw.episode && raw.episode.number) ?? (typeof raw.episode === "number" ? raw.episode : 0));
+  const seasonId = raw.seasonId ?? (raw.season && raw.season.id) ?? null;
+  const episodeId = raw.episodeId ?? (raw.episode && raw.episode.id) ?? null;
+  return { season: Math.max(0, Math.floor(season)), episode: Math.max(0, Math.floor(episode)), seasonId, episodeId };
+}
+
+const metaType = (t) => (t === "show" || t === "tv" ? "tv" : "movie");
+const catType = (t) => (t === "tv" ? "show" : "movie");
+
+function catMeta(item, type) {
+  return {
+    title: item.title || "Untitled",
+    type: catType(type),
+    poster: item.poster || posterPathOf(item) || "",
+    year: item.year || null,
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Remote IDs (needed for MeowTV deletes and Catflix episode deletes)
+// ---------------------------------------------------------------------------
+
+let remoteIds = {
+  profileId: "",
+  catflix: { progress: new Map(), history: new Map() }, // progressKey -> {seasonId, episodeId}
+  meowtv: { watchlist: new Map(), progress: new Map() }, // key -> id ; progressId(rec) -> id
+};
+const mwProgId = (key, season, episode) => `${key}|s${season || 0}e${episode || 0}`;
+
+function resetRemoteIds(profileId) {
+  remoteIds = {
+    profileId,
+    catflix: { progress: new Map(), history: new Map() },
+    meowtv: { watchlist: new Map(), progress: new Map() },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Pull + merge
+// ---------------------------------------------------------------------------
+
+/** All known local items by TMDB key (so anime flags / artwork are kept). */
+function localItemsByKey() {
+  const map = new Map();
+  for (const it of [...store.myList, ...store.historyList().map((h) => h.item), ...store.continueList().map((c) => c.item)]) {
+    if (it && it.key && !map.has(it.key)) map.set(it.key, it);
+  }
+  return map;
+}
+
+function mergeBookmark(out, local, remote) {
+  const key = remote.key;
+  if (!remote.title || remote.title === "Untitled") {
+    const localIt = local.get(key);
+    if (localIt) remote.title = localIt.title || remote.title;
+  }
+  if (!out.myList.some((x) => x && x.key === key)) out.myList.push({ ...remote, addedAt: Date.now() });
+  else {
+    // Keep the richer local entry (artwork, rating) but refresh basic fields.
+    const i = out.myList.findIndex((x) => x && x.key === key);
+    out.myList[i] = { ...remote, ...out.myList[i], title: out.myList[i].title || remote.title };
+  }
+}
+
+/** Merge one remote progress entry. Finished entries become Next up or are skipped. */
+function mergeProgress(out, local, raw, opts) {
+  const { type, tmdbId, title, poster, posterPath, backdropPath, year, watched, duration, finished, updatedAt, episodeTitle } = raw;
+  const key = keyOf(type, tmdbId);
+  const isTv = type === "tv";
+  const item = remoteItem({ tmdbId, type, title, poster, posterPath, backdropPath, year, local: local.get(key) });
+  if (finished) {
+    if (isTv && raw.episode > 0) {
+      // A finished episode becomes "Next up" unless local progress is newer.
+      const nextEp = { t: 0, d: 0, nextUp: true, season: raw.season || 1, episode: raw.episode + 1, item, updatedAt: updatedAt || 0 };
+      const cur = out.progress[key];
+      const remoteTime = updatedAt || 0;
+      const curTime = (cur && cur.updatedAt) || 0;
+      if (!cur || (remoteTime && remoteTime >= curTime)) {
+        out.progress[key] = nextEp;
+      }
+    }
+    return;
+  }
+  if (!(watched > 10)) return;
+  const localRec = out.progress[key];
+  const remoteTime = updatedAt || 0;
+  if (localRec && !localRec.nextUp && localRec.updatedAt && remoteTime && remoteTime < localRec.updatedAt) return; // local is newer
+  if (localRec && !localRec.nextUp && localRec.updatedAt && !remoteTime && localRec.t > 0) return;
+  // A lower remote position from long ago never replaces local Next up.
+  if (localRec && localRec.nextUp && localRec.updatedAt && remoteTime && remoteTime <= localRec.updatedAt) return;
+  out.progress[key] = {
+    t: watched,
+    d: duration,
+    season: isTv ? raw.season || 0 : 0,
+    episode: isTv ? raw.episode || 0 : 0,
+    episodeTitle: episodeTitle || "",
+    item,
+    updatedAt: remoteTime || Date.now(),
+  };
+}
+
+function mergeHistory(out, local, raw) {
+  const { type, tmdbId, title, poster, posterPath, backdropPath, year, watched, duration, finished, updatedAt, rawSeason, rawEpisode, seasonId, episodeId, episodeTitle } = raw;
+  const key = keyOf(type, tmdbId);
+  const isTv = type === "tv";
+  const season = isTv ? rawSeason || 0 : 0;
+  const episode = isTv ? rawEpisode || 0 : 0;
+  const hkey = `${key}|s${season}e${episode}`;
+  const existing = out.history[hkey];
+  const remoteTime = updatedAt || 0;
+  if (existing && existing.updatedAt && remoteTime && remoteTime < existing.updatedAt) return;
+  const item = remoteItem({ tmdbId, type, title, poster, posterPath, backdropPath, year, local: local.get(key) });
+  out.history[hkey] = {
+    hkey,
+    key,
+    item,
+    season,
+    episode,
+    episodeTitle: episodeTitle || (existing && existing.episodeTitle) || "",
+    t: finished ? duration || watched : watched,
+    d: duration,
+    finished: !!finished,
+    updatedAt: remoteTime || (existing && existing.updatedAt) || Date.now(),
+  };
+  if (seasonId || episodeId) remoteIds.catflix.history.set(hkey, { seasonId, episodeId });
+}
+
+function capHistory(out) {
+  const entries = Object.values(out.history);
+  if (entries.length <= 300) return;
+  entries.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
+  out.history = {};
+  for (const e of entries.slice(0, 300)) out.history[e.hkey] = e;
+}
+
+function catflixApply(out, local, data) {
+  for (const b of data.bookmarks || []) {
+    const tmdbId = b.tmdbId ?? b.tmdb_id ?? b.id ?? (b.meta && b.meta.tmdbId);
+    const meta = b.meta || b;
+    if (tmdbId == null) continue;
+    const type = metaType(meta.type ?? b.type ?? b.media_type);
+    const remote = remoteItem({
+      tmdbId,
+      type,
+      title: meta.title || meta.name,
+      poster: meta.poster,
+      posterPath: meta.posterPath || meta.poster_path,
+      backdropPath: meta.backdropPath || meta.backdrop_path,
+      year: meta.year || meta.releaseYear,
+      overview: meta.overview,
+      local: local.get(keyOf(type, tmdbId)),
+    });
+    mergeBookmark(out, local, remote);
+  }
+  for (const p of data.progress || []) {
+    const tmdbId = p.tmdbId ?? p.tmdb_id ?? (p.meta && p.meta.tmdbId);
+    const meta = p.meta || p;
+    if (tmdbId == null) continue;
+    const type = metaType(meta.type ?? p.type ?? p.media_type);
+    const se = seOf(p);
+    const watched = parseNum(p.watched ?? p.position ?? p.currentTime ?? p.progress ?? 0);
+    const duration = parseNum(p.duration ?? p.totalDuration ?? 0);
+    const finished = p.completed === true || p.finished === true || (duration > 0 && watched >= duration - 2);
+    const updatedAt = parseTime(p.updatedAt ?? p.watchedAt ?? p.updated_at ?? p.createdAt);
+    if (se.seasonId || se.episodeId) remoteIds.catflix.progress.set(keyOf(type, tmdbId), { seasonId: se.seasonId, episodeId: se.episodeId });
+    mergeProgress(out, local, {
+      type,
+      tmdbId,
+      title: meta.title || meta.name,
+      poster: meta.poster,
+      posterPath: meta.posterPath || meta.poster_path,
+      backdropPath: meta.backdropPath || meta.backdrop_path,
+      year: meta.year,
+      watched,
+      duration,
+      finished,
+      updatedAt,
+      season: se.season,
+      episode: se.episode,
+      episodeTitle: p.episodeTitle || (p.episode && p.episode.title) || "",
+    });
+  }
+  for (const h of data.history || []) {
+    const tmdbId = h.tmdbId ?? h.tmdb_id ?? (h.meta && h.meta.tmdbId);
+    const meta = h.meta || h;
+    if (tmdbId == null) continue;
+    const type = metaType(meta.type ?? h.type ?? h.media_type);
+    const se = seOf(h);
+    const watched = parseNum(h.watched ?? h.position ?? h.currentTime ?? 0);
+    const duration = parseNum(h.duration ?? h.totalDuration ?? 0);
+    const finished = h.completed === true || h.finished === true || (duration > 0 && watched >= duration - 2);
+    mergeHistory(out, local, {
+      type,
+      tmdbId,
+      title: meta.title || meta.name,
+      poster: meta.poster,
+      posterPath: meta.posterPath || meta.poster_path,
+      backdropPath: meta.backdropPath || meta.backdrop_path,
+      year: meta.year,
+      watched,
+      duration,
+      finished,
+      updatedAt: parseTime(h.watchedAt ?? h.updatedAt ?? h.finishedAt ?? h.updated_at),
+      rawSeason: se.season,
+      rawEpisode: se.episode,
+      seasonId: se.seasonId,
+      episodeId: se.episodeId,
+      episodeTitle: h.episodeTitle || (h.episode && h.episode.title) || "",
+    });
+  }
+}
+
+function meowtvApply(out, local, data) {
+  for (const w of data.watchlist || []) {
+    const mediaId = w.media_id ?? w.mediaId ?? w.tmdb_id;
+    if (mediaId == null) continue;
+    const type = metaType(w.media_type ?? w.type);
+    const key = keyOf(type, mediaId);
+    remoteIds.meowtv.watchlist.set(key, w.id);
+    const remote = remoteItem({
+      tmdbId: mediaId,
+      type,
+      title: w.title,
+      posterPath: w.poster_path || w.posterPath || "",
+      backdropPath: w.backdrop_path || w.backdropPath || "",
+      local: local.get(key),
+    });
+    mergeBookmark(out, local, remote);
+  }
+  for (const p of data.progress || []) {
+    const mediaId = p.media_id ?? p.mediaId ?? p.tmdb_id;
+    if (mediaId == null) continue;
+    const type = metaType(p.media_type ?? p.type);
+    const isTv = type === "tv";
+    const season = Math.max(0, parseNum(p.season));
+    const episode = Math.max(0, parseNum(p.episode));
+    const position = parseNum(p.position ?? p.watched ?? 0);
+    const duration = parseNum(p.duration ?? 0);
+    const finished = p.finished === true || (duration > 0 && position >= duration - 2);
+    const updatedAt = parseTime(p.updated_at ?? p.updatedAt);
+    const key = keyOf(type, mediaId);
+    remoteIds.meowtv.progress.set(mwProgId(key, season, episode), p.id);
+    mergeProgress(out, local, {
+      type,
+      tmdbId: mediaId,
+      title: p.title,
+      posterPath: p.poster_path || p.posterPath || "",
+      backdropPath: p.backdrop_path || p.backdropPath || "",
+      watched: position,
+      duration,
+      finished,
+      updatedAt,
+      season,
+      episode,
+    });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Push queue
+// ---------------------------------------------------------------------------
+
+let status = {
+  state: "idle", // idle | syncing | ok | error
+  lastSync: 0,
+  error: "",
+  services: { catflix: "off", meowtv: "off" },
+};
+const statusListeners = new Set();
+function emitStatus() {
+  for (const fn of statusListeners) {
+    try {
+      fn(status);
+    } catch {}
+  }
+}
+
+const queue = [];
+let queueTimer = 0;
+let draining = false;
+const pendingProgress = new Map(); // key -> {rec, timer}
+
+function enqueue(op, front = false) {
+  queue.push(op);
+  if (front) queue.splice(0, 0, queue.pop());
+  scheduleDrain(350);
+}
+function scheduleDrain(ms) {
+  if (queueTimer) return;
+  queueTimer = setTimeout(() => {
+    queueTimer = 0;
+    drain();
+  }, ms);
+}
+
+async function drain() {
+  if (draining) return;
+  if (!queue.length) return;
+  draining = true;
+  try {
+    while (queue.length) {
+      const op = queue.shift();
+      try {
+        await runOp(op);
+      } catch (e) {
+        const svc = op.service || "account";
+        if (status.services[svc] !== undefined) status.services[svc] = "error";
+        status.error = (e && e.message) || String(e);
+        if (status.state === "ok" || status.state === "idle") status.state = "error";
+        emitStatus();
+      }
+    }
+  } finally {
+    draining = false;
+    if (queue.length) scheduleDrain(350);
+  }
+}
+
+/** Run one queued change against the right service. */
+async function runOp(op) {
+  const p = account.get(op.profileId);
+  if (!p) return;
+  if (op.service === "catflix") {
+    const cf = p.services.catflix;
+    if (!cf) return;
+    switch (op.kind) {
+      case "bookmark-add":
+        await catflixAccount.addBookmark(cf, op.tmdbId, op.body);
+        break;
+      case "bookmark-remove":
+        await catflixAccount.removeBookmark(cf, op.tmdbId);
+        break;
+      case "progress-put":
+        await catflixAccount.putProgress(cf, op.tmdbId, op.body);
+        break;
+      case "progress-delete":
+        await catflixAccount.deleteProgress(cf, op.tmdbId, op.body || {});
+        break;
+      case "history-put":
+        await catflixAccount.putHistory(cf, op.tmdbId, op.body);
+        break;
+      case "history-delete":
+        await catflixAccount.deleteHistory(cf, op.tmdbId, op.body || {});
+        break;
+    }
+    if (status.services.catflix !== "ok") {
+      status.services.catflix = "ok";
+      emitStatus();
+    }
+  } else if (op.service === "meowtv") {
+    const mw = p.services.meowtv;
+    if (!mw) return;
+    switch (op.kind) {
+      case "watchlist-add": {
+        const res = await meowtvAccount.addWatchlist(mw, op.body);
+        const id = res && (res.id ?? (res.item && res.item.id) ?? (res.added && res.added.id));
+        if (id != null) remoteIds.meowtv.watchlist.set(op.key, id);
+        else if (!remoteIds.meowtv.watchlist.has(op.key)) await refreshMeowWatchlistId(mw, op.key, op.mediaId, op.body);
+        break;
+      }
+      case "watchlist-remove": {
+        let id = remoteIds.meowtv.watchlist.get(op.key);
+        if (id == null) id = await refreshMeowWatchlistId(mw, op.key, op.mediaId, op.body);
+        if (id != null) await meowtvAccount.removeWatchlist(mw, id);
+        remoteIds.meowtv.watchlist.delete(op.key);
+        break;
+      }
+      case "progress-put": {
+        const res = await meowtvAccount.saveProgress(mw, op.body);
+        const id = res && (res.id ?? (res.item && res.item.id) ?? (res.progress && res.progress.id));
+        if (id != null) remoteIds.meowtv.progress.set(op.pid, id);
+        break;
+      }
+      case "progress-delete": {
+        let id = remoteIds.meowtv.progress.get(op.pid);
+        if (id == null) id = await refreshMeowProgressId(mw, op.pid, op.match);
+        if (id != null) await meowtvAccount.deleteProgress(mw, id);
+        remoteIds.meowtv.progress.delete(op.pid);
+        break;
+      }
+    }
+    if (status.services.meowtv !== "ok") {
+      status.services.meowtv = "ok";
+      emitStatus();
+    }
+  }
+}
+
+async function refreshMeowWatchlistId(mw, key, mediaId, body) {
+  try {
+    const data = await meowtvAccount.pull({ token: mw.token });
+    for (const w of data.watchlist || []) {
+      const k = keyOf(metaType(w.media_type), w.media_id);
+      remoteIds.meowtv.watchlist.set(k, w.id);
+    }
+    for (const pr of data.progress || []) {
+      const k = keyOf(metaType(pr.media_type), pr.media_id);
+      remoteIds.meowtv.progress.set(mwProgId(k, pr.season, pr.episode), pr.id);
+    }
+  } catch {}
+  let id = remoteIds.meowtv.watchlist.get(key);
+  if (id == null && body) {
+    // Add again (an "already exists" answer still leaves us without the id).
+    try {
+      const res = await meowtvAccount.addWatchlist(mw, body);
+      id = res && (res.id ?? (res.item && res.item.id));
+      if (id != null) remoteIds.meowtv.watchlist.set(key, id);
+    } catch {}
+  }
+  return id ?? null;
+}
+
+async function refreshMeowProgressId(mw, pid, match) {
+  try {
+    const data = await meowtvAccount.pull({ token: mw.token });
+    for (const pr of data.progress || []) {
+      const k = keyOf(metaType(pr.media_type), pr.media_id);
+      remoteIds.meowtv.progress.set(mwProgId(k, pr.season, pr.episode), pr.id);
+    }
+  } catch {}
+  let id = remoteIds.meowtv.progress.get(pid);
+  if (id == null && match) {
+    const found = [...remoteIds.meowtv.progress.entries()].find(([k]) => k.startsWith(match.key + "|"));
+    if (found) id = found[1];
+  }
+  return id ?? null;
+}
+
+// ---------------------------------------------------------------------------
+// Event -> operations
+// ---------------------------------------------------------------------------
+
+function catProgressBody(rec, finished) {
+  const ref = tmdbRef(rec.item);
+  if (!ref) return null;
+  const isTv = ref.type === "tv";
+  const d = parseNum(rec.d);
+  const t = finished ? d || parseNum(rec.t) : parseNum(rec.t);
+  const body = {
+    duration: d,
+    watched: t,
+    tmdbId: numId(ref.id),
+    meta: catMeta(rec.item, ref.type),
+  };
+  if (isTv) {
+    body.seasonNumber = parseNum(rec.season);
+    body.episodeNumber = parseNum(rec.episode);
+    const ids = remoteIds.catflix.progress.get(rec.key || rec.item.key);
+    if (ids) {
+      if (ids.seasonId != null) body.seasonId = ids.seasonId;
+      if (ids.episodeId != null) body.episodeId = ids.episodeId;
+    }
+  }
+  return { ref, body };
+}
+
+function catHistoryBody(rec) {
+  const ref = tmdbRef(rec.item);
+  if (!ref) return null;
+  const isTv = ref.type === "tv";
+  const d = parseNum(rec.d);
+  const t = rec.finished ? d || parseNum(rec.t) : parseNum(rec.t);
+  const body = {
+    duration: d,
+    watched: t,
+    watchedAt: new Date(Number(rec.updatedAt) || Date.now()).toISOString(),
+    completed: !!rec.finished,
+    tmdbId: numId(ref.id),
+    meta: catMeta(rec.item, ref.type),
+  };
+  if (isTv) {
+    body.seasonNumber = parseNum(rec.season);
+    body.episodeNumber = parseNum(rec.episode);
+    const ids = remoteIds.catflix.history.get(rec.hkey) || remoteIds.catflix.progress.get(rec.key || rec.item.key);
+    if (ids) {
+      if (ids.seasonId != null) body.seasonId = ids.seasonId;
+      if (ids.episodeId != null) body.episodeId = ids.episodeId;
+    }
+  }
+  return { ref, body };
+}
+
+function mwProgressBody(rec, finished) {
+  const ref = tmdbRef(rec.item);
+  if (!ref) return null;
+  const isTv = ref.type === "tv";
+  const d = parseNum(rec.d);
+  const t = finished ? d || parseNum(rec.t) : parseNum(rec.t);
+  return {
+    ref,
+    pid: mwProgId(keyOf(ref.type, ref.id), rec.season || 0, rec.episode || 0),
+    body: {
+      media_id: numId(ref.id),
+      media_type: ref.type,
+      season: isTv ? parseNum(rec.season) : 0,
+      episode: isTv ? parseNum(rec.episode) : 0,
+      title: rec.item.title || "Untitled",
+      poster_path: posterPathOf(rec.item) || null,
+      backdrop_path: backdropPathOf(rec.item) || null,
+      position: Math.round(t),
+      duration: Math.round(d),
+      finished: !!finished,
+    },
+  };
+}
+
+function opProfileId() {
+  return account.activeId;
+}
+
+/** Turn one store event into queued service operations. */
+export function handleStoreEvent(evt) {
+  if (!evt || !evt.type) return;
+  const pid = opProfileId();
+  const p = account.get(pid);
+  if (!p) return;
+  const hasCf = !!p.services.catflix;
+  const hasMw = !!p.services.meowtv;
+  if (!hasCf && !hasMw) return;
+
+  if (evt.type === "scope" || evt.type === "replaced") return;
+
+  if (evt.type === "list-add" || evt.type === "list-remove") {
+    const item = evt.item;
+    const ref = tmdbRef(item);
+    if (!ref) return;
+    const key = keyOf(ref.type, ref.id);
+    if (evt.type === "list-add") {
+      if (hasCf) {
+        enqueue({ service: "catflix", kind: "bookmark-add", profileId: pid, tmdbId: ref.id, body: { tmdbId: numId(ref.id), meta: catMeta(item, ref.type), group: [], favoriteEpisodes: [] } });
+      }
+      if (hasMw) {
+        enqueue({
+          service: "meowtv",
+          kind: "watchlist-add",
+          profileId: pid,
+          key,
+          mediaId: ref.id,
+          body: {
+            media_id: numId(ref.id),
+            media_type: ref.type,
+            title: item.title || "Untitled",
+            poster_path: posterPathOf(item) || null,
+            backdrop_path: backdropPathOf(item) || null,
+            status: "planned",
+          },
+        });
+      }
+    } else {
+      if (hasCf) enqueue({ service: "catflix", kind: "bookmark-remove", profileId: pid, tmdbId: ref.id });
+      if (hasMw) enqueue({ service: "meowtv", kind: "watchlist-remove", profileId: pid, key, mediaId: ref.id });
+    }
+    return;
+  }
+
+  if (evt.type === "progress") {
+    const rec = evt.rec;
+    if (!rec || rec.nextUp) return;
+    if (!tmdbRef(rec.item)) return;
+    const key = evt.key;
+    const prev = pendingProgress.get(key);
+    if (prev) clearTimeout(prev.timer);
+    const timer = setTimeout(() => {
+      pendingProgress.delete(key);
+      flushProgressEntry(key, rec);
+    }, 6000);
+    pendingProgress.set(key, { rec, timer });
+    return;
+  }
+
+  if (evt.type === "progress-remove") {
+    const key = evt.key;
+    const rec = evt.rec || {};
+    const prev = pendingProgress.get(key);
+    if (prev) {
+      clearTimeout(prev.timer);
+      pendingProgress.delete(key);
+    }
+    const ref = tmdbRef(rec.item);
+    if (!ref) return;
+    // Leaving Continue Watching after a finished movie or last episode is not a
+    // delete: the finished record stays as watch history on MeowTV too.
+    const finished = rec.finished === true || (Number(rec.d) > 0 && Number(rec.t) >= Number(rec.d) - 2) || store.isWatched(rec.item.key, rec.season, rec.episode);
+    if (hasCf) {
+      const body = {};
+      const isTv = ref.type === "tv";
+      if (isTv) {
+        body.seasonNumber = parseNum(rec.season);
+        body.episodeNumber = parseNum(rec.episode);
+        const ids = remoteIds.catflix.progress.get(key);
+        if (ids) {
+          if (ids.seasonId != null) body.seasonId = ids.seasonId;
+          if (ids.episodeId != null) body.episodeId = ids.episodeId;
+        }
+      }
+      enqueue({ service: "catflix", kind: "progress-delete", profileId: pid, tmdbId: ref.id, body });
+    }
+    if (hasMw && !finished) {
+      enqueue({ service: "meowtv", kind: "progress-delete", profileId: pid, pid: mwProgId(key, rec.season || 0, rec.episode || 0), match: { key } });
+    }
+    return;
+  }
+
+  if (evt.type === "history") {
+    const rec = evt.rec;
+    if (!rec || !rec.item) return;
+    // Only finished playback is written to Catflix watch history; in-progress
+    // positions already go through the progress endpoint.
+    if (!rec.finished) return;
+    const cp = catHistoryBody(rec);
+    const mp = mwProgressBody(rec, true);
+    if (!cp || !mp) return;
+    if (hasCf) enqueue({ service: "catflix", kind: "history-put", profileId: pid, tmdbId: cp.ref.id, body: cp.body });
+    if (hasMw) enqueue({ service: "meowtv", kind: "progress-put", profileId: pid, pid: mp.pid, body: mp.body });
+    return;
+  }
+
+  if (evt.type === "history-remove") {
+    const rec = evt.rec || {};
+    const ref = tmdbRef(rec.item);
+    if (!ref) return;
+    const isTv = ref.type === "tv";
+    const ids = isTv ? remoteIds.catflix.history.get(rec.hkey) || remoteIds.catflix.progress.get(rec.key || ref.key) : null;
+    if (hasCf) {
+      const body = {};
+      if (isTv) {
+        body.seasonNumber = parseNum(rec.season);
+        body.episodeNumber = parseNum(rec.episode);
+        if (ids) {
+          if (ids.seasonId != null) body.seasonId = ids.seasonId;
+          if (ids.episodeId != null) body.episodeId = ids.episodeId;
+        }
+      }
+      enqueue({ service: "catflix", kind: "history-delete", profileId: pid, tmdbId: ref.id, body });
+    }
+    if (hasMw) {
+      const key = keyOf(ref.type, ref.id);
+      enqueue({ service: "meowtv", kind: "progress-delete", profileId: pid, pid: mwProgId(key, rec.season || 0, rec.episode || 0), match: { key } });
+    }
+    return;
+  }
+
+  if (evt.type === "progress-clear") {
+    const prev = evt.prev || {};
+    for (const [key, rec] of Object.entries(prev)) {
+      const ref = tmdbRef(rec && rec.item);
+      if (!ref) continue;
+      if (hasCf) {
+        const body = {};
+        if (ref.type === "tv") {
+          body.seasonNumber = parseNum(rec.season);
+          body.episodeNumber = parseNum(rec.episode);
+        }
+        enqueue({ service: "catflix", kind: "progress-delete", profileId: pid, tmdbId: ref.id, body });
+      }
+      if (hasMw) enqueue({ service: "meowtv", kind: "progress-delete", profileId: pid, pid: mwProgId(key, rec.season || 0, rec.episode || 0), match: { key } });
+    }
+    return;
+  }
+
+  if (evt.type === "history-clear") {
+    const prev = evt.prev || {};
+    for (const rec of Object.values(prev)) {
+      if (!rec || !rec.item) continue;
+      const cp = catHistoryBody(rec);
+      if (cp && hasCf) enqueue({ service: "catflix", kind: "history-delete", profileId: pid, tmdbId: cp.ref.id, body: cp.body });
+    }
+    return;
+  }
+
+  if (evt.type === "cleared") {
+    // Remote ids we knew about from the last pull are removed one by one.
+    if (hasCf) {
+      for (const key of remoteIds.catflix.progress.keys()) {
+        const m = /^tmdb:(?:tv|movie):(.+)$/.exec(key);
+        if (m) enqueue({ service: "catflix", kind: "progress-delete", profileId: pid, tmdbId: m[1], body: {} });
+      }
+      for (const hkey of remoteIds.catflix.history.keys()) {
+        const m = /^tmdb:(?:tv|movie):([^|]+)/.exec(hkey);
+        if (m) enqueue({ service: "catflix", kind: "history-delete", profileId: pid, tmdbId: m[1], body: {} });
+      }
+    }
+    if (hasMw) {
+      for (const [k, id] of remoteIds.meowtv.watchlist.entries()) enqueue({ service: "meowtv", kind: "watchlist-remove", profileId: pid, key: k, body: null });
+      for (const [k] of remoteIds.meowtv.progress.entries()) enqueue({ service: "meowtv", kind: "progress-delete", profileId: pid, pid: k, match: null });
+    }
+  }
+}
+
+function flushProgressEntry(key, rec) {
+  const pid = opProfileId();
+  const p = account.get(pid);
+  if (!p) return;
+  const cp = catProgressBody(rec, false);
+  const mp = mwProgressBody(rec, false);
+  if (!cp || !mp) return;
+  if (p.services.catflix) enqueue({ service: "catflix", kind: "progress-put", profileId: pid, tmdbId: cp.ref.id, body: cp.body });
+  if (p.services.meowtv) enqueue({ service: "meowtv", kind: "progress-put", profileId: pid, pid: mp.pid, body: mp.body });
+}
+
+// ---------------------------------------------------------------------------
+// Public API
+// ---------------------------------------------------------------------------
+
+let syncPromise = null;
+let subscribed = false;
+
+export const sync = {
+  get status() {
+    return status;
+  },
+  onStatus(fn) {
+    if (typeof fn !== "function") return () => {};
+    statusListeners.add(fn);
+    return () => statusListeners.delete(fn);
+  },
+  _emitStatus: emitStatus,
+
+  init() {
+    if (subscribed) return;
+    subscribed = true;
+    store.on((evt) => {
+      try {
+        handleStoreEvent(evt);
+      } catch {}
+    });
+  },
+
+  /** Status -> idle after a sign-out or a profile switch. */
+  reset() {
+    status = { state: "idle", lastSync: status.lastSync, error: "", services: { catflix: "off", meowtv: "off" } };
+    emitStatus();
+  },
+
+  /** Load everything from the connected accounts and merge it into the active profile. */
+  async fullSync(opts = {}) {
+    const pid = account.activeId;
+    const p = account.get(pid);
+    if (!p || (!p.services.catflix && !p.services.meowtv)) {
+      status = { ...status, state: "idle", error: "" };
+      emitStatus();
+      return { ok: false, skipped: true, status };
+    }
+    if (syncPromise && syncPromise.pid === pid) return syncPromise.promise;
+    if (remoteIds.profileId !== pid) resetRemoteIds(pid);
+    const run = (async () => {
+      status = {
+        state: "syncing",
+        lastSync: status.lastSync,
+        error: "",
+        services: {
+          catflix: p.services.catflix ? "syncing" : "off",
+          meowtv: p.services.meowtv ? "syncing" : "off",
+        },
+      };
+      emitStatus();
+      const local = localItemsByKey();
+      const base = { myList: [...store.myList], progress: { ...store.progress }, history: { ...store.history } };
+      const errors = [];
+      let okCount = 0;
+      const cf = p.services.catflix;
+      const mw = p.services.meowtv;
+      const jobs = [];
+      if (cf) {
+        jobs.push(
+          catflixAccount
+            .pull(cf)
+            .then((data) => {
+              catflixApply(base, local, data);
+              status.services.catflix = "ok";
+              okCount++;
+            })
+            .catch((e) => {
+              status.services.catflix = "error";
+              errors.push("Catflix: " + ((e && e.message) || e));
+            })
+        );
+      }
+      if (mw) {
+        jobs.push(
+          meowtvAccount
+            .pull(mw)
+            .then((data) => {
+              meowtvApply(base, local, data);
+              status.services.meowtv = "ok";
+              okCount++;
+            })
+            .catch((e) => {
+              status.services.meowtv = "error";
+              errors.push("MeowTV: " + ((e && e.message) || e));
+            })
+        );
+      }
+      await Promise.all(jobs);
+      // Keep only entries that still belong to the active profile/scope.
+      if (account.activeId === pid) {
+        capHistory(base);
+        store.replaceData({ myList: base.myList, progress: base.progress, history: base.history });
+      }
+      status.error = errors.join(" · ");
+      status.lastSync = Date.now();
+      status.state = okCount > 0 ? (errors.length ? "ok" : "ok") : "error";
+      if (okCount === 0 && errors.some((e) => /Wrong username|expired|401/i.test(e))) status.error = errors.join(" · ");
+      emitStatus();
+      if (!opts.silent && okCount > 0) {
+        const { toast } = await import("./core.js");
+        toast("Account data loaded");
+      }
+      return { ok: okCount > 0, partial: okCount > 0 && errors.length > 0, errors, status };
+    })();
+    syncPromise = { pid, promise: run };
+    try {
+      return await run;
+    } finally {
+      if (syncPromise && syncPromise.promise === run) syncPromise = null;
+    }
+  },
+
+  /** Push every waiting progress/queue item now (player close, finish, manual sync). */
+  async flush() {
+    for (const [key, entry] of pendingProgress.entries()) {
+      clearTimeout(entry.timer);
+      pendingProgress.delete(key);
+      flushProgressEntry(key, entry.rec);
+    }
+    scheduleDrain(0);
+    // Wait for the queue to empty (bounded).
+    const t0 = Date.now();
+    while ((queue.length || draining) && Date.now() - t0 < 15000) {
+      await new Promise((r) => setTimeout(r, 80));
+    }
+  },
+
+  /** Manual sync button: push waiting changes, then pull fresh account data. */
+  async syncNow(opts = {}) {
+    await this.flush();
+    return this.fullSync(opts);
+  },
+
+  _debug: {
+    get remoteIds() {
+      return remoteIds;
+    },
+    get queueLength() {
+      return queue.length;
+    },
+    get pending() {
+      return pendingProgress.size;
+    },
+  },
+};

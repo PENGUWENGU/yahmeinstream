@@ -42,6 +42,7 @@ import { resolveSources, sourcePlan } from "./resolver.js";
 import { spatial } from "./spatial.js";
 import { Player } from "./player.js";
 import { account, PROFILE_ICONS, PROFILE_COLORS, profileIconMarkup } from "./account.js";
+import { sync } from "./sync.js";
 import { httpRequest } from "./api.js";
 
 const viewsEl = $("#views");
@@ -57,11 +58,11 @@ const TABS = [
   { id: "search", name: "Search", icon: "search" },
   { id: "mylist", name: "My List", icon: "list" },
   { id: "account", name: "Account", icon: "user" },
-  { id: "settings", name: "Settings", icon: "settings" },
 ];
 
 const CATALOG = {
   home: [
+    { title: "New & Recommended", load: () => tmdb.nowPlaying(), carousel: true },
     { title: "Trending This Week", load: () => tmdb.trending() },
     { title: "Popular Movies", load: () => tmdb.popularMovies() },
     { title: "Popular TV Shows", load: () => tmdb.popularTv() },
@@ -88,13 +89,18 @@ const state = {
   account: null,
   catalog: null, // { kind, heroes, heroIdx, rails }
   search: { query: "", results: null, tmdb: [], miruro: [], loading: false },
+  searchType: "all", // all | movie | tv | anime
+  profilePick: false,
+  profileEdit: null,
+  settingsReturn: "home",
+  elKeyDraft: null,
   updateAvailable: null,
   updateAfterSource: false,
   updateNotifiedCode: 0,
 };
 
 const itemIndex = new Map(); // key -> normalized item (or Miruro item)
-const railCache = new Map(); // "home" | "anime" -> {pool, rails}
+const railCache = new Map(); // "home" | "anime" -> {pool, rails, done, promise, listeners}
 let detailToken = 0;
 let heroTimer = 0;
 let updateCheckSeq = 0;
@@ -103,7 +109,13 @@ let activeUpdate = null;
 spatial.init();
 const player = new Player();
 account.load();
-account.onChange(() => renderSidebar());
+store.switchScope(account.scopeId());
+sync.init();
+account.onChange(onAccountChange);
+sync.onStatus(() => {
+  renderSyncChip();
+  if (state.tab === "account" && !state.profilePick && !(state.account && state.account.busy) && !state.modal) showAccount();
+});
 
 // ---------------------------------------------------------------------------
 // Small rendering helpers
@@ -133,6 +145,38 @@ function kindOfItem(item) {
   return item.isAnime ? "anime" : item.type === "tv" ? "tv" : "movie";
 }
 
+function renderSyncChip() {
+  const el = document.getElementById("sync-chip");
+  if (!el) return;
+  const st = sync.status || {};
+  const p = account.active();
+  const connected = !!(p && (p.services.catflix || p.services.meowtv));
+  if (!connected) {
+    el.hidden = true;
+    el.classList.add("hidden");
+    return;
+  }
+  el.hidden = false;
+  el.classList.remove("hidden");
+  const map = {
+    syncing: ["syncing", "Syncing…"],
+    ok: ["ok", "Synced"],
+    error: ["err", "Sync issue"],
+    idle: ["idle", "Not synced"],
+  };
+  const [cls, label] = map[st.state] || map.idle;
+  el.className = `sync-chip ${cls}`;
+  el.innerHTML = `<i></i><span>${label}</span>`;
+  el.title = st.error || "Bookmarks, progress and history are synced with your connected accounts";
+}
+
+function updateGearBadge() {
+  const el = document.getElementById("gear-btn");
+  if (!el) return;
+  el.classList.toggle("has-dot", !!state.updateAvailable);
+  el.title = state.updateAvailable ? `Settings · ZStream ${state.updateAvailable.versionName || "update"} is ready` : "Settings";
+}
+
 function timeAgo(ts) {
   const sec = Math.max(0, Math.floor((Date.now() - (Number(ts) || 0)) / 1000));
   if (sec < 60) return "just now";
@@ -154,8 +198,8 @@ function cardHtml(item, opts = {}) {
   const pct = opts.progress != null ? Math.max(0, Math.min(1, opts.progress)) : null;
   const badge = item.isAnime ? "Anime" : item.type === "tv" ? "TV" : "";
   return (
-    `<button class="card" type="button" data-act="${esc(opts.act || "open-item")}" data-key="${esc(item.key)}"${opts.first ? " data-autofocus" : ""}>` +
-    `<span class="card-art"><img loading="lazy" src="${esc(posterSrc(item))}" data-fallback="${esc(item.title)}" alt="">` +
+    `<button class="card${opts.cls ? ` ${opts.cls}` : ""}" type="button" data-act="${esc(opts.act || "open-item")}" data-key="${esc(item.key)}"${opts.first ? " data-autofocus" : ""}>` +
+    `<span class="card-art"><img loading="lazy" decoding="async" src="${esc(posterSrc(item))}" data-fallback="${esc(item.title)}" alt="">` +
     `${badge ? `<span class="card-badge">${badge}</span>` : ""}` +
     `${item.rating ? `<span class="card-rating">★ ${esc(item.rating)}</span>` : ""}` +
     `${opts.act === "continue" ? `<span class="card-play">${icon("play")}</span>` : ""}` +
@@ -199,6 +243,33 @@ function railHtml(rail, i) {
     `<section class="rail"><h2 class="rail-title"><span class="rail-idx">${n}</span>${esc(rail.title)}</h2>` +
     `<div class="rail-row">${rail.items.map((it) => cardHtml(it)).join("")}</div></section>`
   );
+}
+
+/** Wide landscape card for the "New & Recommended" carousel. */
+function carouselCardHtml(item) {
+  itemIndex.set(item.key, item);
+  const art = item.backdrop || item.poster || placeholderPoster(item.title);
+  const meta = [item.year, item.rating ? `★ ${item.rating}` : "", item.type === "tv" ? "TV" : "Movie"].filter(Boolean).join(" · ");
+  return (
+    `<button class="card wide-card" type="button" data-act="open-item" data-key="${esc(item.key)}">` +
+    `<span class="wide-art"><img loading="lazy" decoding="async" src="${esc(art)}" data-fallback="${esc(item.title)}" alt="">` +
+    `<span class="wide-shade" aria-hidden="true"></span>` +
+    `<span class="wide-info"><span class="wide-kicker">${esc(meta)}</span><span class="wide-title">${esc(item.title)}</span><span class="wide-cta">${icon("play")} Details</span></span>` +
+    `</span></button>`
+  );
+}
+
+function carouselRailHtml(rail, i) {
+  return (
+    `<section class="rail carousel-rail"><h2 class="rail-title"><span class="rail-idx live">${icon("film")}</span>${esc(rail.title)}` +
+    `<span class="carousel-nav"><button class="carousel-arrow" type="button" data-act="carousel-go" data-dir="-1" data-rail="${i}" aria-label="Scroll left">${icon("back")}</button>` +
+    `<button class="carousel-arrow flip" type="button" data-act="carousel-go" data-dir="1" data-rail="${i}" aria-label="Scroll right">${icon("back")}</button></span></h2>` +
+    `<div class="rail-row carousel-row" data-carousel="${i}">${rail.items.map((it) => carouselCardHtml(it)).join("")}</div></section>`
+  );
+}
+
+function railSectionHtml(rail, i) {
+  return rail.carousel ? carouselRailHtml(rail, i) : railHtml(rail, i);
 }
 
 /** Remember the hero slide per tab, so Back from a detail page returns to the same slide. */
@@ -324,8 +395,9 @@ function errorView(title, err, tabToRetry) {
 // ---------------------------------------------------------------------------
 
 function renderSidebar() {
-  const who = account.loggedIn
-    ? `<button class="top-user${state.tab === "account" ? " active" : ""}" type="button" data-tab="account" aria-label="Account: ${esc(account.username || account.nickname)}">${avatarHtml(account.profile, 32, 18)}<span class="top-user-name">${esc(account.nickname)}</span></button>`
+  const p = account.active();
+  const who = p
+    ? `<button class="top-user${state.tab === "account" ? " active" : ""}" type="button" data-act="profile-switch-open" aria-label="Switch profile: ${esc(p.name)}">${avatarHtml(p, 32, 18)}<span class="top-user-name">${esc(p.name)}</span></button>`
     : `<button class="top-signin" type="button" data-tab="account" aria-label="Sign in">${icon("user")}<span>Sign in</span></button>`;
   sidebarEl.innerHTML =
     `<button class="logo" type="button" data-tab="home" aria-label="ZStream home"><span class="logo-mark">Z</span><span class="logo-word">ZStream</span></button>` +
@@ -335,17 +407,28 @@ function renderSidebar() {
         `<button class="nav-btn${state.tab === t.id ? " active" : ""}" type="button" data-tab="${t.id}">${icon(t.icon)}<span>${t.name}</span></button>`
     ).join("") +
     `</nav>` +
-    `<div class="top-right">${who}</div>`;
+    `<div class="top-right"><span class="sync-chip hidden" id="sync-chip" hidden></span>${who}` +
+    `<button class="icon-btn gear-btn${state.updateAvailable ? " has-dot" : ""}" id="gear-btn" type="button" data-act="open-settings" aria-label="Settings" title="Settings">${icon("settings")}</button></div>`;
+  renderSyncChip();
 }
 
 sidebarEl.addEventListener("click", (e) => {
+  const a = e.target.closest("[data-act]");
+  if (a) {
+    onActionClick(e);
+    return;
+  }
   const b = e.target.closest("[data-tab]");
   if (!b) return;
   switchTab(b.dataset.tab);
 });
 
 function switchTab(tab) {
-  if (!TABS.some((t) => t.id === tab)) tab = "home";
+  if (!TABS.some((t) => t.id === tab) && tab !== "settings") tab = "home";
+  if (state.profilePick) {
+    state.profilePick = false;
+    document.body.classList.remove("picking");
+  }
   detailToken++;
   stopHeroTimer();
   state.detail = null;
@@ -365,41 +448,228 @@ function switchTab(tab) {
 // Catalog (Home / Anime)
 // ---------------------------------------------------------------------------
 
-async function loadCatalog(kind) {
-  if (railCache.has(kind)) return railCache.get(kind);
-  const defs = CATALOG[kind] || [];
-  const results = await Promise.all(defs.map((d) => d.load().then((r) => ({ title: d.title, items: normalizeList(r) }))));
-  const rails = results.filter((r) => r.items.length);
-  const pool = rails.flatMap((r) => r.items);
-  const data = { pool, rails };
-  railCache.set(kind, data);
-  return data;
+/**
+ * Load a catalog once. Each rail is reported through onRail as soon as it
+ * arrives, so the page paints after the first list instead of waiting for all.
+ */
+function loadCatalog(kind, onRail) {
+  let entry = railCache.get(kind);
+  if (!entry) {
+    entry = { pool: [], rails: [], done: false, listeners: new Set() };
+    railCache.set(kind, entry);
+    const defs = CATALOG[kind] || [];
+    entry.promise = Promise.all(
+      defs.map((d, idx) =>
+        Promise.resolve()
+          .then(() => d.load())
+          .then((r) => {
+            const items = normalizeList(r);
+            if (!items.length) return;
+            entry.rails.push({ idx, rail: { title: d.title, items, carousel: !!d.carousel } });
+            for (const it of items) entry.pool.push(it);
+            for (const fn of entry.listeners) {
+              try {
+                fn();
+              } catch {}
+            }
+          })
+          .catch(() => {})
+      )
+    ).then(() => {
+      entry.rails.sort((a, b) => a.idx - b.idx);
+      entry.rails = entry.rails.map((x) => x.rail);
+      entry.done = true;
+      return entry;
+    });
+  }
+  if (!entry.done && onRail) entry.listeners.add(onRail);
+  return entry.promise;
+}
+
+/** Paint the hero + Continue Watching + rails from the catalog cache. */
+function renderCatalog(kind, opts = {}) {
+  const entry = railCache.get(kind);
+  if (!entry) return;
+  const rails = (entry.rails || []).map((x) => x.rail || x);
+  const prev = state.catalog && state.catalog.kind === kind && state.catalog.heroes ? state.catalog.heroes : null;
+  const keepKey = (state.catalog && state.catalog._keepHero) || (prev && prev[state.catalog.heroIdx || 0] ? prev[state.catalog.heroIdx || 0].key : null);
+  const heroes = heroSlides(entry.pool);
+  let heroIdx = Math.min(heroPos[kind] || 0, Math.max(0, heroes.length - 1));
+  if (keepKey) {
+    const at = heroes.findIndex((h) => h.key === keepKey);
+    if (at >= 0) heroIdx = at;
+  }
+  heroPos[kind] = heroIdx;
+  state.catalog = { kind, heroes, heroIdx, rails };
+  const scroll = mainEl.scrollTop;
+  setView(
+    heroHtml(kind) +
+      continueRailHtml() +
+      rails.map((r, i) => railSectionHtml(r, i)).join("") +
+      `<div class="footer-space"></div>`
+  );
+  mainEl.scrollTop = scroll;
+  if (opts.focus) {
+    focusTabFirst();
+    startHeroTimer(kind);
+  }
 }
 
 async function showCatalog(kind) {
   state.tab = kind;
   stopHeroTimer();
-  setView(`<div class="loading-view"><div class="spinner"></div><p>Loading catalog…</p></div>`);
-  try {
-    const data = await loadCatalog(kind);
-    if (state.tab !== kind) return;
-    const heroes = heroSlides(data.pool);
-    const heroIdx = Math.min(heroPos[kind] || 0, Math.max(0, heroes.length - 1));
-    state.catalog = { kind, heroes, heroIdx, rails: data.rails };
-    setView(
-      heroHtml(kind) +
-        continueRailHtml() +
-        data.rails.map((r, i) => railHtml(r, i)).join("") +
-        `<div class="footer-space"></div>`
-    );
+  const cached = railCache.get(kind);
+  if (cached && cached.done) {
+    state.catalog = { kind, heroes: [], heroIdx: heroPos[kind] || 0, rails: [], _keepHero: cached.pool.length ? null : null };
+    renderCatalog(kind, { focus: false });
     focusTabFirst();
     startHeroTimer(kind);
+    return;
+  }
+  setView(`<div class="loading-view"><div class="spinner"></div><p>Loading catalog…</p></div>`);
+  let painted = false;
+  let timer = 0;
+  const onRail = () => {
+    if (state.tab !== kind || state.detail || state.modal || state.profilePick) return;
+    if (!painted) {
+      painted = true;
+      state.catalog = { kind, heroes: [], heroIdx: heroPos[kind] || 0, rails: [] };
+      renderCatalog(kind, { focus: true });
+      return;
+    }
+    if (timer) return;
+    timer = setTimeout(() => {
+      timer = 0;
+      if (state.tab === kind && !state.detail && !state.modal && !state.profilePick) renderCatalog(kind, { focus: false });
+    }, 110);
+  };
+  try {
+    const entry = await loadCatalog(kind, onRail);
+    if (state.tab !== kind || state.detail || state.profilePick) return;
+    if (timer) {
+      clearTimeout(timer);
+      timer = 0;
+    }
+    if (!entry.rails.length) {
+      setView(
+        `<section class="view pad"><div class="empty-state"><h2>Nothing to show right now</h2><p class="note">The catalog did not answer. Check your connection and try again.</p><div class="row"><button class="btn primary" data-act="retry-tab" data-tab="${esc(kind)}">Try Again</button></div></div></section>`
+      );
+      return;
+    }
+    if (!painted) {
+      state.catalog = { kind, heroes: [], heroIdx: heroPos[kind] || 0, rails: [] };
+      renderCatalog(kind, { focus: true });
+    } else {
+      renderCatalog(kind, { focus: false });
+    }
   } catch (e) {
     if (state.tab === kind) setView(errorView("Could not load the catalog", e, kind));
   }
 }
 const showHome = () => showCatalog("home");
 const showAnime = () => showCatalog("anime");
+
+// ---------------------------------------------------------------------------
+// Account sync glue
+// ---------------------------------------------------------------------------
+
+/** Repaint the visible view after account data arrives (no work while playing). */
+function refreshAfterSync() {
+  renderSidebar();
+  if (player.isOpen || state.modal || state.profilePick || state.detail) return;
+  if (state.tab === "account") {
+    if (!(state.account && state.account.busy)) showAccount();
+  } else if (state.tab === "mylist") showMyList();
+  else if (state.tab === "history") showHistory();
+  else if (state.tab === "home" || state.tab === "anime") {
+    const c = railCache.get(state.tab);
+    if (c && c.done) renderCatalog(state.tab, { focus: false });
+  }
+}
+
+let syncRunToken = 0;
+async function runAccountSync(opts = {}) {
+  const token = ++syncRunToken;
+  const res = await sync.syncNow({ silent: opts.silent !== false });
+  if (token !== syncRunToken) return res;
+  renderSidebar();
+  updateGearBadge();
+  if (!opts.noRefresh) refreshAfterSync();
+  return res;
+}
+
+/** Verify the saved sign-ins of the active profile, then load its account data. */
+async function bootActiveProfile() {
+  const r = await account.restore();
+  if (r && r.expired) toast("A sign-in expired. Connect that account again.", 4200);
+  if (account.loggedIn) {
+    await runAccountSync({ silent: true });
+  } else {
+    sync.reset();
+    refreshAfterSync();
+  }
+}
+
+function onAccountChange(_acc, evt) {
+  renderSidebar();
+  updateGearBadge();
+  if (!evt) return;
+  if (evt.type === "service" && evt.action !== "in") {
+    if (state.tab === "account" && !state.profilePick && !(state.account && state.account.busy) && !state.modal) showAccount();
+  }
+}
+
+/** "Who's watching?" profile picker. */
+function openProfilePicker() {
+  if (!account.profiles.length) {
+    switchTab("account");
+    return;
+  }
+  detailToken++;
+  stopHeroTimer();
+  state.profilePick = true;
+  state.detail = null;
+  document.body.classList.add("picking");
+  const cards = account.profiles
+    .map((p) => {
+      const on = p.id === account.activeId;
+      return (
+        `<button class="pick-card${on ? " active" : ""}" type="button" data-act="pick-profile" data-id="${esc(p.id)}">` +
+        `<span class="pick-avatar">${avatarHtml(p, 92)}</span>` +
+        `<span class="pick-name">${esc(p.name)}</span>` +
+        `<span class="pick-badges">${serviceBadges(p)}</span>` +
+        `</button>`
+      );
+    })
+    .join("");
+  setView(
+    `<section class="view pick-view"><div class="pick-inner">` +
+      `<div class="pick-logo"><span class="logo-mark">Z</span><span class="logo-word">ZStream</span></div>` +
+      `<h1 class="pick-title">Who's watching?</h1>` +
+      `<p class="pick-lead">Pick a profile. Its bookmarks, Continue Watching and history load from the accounts connected to it.</p>` +
+      `<div class="pick-grid">${cards}` +
+      `<button class="pick-card add" type="button" data-act="pick-add"><span class="pick-avatar add-art">${icon("plus")}</span><span class="pick-name">Add profile</span><span class="pick-badges"><span class="svc-badge off">New viewer</span></span></button>` +
+      `</div>` +
+      `<div class="pick-foot"><button class="btn glass small" type="button" data-act="pick-manage">${icon("user")} Manage profiles</button><button class="btn glass small" type="button" data-act="pick-close">${icon("close")} Close</button></div>` +
+      `</div></section>`
+  );
+  mainEl.scrollTop = 0;
+  focal(viewsEl.querySelector(".pick-card.active") || viewsEl.querySelector(".pick-card") || viewsEl.querySelector("[data-act='pick-add']"));
+}
+
+async function pickProfile(id) {
+  state.profilePick = false;
+  document.body.classList.remove("picking");
+  account.selectProfile(id);
+  store.switchScope(account.scopeId());
+  sync.reset();
+  const a = accountState();
+  a.creating = false;
+  a.error = "";
+  switchTab("home");
+  const p = account.active();
+  if (p && (p.services.catflix || p.services.meowtv)) runAccountSync({ silent: true });
+}
 
 // ---------------------------------------------------------------------------
 // Miruro search item shape
@@ -493,32 +763,48 @@ function showSearch() {
 function searchResultsHtml() {
   const s = state.search;
   if (!s.results) {
-    return `<p class="note search-hint">Search for movies, TV shows and anime.</p>`;
+    return `<p class="note search-hint">Search for movies, TV shows and anime. Results are split by type: Movies, TV Shows and Anime.</p>`;
   }
-  const miruroCards = s.miruro
-    .map((hit) => {
-      const it = miruroToItem(hit);
-      if (!it.slug) return "";
-      const meta = [it.year, it.format, it.episodeCount ? `${it.episodeCount} eps` : ""].filter(Boolean).join(" · ");
-      return cardHtml(it, { sub: meta || "Anime" });
-    })
-    .filter(Boolean);
-  const tmdbCards = s.tmdb.map((it) => cardHtml(it)).join("");
+  const animeIds = new Set((s.miruro || []).map((h) => String(h.tmdbTvId || "")).filter(Boolean));
+  const tmdb = s.tmdb || [];
+  const movies = tmdb.filter((it) => !it.isAnime && it.type !== "tv");
+  const tv = tmdb.filter((it) => !it.isAnime && it.type === "tv");
+  const tmdbAnime = tmdb.filter((it) => it.isAnime && !animeIds.has(String(it.id)));
+  const miruroItems = (s.miruro || []).map((hit) => miruroToItem(hit)).filter((it) => it.slug);
+  const anime = [...miruroItems, ...tmdbAnime];
+  const types = [
+    { id: "all", name: "All" },
+    { id: "movie", name: "Movies", count: movies.length },
+    { id: "tv", name: "TV Shows", count: tv.length },
+    { id: "anime", name: "Anime", count: anime.length },
+  ];
+  const active = types.some((t) => t.id === state.searchType) ? state.searchType : "all";
+  const tabs =
+    `<div class="search-types" role="tablist" aria-label="Result type">` +
+    types
+      .map(
+        (t) =>
+          `<button class="chip${t.id === active ? " active" : ""}" type="button" role="tab" aria-selected="${t.id === active ? "true" : "false"}" data-act="search-type" data-type="${t.id}">${esc(t.name)}${t.count != null ? ` <span class="count">${t.count}</span>` : ""}</button>`
+      )
+      .join("") +
+    `</div>`;
+  const section = (id, name, items, emptyText, error) => {
+    if (active !== "all" && active !== id) return "";
+    const cards = items
+      .map((it) =>
+        cardHtml(it, id === "anime" && it.slug ? { sub: [it.year, it.format, it.episodeCount ? `${it.episodeCount} eps` : ""].filter(Boolean).join(" · ") || "Anime" } : {})
+      )
+      .join("");
+    return (
+      `<h2 class="section-title">${esc(name)} <span class="count">${items.length}</span></h2>` +
+      (cards ? `<div class="grid">${cards}</div>` : `<p class="note">${esc(error || emptyText)}</p>`)
+    );
+  };
   return (
-    (s.miruroError ? `<p class="note">Anime results are unavailable right now.</p>` : "") +
-    (s.tmdbError ? `<p class="note">Movie and TV results are unavailable right now.</p>` : "") +
-    `<h2 class="section-title">Anime <span class="count">${miruroCards.length}</span></h2>` +
-    (miruroCards.length
-      ? `<div class="grid">${miruroCards.join("")}</div>`
-      : s.miruroError
-      ? ""
-      : `<p class="note">No anime found for “${esc(s.query)}”.</p>`) +
-    `<h2 class="section-title">Movies &amp; TV <span class="count">${s.tmdb.length}</span></h2>` +
-    (tmdbCards
-      ? `<div class="grid">${tmdbCards}</div>`
-      : s.tmdbError
-      ? ""
-      : `<p class="note">No movies or TV shows found for “${esc(s.query)}”.</p>`)
+    tabs +
+    section("movie", "Movies", movies, `No movies found for “${s.query}”.`, s.tmdbError ? "Movie results are unavailable right now." : "") +
+    section("tv", "TV Shows", tv, `No TV shows found for “${s.query}”.`, s.tmdbError ? "TV results are unavailable right now." : "") +
+    section("anime", "Anime", anime, `No anime found for “${s.query}”.`, s.miruroError && !tmdbAnime.length ? "Anime results are unavailable right now." : "")
   );
 }
 
@@ -666,11 +952,14 @@ function settingsRows() {
     // Audio & subtitles
     { tab: "subtitles", group: "Audio", id: "miruroAudio", name: "Anime audio", desc: "Sub or dub track for anime", value: s.miruroAudio === "dub" ? "Dub" : "Sub", ico: "anime", picker: true },
     { tab: "subtitles", group: "Subtitles", id: "subLang", name: "Preferred subtitle language", desc: "Loaded automatically when a stream starts", value: SUB_LANG_NAMES[s.subLang] || "English", ico: "cc", picker: true },
+    { tab: "subtitles", group: "Subtitles", id: "subSdhOnly", name: "Anime subtitles: SDH only", desc: "SDH tracks describe sounds and line up with what is said", value: s.subSdhOnly === false ? "Off" : "On", ico: "cc", picker: true },
     { tab: "subtitles", group: "Subtitles", id: "subSize", name: "Subtitle size", desc: "Text size of subtitles", value: `${s.subSize}%`, ico: "text", picker: true },
     { tab: "subtitles", group: "Subtitles", id: "subBg", name: "Subtitle background", desc: "Dark box behind subtitle text", value: subBgLabel(s.subBg), ico: "square", picker: true },
     { tab: "subtitles", group: "Subtitles", id: "subColor", name: "Subtitle color", desc: "Color of subtitle text", value: subColorName(s.subColor), dot: s.subColor, ico: "drop", picker: true },
     { tab: "subtitles", group: "Subtitles", id: "subOutline", name: "Subtitle outline", desc: "Dark edge around letters for bright scenes", value: s.subOutline === false ? "Off" : "On", ico: "text", picker: true },
-    { tab: "subtitles", group: "Subtitles", id: "subDelay", name: "Subtitle sync", desc: "Show subtitles later or earlier", value: subDelayLabel(s.subDelay), ico: "clock", picker: true },
+    { tab: "subtitles", group: "Subtitles", id: "subDelay", name: "Subtitle sync", desc: "Manual nudge: show subtitles later or earlier. Auto-sync handles the rest.", value: subDelayLabel(s.subDelay), ico: "clock", picker: true },
+    { tab: "subtitles", group: "Auto sync", id: "subAutoSync", name: "Auto-sync subtitles", desc: "Line up subtitles with the audio by itself. Uses ElevenLabs word timing, then audio analysis.", value: s.subAutoSync === false ? "Off" : "On", ico: "refresh", picker: true },
+    { tab: "subtitles", group: "Auto sync", id: "elevenLabsKey", name: "ElevenLabs API key", desc: "Optional key for word-level sync. Stored on this device and sent only to ElevenLabs.", value: s.elevenLabsKey ? `Set · ····${String(s.elevenLabsKey).slice(-4)}` : "Not set", ico: "link", picker: true },
     // Sources
     { tab: "sources", group: "Sites", id: "useMiruro", name: "Miruro", desc: "Anime streams. Turn it off only if you do not want anime from Miruro.", value: s.useMiruro === false ? "Off" : "On", ico: "anime", picker: true },
     { tab: "sources", group: "Sites", id: "useMeowTV", name: "MeowTV", desc: "Movies and TV shows from MeowTV", value: s.useMeowTV === false ? "Off" : "On", ico: "film", picker: true },
@@ -840,6 +1129,45 @@ function settingPanelHtml(id) {
       `</div></div>`
     );
   }
+  if (id === "subSdhOnly") {
+    const opts = [
+      { on: true, name: "On (recommended)", desc: "Anime uses SDH subtitles only. When the stream lists SDH tracks, the other English tracks are hidden. When none is named, ZStream reads the files and keeps the one that looks like SDH." },
+      { on: false, name: "Off", desc: "Show every English subtitle track for anime." },
+    ];
+    return (
+      `<div class="set-panel"><p class="panel-hint">SDH means Subtitles for the Deaf and Hard of hearing. They include sound descriptions and line up with what is said on screen.</p><div class="choice-list">` +
+      opts
+        .map(
+          (o) =>
+            `<button class="choice row-choice${active((s.subSdhOnly !== false) === o.on)}" type="button" data-act="setting-choice" data-setting="subSdhOnly" data-value="${o.on ? "on" : "off"}"><span class="choice-name">${esc(o.name)}</span><span class="choice-sub">${esc(o.desc)}</span></button>`
+        )
+        .join("") +
+      `</div></div>`
+    );
+  }
+  if (id === "subAutoSync") {
+    const opts = [
+      { on: true, name: "On", desc: "After a subtitle loads, ZStream listens to about 10 seconds of audio and lines the subtitles up. Works with an ElevenLabs key (word timing) or without a key (audio analysis)." },
+      { on: false, name: "Off", desc: "Only the manual Subtitle sync nudge and the Sync button in the player are used." },
+    ];
+    return (
+      `<div class="set-panel"><p class="panel-hint">Subtitles sometimes show too early or too late. Auto-sync measures the offset from the audio itself.</p><div class="choice-list">` +
+      opts
+        .map(
+          (o) =>
+            `<button class="choice row-choice${active((s.subAutoSync !== false) === o.on)}" type="button" data-act="setting-choice" data-setting="subAutoSync" data-value="${o.on ? "on" : "off"}"><span class="choice-name">${esc(o.name)}</span><span class="choice-sub">${esc(o.desc)}</span></button>`
+        )
+        .join("") +
+      `</div></div>`
+    );
+  }
+  if (id === "elevenLabsKey") {
+    return (
+      `<div class="set-panel"><p class="panel-hint">With an ElevenLabs API key, the local proxy sends the recorded audio chunk to ElevenLabs speech-to-text (scribe_v1) with word timestamps. ZStream then lines the subtitle text up with the spoken words. Without a key, it uses audio analysis instead. The key stays on this device and is sent only to ElevenLabs.</p>` +
+      `<label class="field"><span class="field-label">ElevenLabs API key</span><input class="field-input" id="el-key-input" type="password" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="sk_..." value="${esc(s.elevenLabsKey || "")}"></label>` +
+      `<div class="row el-key-actions"><button class="btn small primary" type="button" data-act="save-el-key">Save key</button><button class="btn small glass" type="button" data-act="clear-el-key"${s.elevenLabsKey ? "" : " disabled"}>Remove key</button></div></div>`
+    );
+  }
   if (id === "autoSkip") {
     const opts = [
       { on: true, name: "On", desc: "Skips the intro and outro for you. The Skip button also shows." },
@@ -943,7 +1271,8 @@ function settingPanelHtml(id) {
 
 function libraryTabHtml() {
   const historyCount = store.historyList().length;
-  const accountValue = account.loggedIn ? `Signed in as @${esc(account.username || "account")}` : "Not signed in";
+  const connectedNames = [account.catflixConnected ? "Catflix" : "", account.meowtvConnected ? "MeowTV" : ""].filter(Boolean);
+  const accountValue = connectedNames.length ? `${connectedNames.join(" + ")} connected` : "Not connected";
   const groupTitle = (t) => `<h3 class="set-group-title">${esc(t)}</h3>`;
   const actionRow = (act, setting, ico, name, desc, value = "›") =>
     `<button class="setting-row" data-act="${act}" data-setting="${setting}"><span class="set-ico" aria-hidden="true">${icon(ico)}</span><span class="set-info"><span class="set-name">${esc(name)}</span><span class="set-desc">${esc(desc)}</span></span><span class="set-value">${value}</span></button>`;
@@ -960,12 +1289,12 @@ function libraryTabHtml() {
     `</div>` +
     groupTitle("Account") +
     `<div class="setting-list">` +
-    `<button class="setting-row" data-act="open-account" data-setting="account"><span class="set-ico" aria-hidden="true">${icon("user")}</span><span class="set-info"><span class="set-name">Catflix account</span><span class="set-desc">Sign in or open your profile, bookmarks and Continue Watching</span></span><span class="set-value">${accountValue} ›</span></button>` +
+    `<button class="setting-row" data-act="open-account" data-setting="account"><span class="set-ico" aria-hidden="true">${icon("user")}</span><span class="set-info"><span class="set-name">Mega account (Catflix + MeowTV)</span><span class="set-desc">Profiles, connected services, sync, bookmarks and watch history</span></span><span class="set-value">${accountValue} ›</span></button>` +
     `</div>` +
     groupTitle("Updates") +
     `<div class="setting-list">` +
-    actionRow("update-check", "update-check", "download", "Check for updates", "Look for a new ZStream version and install it here", state.updateAvailable ? `${esc(state.updateAvailable.versionName || "Update")} ready ›` : "Check ›") +
-    actionRow("update-source", "update-source", "link", "Update source", "Web address of update.json, or the folder that holds it", `${esc(updateSourceLabel())} ›`) +
+    actionRow("update-check", "update-check", "download", "Check for updates", "ZStream checks by itself at launch. Press to check now and install here", state.updateAvailable ? `${esc(state.updateAvailable.versionName || "Update")} ready ›` : "Check now ›") +
+    actionRow("update-source", "update-source", "link", "Update source", "Automatic (GitHub releases). Change it only if you host your own update.json", `${esc(updateSourceLabel())} ›`) +
     `</div>` +
     groupTitle("Reset") +
     `<div class="setting-list">` +
@@ -973,9 +1302,10 @@ function libraryTabHtml() {
     `</div>` +
     groupTitle("About") +
     `<div class="about-box"><p><strong>ZStream ${esc(APP_VERSION)}</strong> — one player for anime, movies and TV.</p>` +
-    `<p>Sources: <strong>Miruro</strong> (anime), <strong>MeowTV</strong> and <strong>Catflix</strong> (movies and TV shows). The Sources sheet lists every checked site, grouped by site, then by source, with every stream inside. The player plays English audio when a video has several language tracks, and subtitles are English only.</p>` +
-    `<p>Catalog and artwork: TMDB. Upscaler, spatial audio and subtitle style run on this device.</p>` +
-    `<p>Account: <strong>backend.catflix.mov</strong> (Catflix account server).</p></div>`
+    `<p>Sources: <strong>Miruro</strong> (anime), <strong>MeowTV</strong> and <strong>Catflix</strong> (movies and TV shows). English audio is used when a video has several language tracks.</p>` +
+    `<p>Subtitles: English only. Anime uses <strong>SDH</strong> tracks. Auto-sync lines subtitles up with the audio through the local ElevenLabs proxy (scribe_v1), with audio analysis as the fallback.</p>` +
+    `<p>Mega account: profiles with Catflix (<strong>backend.catflix.mov</strong>) and MeowTV (<strong>api.meowtv.ru</strong>). Bookmarks, Continue Watching and history are loaded from the connected accounts and saved back to both.</p>` +
+    `<p>Catalog and artwork: TMDB. Upscaler, spatial audio and subtitle style run on this device.</p></div>`
   );
 }
 
@@ -1017,7 +1347,7 @@ function showSettings(focusSel) {
   }
   setView(
     `<section class="view pad settings-view">` +
-      `<div class="page-head"><div><h1 class="page-title">Settings</h1><p class="page-lead">Grouped like the sites. Options that do the same thing are combined here. Press OK on a row to see examples and pick a value.</p></div></div>` +
+      `<div class="page-head settings-head"><button class="btn glass small settings-back" type="button" data-act="settings-close">${icon("back")} Back</button><div><h1 class="page-title">Settings</h1><p class="page-lead">Grouped like the sites. Press OK on a row to see examples and pick a value.</p></div></div>` +
       `<div class="settings-tabs" role="tablist" aria-label="Settings sections">` +
       SETTINGS_TABS.map(
         (t) =>
@@ -1032,6 +1362,24 @@ function showSettings(focusSel) {
   );
   const target = focusSel && /^[\[#.]/.test(focusSel) ? viewsEl.querySelector(focusSel) : focusSel ? viewsEl.querySelector(`[data-setting="${focusSel}"]`) : null;
   focal(target || viewsEl.querySelector(".settings-tab.active") || viewsEl.querySelector(".settings-tab"));
+  // Checking for updates is automatic; refresh the check when the Library tab opens.
+  if (tab.id === "library" && !state.updateAvailable && Date.now() - (Number(store.update.lastCheck) || 0) > 6 * 3600 * 1000) {
+    setTimeout(() => checkForUpdates({ quiet: true }), 500);
+  }
+}
+
+/** Update the open settings panel in place after a choice (no full re-render). */
+function refreshSettingChoiceDom(id, value) {
+  if (state.tab !== "settings") return;
+  viewsEl.querySelectorAll(`[data-act="setting-choice"][data-setting="${id}"]`).forEach((b) => {
+    b.classList.toggle("active", String(b.dataset.value) === String(value));
+  });
+  const row = viewsEl.querySelector(`.setting-row[data-setting="${id}"]`);
+  const fresh = settingsRows().find((r) => r.id === id);
+  if (row && fresh) {
+    const v = row.querySelector(".set-value");
+    if (v) v.innerHTML = `${fresh.dot ? `<i class="val-dot" style="background:${esc(fresh.dot)}"></i>` : ""}${esc(fresh.value)} ▾`;
+  }
 }
 
 /** Choices inside a picker panel (theme, accent, poster size, subtitle style, playback...). */
@@ -1080,6 +1428,12 @@ function applySettingChoice(id, value) {
     case "subDelay":
       s.subDelay = SUB_DELAY_STEPS.includes(Number(value)) ? Number(value) : 0;
       break;
+    case "subSdhOnly":
+      s.subSdhOnly = value !== "off";
+      break;
+    case "subAutoSync":
+      s.subAutoSync = value !== "off";
+      break;
     case "autoSkip":
       s.autoSkip = value === "on";
       break;
@@ -1119,6 +1473,8 @@ function applySettingChoice(id, value) {
     subColor: `Subtitle color: ${subColorName(s.subColor)}`,
     subOutline: `Subtitle outline: ${s.subOutline ? "On" : "Off"}`,
     subDelay: `Subtitle sync: ${subDelayLabel(s.subDelay)}`,
+    subSdhOnly: `Anime subtitles: SDH ${s.subSdhOnly ? "only" : "off"}`,
+    subAutoSync: `Auto-sync subtitles: ${s.subAutoSync ? "On" : "Off"}`,
     autoSkip: `Auto-skip: ${s.autoSkip ? "On" : "Off"}`,
     autoplayNext: `Autoplay next: ${s.autoplayNext ? "On" : "Off"}`,
     switchWhen: `Next episode starts with ${s.switchWhen}s left`,
@@ -1130,9 +1486,7 @@ function applySettingChoice(id, value) {
     tvSourceFirst: `Movies & TV source order: ${tvOrderLabel(s.tvSourceFirst)}`,
   };
   if (notes[id]) toast(notes[id]);
-  if (state.tab === "settings") {
-    showSettings(`[data-act="setting-choice"][data-setting="${id}"][data-value="${value}"]`);
-  }
+  refreshSettingChoiceDom(id, value);
 }
 
 // ---------------------------------------------------------------------------
@@ -1227,7 +1581,7 @@ function setUpdateModal({ kicker = "Updates", title, body, actions = "", focus =
 
 function openUpdateSourceModal(opts = {}) {
   const current = store.update.url || "";
-  const hint = opts.hint || "Enter a link to update.json, or to the folder that holds update.json and ZStream.apk.";
+  const hint = opts.hint || "Updates are checked automatically from GitHub releases. You only need a link here if you host your own update.json (or the folder that holds update.json and ZStream.apk).";
   setUpdateModal({
     kicker: "Updates",
     title: "Update source",
@@ -1236,7 +1590,7 @@ function openUpdateSourceModal(opts = {}) {
     body:
       `<p class="modal-status">${esc(hint)}</p>` +
       `<label class="field"><span class="field-label">Update link</span>` +
-      `<input class="field-input" id="update-url-input" type="url" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="https://example.com/zstream/update.json" value="${esc(current)}"></label>` +
+      `<input class="field-input" id="update-url-input" type="url" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${esc(DEFAULT_UPDATE_URL || "https://example.com/zstream/update.json")}" value="${esc(current)}"></label>` +
       `<p class="form-error" id="update-source-error" role="alert" hidden></p>`,
     actions:
       (DEFAULT_UPDATE_URL && current ? `<button class="btn" data-update="source-reset">Use default</button>` : "") +
@@ -1334,8 +1688,11 @@ async function checkForUpdates(opts = {}) {
     if (!Number.isInteger(code) || code <= 0) throw new Error("The update file has no version number.");
     if (!/^[a-f0-9]{64}$/.test(sha)) throw new Error("The update file has no valid checksum.");
     const info = updaterInfo();
+    store.update.lastCheck = Date.now();
+    store.saveUpdate();
     if (info.versionCode && code <= info.versionCode) {
       state.updateAvailable = null;
+      updateGearBadge();
       if (quiet) return;
       setUpdateModal({
         title: "ZStream is up to date",
@@ -1346,15 +1703,20 @@ async function checkForUpdates(opts = {}) {
       return;
     }
     state.updateAvailable = { versionCode: code, versionName: name, sha256: sha, size, apkUrl, manifestUrl: res.finalUrl || source };
+    updateGearBadge();
     if (quiet) {
       const rowVal = viewsEl.querySelector('[data-setting="update-check"] .set-value');
       if (rowVal) rowVal.textContent = `${name} ready ›`;
-      if (state.updateNotifiedCode !== code) {
+      if (state.updateNotifiedCode !== code && Number(store.update.seenCode) !== code) {
         state.updateNotifiedCode = code;
-        toast(`ZStream ${name} is ready. Open Settings > Library & data to install it.`, 5000);
+        store.update.seenCode = code;
+        store.saveUpdate();
+        toast(`ZStream ${name} is ready. Open Settings to install it.`, 6000);
       }
       return;
     }
+    store.update.seenCode = code;
+    store.saveUpdate();
     activeUpdate = { ...state.updateAvailable };
     let notes = "";
     if (Array.isArray(data.notes)) notes = data.notes.filter((x) => typeof x === "string").join(" ").trim();
@@ -1364,7 +1726,7 @@ async function checkForUpdates(opts = {}) {
       kicker: "Update available",
       title: `ZStream ${name}`,
       body:
-        `<p class="modal-status">${esc(sizeText)}You have ZStream ${esc(info.versionName || APP_VERSION)}. Install the new version here. Your settings and watch history stay on this device.</p>` +
+        `<p class="modal-status">${esc(sizeText)}You have ZStream ${esc(info.versionName || APP_VERSION)}. Install the new version here. Your profiles load their bookmarks, Continue Watching and history from your connected accounts after the update.</p>` +
         `<p class="modal-status">${esc(notes || "The app will download the update, check it, and open the system installer.")}</p>`,
       actions: `<button class="btn" data-update="close">Later</button><button class="btn primary" data-update="install">Install update</button>`,
       focus: '[data-update="install"]',
@@ -1376,7 +1738,7 @@ async function checkForUpdates(opts = {}) {
       title: "Could not check for updates",
       body:
         `<p class="modal-status">${esc(updateErrorMessage(e))}</p>` +
-        `<p class="modal-status">Check the Update source link, or try again when the device is online.</p>`,
+        `<p class="modal-status">Updates are checked by themselves, so try again when the device is online. You can also change the update link.</p>`,
       actions:
         `<button class="btn" data-update="open-source">Update source</button>` +
         `<button class="btn" data-update="close">Close</button>` +
@@ -1513,13 +1875,17 @@ function avatarHtml(profile, size = 40, iconSize = 0) {
 function accountState() {
   if (!state.account) {
     state.account = {
-      mode: "login",
       busy: false,
       error: "",
-      form: { username: "", password: "", confirm: "", device: account.deviceName() },
-      colorA: PROFILE_COLORS[0].id,
-      colorB: PROFILE_COLORS[1].id,
-      icon: PROFILE_ICONS[0].id,
+      creating: false,
+      editor: {
+        name: "",
+        colorA: PROFILE_COLORS[0].id,
+        colorB: PROFILE_COLORS[1].id,
+        icon: PROFILE_ICONS[0].id,
+      },
+      catflix: { mode: "login", form: { username: "", password: "", confirm: "", device: account.deviceName() } },
+      meowtv: { mode: "login", form: { identifier: "", email: "", username: "", displayName: "", password: "", confirm: "" } },
     };
   }
   return state.account;
@@ -1533,52 +1899,87 @@ function listName(list, id) {
   return (list.find((x) => x.id === id) || list[0]).name;
 }
 
-function accountFormsHtml() {
-  const a = accountState();
-  const login = a.mode === "login";
-  const f = a.form;
-  const tabs =
-    `<div class="account-tabs" role="tablist">` +
-    `<button class="chip${login ? " active" : ""}" type="button" data-act="account-mode" data-mode="login">Sign in</button>` +
-    `<button class="chip${!login ? " active" : ""}" type="button" data-act="account-mode" data-mode="register">Create account</button>` +
-    `</div>`;
-  const field = (key, label, type, extra = "") =>
-    `<label class="field"><span class="field-label">${esc(label)}</span>` +
-    `<input class="field-input" data-field="${key}" type="${type}" value="${esc(f[key] || "")}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" ${extra}></label>`;
-  let avatarRow = "";
-  if (!login) {
-    const colorA = PROFILE_COLORS.find((c) => c.id === a.colorA) || PROFILE_COLORS[0];
-    const colorB = PROFILE_COLORS.find((c) => c.id === a.colorB) || PROFILE_COLORS[1];
-    avatarRow =
-      `<div class="avatar-row">` +
-      `<div class="avatar-preview">${avatarHtml({ colorA: a.colorA, colorB: a.colorB, icon: a.icon }, 72)}</div>` +
-      `<div class="avatar-controls">` +
-      `<button class="btn small glass" type="button" data-act="acc-cycle" data-key="colorA"><i class="dot" style="background:${colorA.id}"></i> Color one: ${esc(colorA.name)}</button>` +
-      `<button class="btn small glass" type="button" data-act="acc-cycle" data-key="colorB"><i class="dot" style="background:${colorB.id}"></i> Color two: ${esc(colorB.name)}</button>` +
-      `<button class="btn small glass" type="button" data-act="acc-cycle" data-key="icon">Icon: ${esc(listName(PROFILE_ICONS, a.icon))}</button>` +
-      `</div></div>`;
-  }
-  const fields = login
-    ? field("username", "Username", "text", "data-autofocus") +
-      field("password", "Password", "password") +
-      field("device", "Device name", "text", 'placeholder="Fire TV"')
-    : field("username", "Username", "text", "data-autofocus") +
-      field("password", "Password (8 or more characters)", "password") +
-      field("confirm", "Confirm password", "password") +
-      field("device", "Device name", "text", 'placeholder="Fire TV"');
+function svcField(svc, f, key, label, type, extra = "") {
   return (
-    `<div class="auth-wrap">` +
-    tabs +
-    `<form id="account-form" class="account-card auth-card" autocomplete="off" novalidate>` +
-    avatarRow +
-    `<h2 class="account-head">${login ? "Welcome back" : "Create your account"}</h2>` +
-    `<p class="note">${login ? "Sign in with your Catflix username and password." : "Pick a username and a password. The account is made on Catflix's account server."}</p>` +
-    fields +
-    `<p class="form-error" id="account-error" role="alert"${a.error ? "" : " hidden"}>${esc(a.error || "")}</p>` +
-    `<button class="btn primary big wide" type="submit" id="account-submit"${a.busy ? " disabled" : ""}>${a.busy ? "Please wait…" : login ? "Sign in" : "Create account"}</button>` +
-    `</form>` +
-    `<p class="note account-foot">Your sign-in stays on this device. Bookmarks, Continue Watching and settings are saved here too. The account does not change where videos come from.</p>` +
-    `</div>`
+    `<label class="field"><span class="field-label">${esc(label)}</span>` +
+    `<input class="field-input" data-svc="${esc(svc)}" data-field="${esc(key)}" type="${type}" value="${esc(f[key] || "")}" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" ${extra}></label>`
+  );
+}
+
+function catflixFormHtml(a) {
+  const cf = a.catflix;
+  const f = cf.form;
+  const login = cf.mode === "login";
+  const err = a.error || "";
+  return (
+    `<div class="svc-card"><div class="svc-head"><span class="svc-logo cf">C</span><div><h3>Catflix</h3><p class="svc-sub">Bookmarks, Continue Watching and watch history from your Catflix account</p></div></div>` +
+    `<div class="account-tabs" role="tablist">` +
+    `<button class="chip${login ? " active" : ""}" type="button" data-act="svc-mode" data-svc="catflix" data-mode="login">Sign in</button>` +
+    `<button class="chip${!login ? " active" : ""}" type="button" data-act="svc-mode" data-svc="catflix" data-mode="register">Create account</button>` +
+    `</div>` +
+    `<form id="catflix-form" class="svc-form" autocomplete="off" novalidate>` +
+    (login
+      ? svcField("catflix", f, "username", "Catflix username", "text", "data-autofocus") +
+        svcField("catflix", f, "password", "Password", "password") +
+        svcField("catflix", f, "device", "Device name", "text", 'placeholder="Fire TV"')
+      : svcField("catflix", f, "username", "Pick a username", "text", "data-autofocus") +
+        svcField("catflix", f, "password", "Password (8 or more characters)", "password") +
+        svcField("catflix", f, "confirm", "Confirm password", "password") +
+        svcField("catflix", f, "device", "Device name", "text", 'placeholder="Fire TV"')) +
+    `<p class="form-error" id="catflix-error" role="alert"${err ? "" : " hidden"}>${esc(err)}</p>` +
+    `<button class="btn primary" type="submit" id="catflix-submit"${a.busy ? " disabled" : ""}>${a.busy ? "Please wait…" : login ? "Sign in to Catflix" : "Create Catflix account"}</button>` +
+    `</form></div>`
+  );
+}
+
+function meowtvFormHtml(a) {
+  const mw = a.meowtv;
+  const f = mw.form;
+  const login = mw.mode === "login";
+  const err = a.error || "";
+  return (
+    `<div class="svc-card"><div class="svc-head"><span class="svc-logo mw">M</span><div><h3>MeowTV</h3><p class="svc-sub">Watchlist and Continue Watching from your MeowTV account</p></div></div>` +
+    `<div class="account-tabs" role="tablist">` +
+    `<button class="chip${login ? " active" : ""}" type="button" data-act="svc-mode" data-svc="meowtv" data-mode="login">Sign in</button>` +
+    `<button class="chip${!login ? " active" : ""}" type="button" data-act="svc-mode" data-svc="meowtv" data-mode="register">Create account</button>` +
+    `</div>` +
+    `<form id="meowtv-form" class="svc-form" autocomplete="off" novalidate>` +
+    (login
+      ? svcField("meowtv", f, "identifier", "Email or username", "text", "data-autofocus") +
+        svcField("meowtv", f, "password", "Password", "password")
+      : svcField("meowtv", f, "email", "Email", "email", "data-autofocus") +
+        svcField("meowtv", f, "username", "Username", "text") +
+        svcField("meowtv", f, "displayName", "Display name", "text") +
+        svcField("meowtv", f, "password", "Password (8 or more characters)", "password") +
+        svcField("meowtv", f, "confirm", "Confirm password", "password")) +
+    `<p class="form-error" id="meowtv-error" role="alert"${err ? "" : " hidden"}>${esc(err)}</p>` +
+    (login ? `<p class="note svc-hint">MeowTV asks for a small proof-of-work captcha. ZStream solves it for you when you press sign in.</p>` : "") +
+    `<button class="btn primary" type="submit" id="meowtv-submit"${a.busy ? " disabled" : ""}>${a.busy ? "Please wait…" : login ? "Sign in to MeowTV" : "Create MeowTV account"}</button>` +
+    `</form></div>`
+  );
+}
+
+function catflixConnectedHtml(a, cf) {
+  const s = cf.session || {};
+  const device = s.device || account.deviceName() || "This device";
+  let expiry = "";
+  if (s.expiresAt) {
+    const t = new Date(s.expiresAt);
+    if (!isNaN(t.getTime())) expiry = `Session until ${t.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`;
+  }
+  return (
+    `<div class="svc-card connected"><div class="svc-head"><span class="svc-logo cf">C</span><div><h3>Catflix</h3><p class="svc-sub">@${esc(cf.user.username || cf.user.nickname || "account")}</p></div><span class="ppill ok">${icon("check")} Connected</span></div>` +
+    `<div class="profile-chips"><span class="ppill">${icon("tv")} ${esc(device)}</span>${expiry ? `<span class="ppill">${icon("clock")} ${esc(expiry)}</span>` : ""}<span class="ppill">${icon("bookmark")} Bookmarks</span><span class="ppill">${icon("play")} Progress</span><span class="ppill">${icon("clock")} Watch history</span></div>` +
+    `<div class="svc-actions"><button class="btn danger small" type="button" data-act="catflix-logout"${a.busy ? " disabled" : ""}>${icon("logout")} Sign out of Catflix</button></div></div>`
+  );
+}
+
+function meowtvConnectedHtml(a, mw) {
+  const u = mw.user || {};
+  return (
+    `<div class="svc-card connected"><div class="svc-head"><span class="svc-logo mw">M</span><div><h3>MeowTV</h3><p class="svc-sub">@${esc(u.username || u.displayName || "account")}${u.email ? ` · ${esc(u.email)}` : ""}</p></div><span class="ppill ok">${icon("check")} Connected</span></div>` +
+    `<div class="profile-chips"><span class="ppill">${icon("bookmark")} Watchlist</span><span class="ppill">${icon("play")} Continue Watching</span></div>` +
+    `<div class="svc-actions"><button class="btn danger small" type="button" data-act="meowtv-logout"${a.busy ? " disabled" : ""}>${icon("logout")} Sign out of MeowTV</button></div></div>`
   );
 }
 
@@ -1605,130 +2006,317 @@ function setupTilesHtml() {
   );
 }
 
-function accountProfileHtml() {
+function serviceBadges(p) {
+  const s = (p && p.services) || {};
+  const out = [];
+  if (s.catflix) out.push(`<span class="svc-badge cf">Catflix</span>`);
+  if (s.meowtv) out.push(`<span class="svc-badge mw">MeowTV</span>`);
+  if (!out.length) out.push(`<span class="svc-badge off">Not connected</span>`);
+  return out.join("");
+}
+
+/** Avatar + name + color/icon buttons. Used on the new-profile card and the edit modal. */
+function profileEditorHtml(ed) {
+  ed = ed || {};
+  const colorA = PROFILE_COLORS.find((c) => c.id === ed.colorA) || PROFILE_COLORS[0];
+  const colorB = PROFILE_COLORS.find((c) => c.id === ed.colorB) || PROFILE_COLORS[1];
+  return (
+    `<div class="profile-editor">` +
+    `<div class="profile-avatar big">${avatarHtml({ colorA: colorA.id, colorB: colorB.id, icon: ed.icon }, 86)}</div>` +
+    `<div class="profile-editor-fields">` +
+    `<label class="field"><span class="field-label">Profile name</span>` +
+    `<input class="field-input" id="profile-name-input" data-editor="name" type="text" maxlength="24" placeholder="For example Alex" value="${esc(ed.name || "")}" autocomplete="off" autocapitalize="words"></label>` +
+    `<div class="avatar-controls">` +
+    `<button class="btn small glass" type="button" data-act="editor-cycle" data-key="colorA"><i class="dot" style="background:${colorA.id}"></i> Color one: ${esc(colorA.name)}</button>` +
+    `<button class="btn small glass" type="button" data-act="editor-cycle" data-key="colorB"><i class="dot" style="background:${colorB.id}"></i> Color two: ${esc(colorB.name)}</button>` +
+    `<button class="btn small glass" type="button" data-act="editor-cycle" data-key="icon">Icon: ${esc(listName(PROFILE_ICONS, ed.icon))}</button>` +
+    `</div></div></div>`
+  );
+}
+
+function accountHubHtml() {
   const a = accountState();
-  const d = account.data || {};
-  const u = d.user || {};
-  const s = d.session || {};
-  const device = s.device || account.device || "This device";
-  let expiry = "";
-  if (s.expiresAt) {
-    const t = new Date(s.expiresAt);
-    if (!isNaN(t.getTime())) expiry = `Session until ${t.toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}`;
-  }
+  const p = account.active();
+  if (!p) return "";
+  const cf = p.services.catflix;
+  const mw = p.services.meowtv;
+  const connected = !!(cf || mw);
+  const st = sync.status || {};
   const cont = continueCards(true);
   const savedHtml = savedGroupsHtml(true);
   const savedCount = store.myList.filter((it) => it && it.key).length;
-  const contCount = cont.length;
-  const noneYet = !contCount && !savedCount;
-  const colorA = /^#[0-9a-f]{6}$/i.test(String((u.profile && u.profile.colorA) || "")) ? u.profile.colorA : "#ff8a2a";
+  const historyCount = store.historyList().length;
+  const syncLine =
+    st.state === "syncing"
+      ? "Syncing with your accounts…"
+      : st.lastSync
+      ? `Last synced ${timeAgo(st.lastSync)}${st.error ? ` · ${st.error}` : ""}`
+      : connected
+      ? "Not synced yet. Press Sync now."
+      : "Connect Catflix or MeowTV to load your watch data from your account.";
+  const noneYet = !cont.length && !savedCount && !connected;
   return (
-    `<div class="profile-hero" style="--pa:${esc(colorA)}">` +
+    `<div class="profile-hero account-hero">` +
     `<div class="profile-glow" aria-hidden="true"></div>` +
-    `<div class="profile-avatar">${avatarHtml(u.profile || {}, 92)}</div>` +
+    `<div class="profile-avatar">${avatarHtml(p, 92)}</div>` +
     `<div class="profile-info">` +
-    `<div class="kicker">Catflix account</div>` +
-    `<h2 class="profile-name">${esc(u.nickname || "Viewer")}</h2>` +
-    `<div class="profile-username">@${esc(account.username || u.username || "account")}</div>` +
-    `<div class="profile-chips">` +
-    `<span class="ppill">${icon("tv")} ${esc(device)}</span>` +
-    (expiry ? `<span class="ppill">${icon("clock")} ${esc(expiry)}</span>` : "") +
-    `<span class="ppill ok">${icon("check")} Connected</span>` +
-    `</div></div>` +
+    `<div class="kicker">Mega account profile</div>` +
+    `<h2 class="profile-name">${esc(p.name)}</h2>` +
+    `<div class="profile-username">${esc(account.username ? `@${account.username}` : "No account connected yet")}</div>` +
+    `<div class="profile-chips">${serviceBadges(p)}${st.lastSync ? `<span class="ppill">${icon("refresh")} ${esc(timeAgo(st.lastSync))}</span>` : ""}</div>` +
+    `<p class="note account-sync-line">${esc(syncLine)}</p>` +
+    `</div>` +
     `<div class="profile-actions">` +
-    `<button class="btn glass small" type="button" data-act="account-refresh"${a.busy ? " disabled" : ""}>${icon("refresh")} Check sign-in</button>` +
-    `<button class="btn danger small" type="button" data-act="account-logout"${a.busy ? " disabled" : ""}>${icon("logout")} Log out</button>` +
+    `<button class="btn glass small" type="button" data-act="profile-rename">${icon("user")} Edit profile</button>` +
+    `<button class="btn glass small" type="button" data-act="profile-switch-open">${icon("layers")} Who's watching?</button>` +
+    `<button class="btn primary small" type="button" data-act="account-sync"${a.busy ? " disabled" : ""}>${icon("refresh")} Sync now</button>` +
     `</div></div>` +
-    `<h2 class="section-title"><span class="rail-idx live">${icon("play")}</span>Continue Watching <span class="count">${contCount}</span></h2>` +
-    (contCount ? `<div class="rail-row tight">${cont.join("")}</div>` : emptyInline("Nothing in progress yet", "Start a movie or an episode. Your place is saved here.")) +
-    `<div class="section-actions"><button class="btn glass small" type="button" data-act="open-history">${icon("clock")} Watch history (${store.historyList().length})</button></div>` +
+    (a.error ? `<p class="form-error account-error" role="alert">${esc(a.error)}</p>` : "") +
+    `<div class="svc-grid">` + (cf ? catflixConnectedHtml(a, cf) : catflixFormHtml(a)) + (mw ? meowtvConnectedHtml(a, mw) : meowtvFormHtml(a)) + `</div>` +
+    `<p class="note account-foot">Bookmarks, Continue Watching, watch history and playback positions are loaded from the accounts connected to this profile and saved back to them. This device keeps only an offline cache.</p>` +
+    `<h2 class="section-title"><span class="rail-idx live">${icon("play")}</span>Continue Watching <span class="count">${cont.length}</span></h2>` +
+    (cont.length ? `<div class="rail-row tight">${cont.join("")}</div>` : emptyInline("Nothing in progress yet", connected ? "Start a movie or an episode. Your place is saved to your connected accounts." : "Connect Catflix or MeowTV, then start watching.")) +
+    `<div class="section-actions"><button class="btn glass small" type="button" data-act="open-history">${icon("clock")} Watch history (${historyCount})</button></div>` +
     `<h2 class="section-title"><span class="rail-idx">${icon("bookmark")}</span>Bookmarks <span class="count">${savedCount}</span></h2>` +
-    (savedCount ? savedHtml : emptyInline("No bookmarks yet", "Open any title and press My List. It is saved in this account view.")) +
+    (savedCount ? savedHtml : emptyInline("No bookmarks yet", connected ? "Open any title and press My List. It is saved to your connected accounts." : "Connect an account to load your bookmarks.")) +
     `<h2 class="section-title"><span class="rail-idx">${icon("settings")}</span>Your settings</h2>` +
     `<div class="setup-panel">` +
     `<div class="setup-head"><p class="note">These apply on this device. Press a tile to change it.</p>` +
     `<button class="btn small primary" type="button" data-act="open-settings"${noneYet ? " data-autofocus" : ""}>${icon("settings")} Open Settings</button></div>` +
     `<div class="setup-grid">${setupTilesHtml()}</div>` +
     `</div>` +
-    `<p class="note account-foot">Bookmarks, Continue Watching and settings are saved on this device. The Catflix account (backend.catflix.mov) is used for sign-in. Device: ${esc(device)}${expiry ? ` · ${esc(expiry)}` : ""}.</p>`
+    `<div class="account-bottom">` +
+    `<button class="btn glass small" type="button" data-act="profile-switch-open">${icon("layers")} Switch profile</button>` +
+    `<button class="btn glass small" type="button" data-act="profile-create-open">${icon("plus")} New profile</button>` +
+    (account.hasAny ? `<button class="btn danger small" type="button" data-act="account-logout-all"${a.busy ? " disabled" : ""}>${icon("logout")} Log out of all accounts</button>` : "") +
+    `</div>`
   );
 }
 
 function showAccount(focusSel) {
   state.tab = "account";
+  if (state.profilePick) {
+    state.profilePick = false;
+    document.body.classList.remove("picking");
+  }
   renderSidebar();
-  const body = account.loggedIn
-    ? `<div class="page-head"><div><h1 class="page-title">Account</h1><p class="page-lead">Your profile, Continue Watching, bookmarks and settings in one place.</p></div></div>` + accountProfileHtml()
-    : `<div class="page-head"><div><h1 class="page-title">Account</h1><p class="page-lead">Sign in to your Catflix account, or make a new one.</p></div></div>` + accountFormsHtml();
+  const a = accountState();
+  const p = account.active();
+  let body = "";
+  if (a.creating || !p) {
+    body =
+      `<div class="page-head"><div><h1 class="page-title">${p ? "New profile" : "Welcome to ZStream"}</h1>` +
+      `<p class="page-lead">Make a profile for each viewer. Then connect a Catflix account, a MeowTV account, or both. Everything you watch is loaded from those accounts.</p></div></div>` +
+      `<form id="profile-create-form" class="account-card create-card" autocomplete="off" novalidate>` +
+      profileEditorHtml(a.editor) +
+      `<p class="form-error" id="profile-error" role="alert" hidden></p>` +
+      `<div class="row create-actions"><button class="btn primary big" type="submit" id="profile-create-submit">${icon("plus")} Create profile</button>` +
+      (p ? `<button class="btn glass" type="button" data-act="profile-create-cancel">Cancel</button>` : account.profiles.length ? `<button class="btn glass" type="button" data-act="profile-switch-open">I already have a profile</button>` : "") +
+      `</div>` +
+      `<p class="note account-foot">Nothing is stored only on this device. Watch history, Continue Watching and My List are loaded from your connected accounts and saved back to them.</p>` +
+      `</form>`;
+  } else {
+    body =
+      `<div class="page-head"><div><h1 class="page-title">Account</h1><p class="page-lead">One place for your profiles, Catflix and MeowTV accounts, sync, bookmarks and watch history.</p></div></div>` +
+      accountHubHtml();
+  }
   setView(`<section class="view pad account-view">` + body + `<div class="footer-space"></div></section>`);
   const target = focusSel ? viewsEl.querySelector(focusSel) : null;
   focal(target || viewsEl.querySelector("[data-autofocus]") || viewsEl.querySelector("button, input"));
 }
 
-async function submitAccountForm() {
+function createProfileFromEditor() {
+  const a = accountState();
+  const ed = a.editor;
+  const n = account.profiles.length;
+  const name = String(ed.name || "").trim() || `Viewer ${n + 1}`;
+  const p = account.addProfile({ name, colorA: ed.colorA, colorB: ed.colorB, icon: ed.icon });
+  a.creating = false;
+  a.error = "";
+  a.editor = {
+    name: "",
+    colorA: PROFILE_COLORS[(n + 1) % PROFILE_COLORS.length].id,
+    colorB: PROFILE_COLORS[(n + 3) % PROFILE_COLORS.length].id,
+    icon: PROFILE_ICONS[(n + 1) % PROFILE_ICONS.length].id,
+  };
+  store.switchScope(account.scopeId());
+  sync.reset();
+  toast(`Profile "${p.name}" created. Connect an account to load its watch data.`, 4200);
+  renderSidebar();
+  showAccount("#catflix-form [data-field='username']");
+}
+
+async function submitCatflixForm() {
   const a = accountState();
   if (a.busy) return;
-  const f = a.form;
-  const register = a.mode === "register";
+  const cf = a.catflix;
+  const f = cf.form;
+  const register = cf.mode === "register";
   if (register && String(f.password || "") !== String(f.confirm || "")) {
     a.error = "Passwords do not match.";
-    showAccount("#account-form [data-field='confirm']");
+    showAccount("#catflix-form [data-field='confirm']");
     return;
   }
   a.error = "";
   a.busy = true;
-  showAccount("#account-submit");
+  showAccount("#catflix-submit");
   try {
-    if (register) {
-      await account.register({ username: f.username, password: f.password, device: f.device, profile: { colorA: a.colorA, colorB: a.colorB, icon: a.icon } });
-    } else {
-      await account.login({ username: f.username, password: f.password, device: f.device });
-    }
+    await account.signInCatflix({ mode: cf.mode, username: f.username, password: f.password, device: f.device });
     a.busy = false;
-    a.error = "";
     f.password = "";
     f.confirm = "";
-    toast(register ? "Account created" : "Signed in");
+    cf.form.device = account.deviceName();
+    toast(register ? "Catflix account created" : "Catflix connected");
+    await runAccountSync({ silent: false, noRefresh: true });
     renderSidebar();
-    showAccount();
+    if (state.tab === "account") showAccount("[data-act='account-sync']");
+    else refreshAfterSync();
   } catch (e) {
     a.busy = false;
     a.error = (e && e.message) || "Something went wrong. Try again.";
-    showAccount("#account-submit");
+    if (state.tab === "account") showAccount("#catflix-submit");
   }
 }
 
-async function accountLogout() {
+async function submitMeowTVForm() {
+  const a = accountState();
+  if (a.busy) return;
+  const mw = a.meowtv;
+  const f = mw.form;
+  const register = mw.mode === "register";
+  if (register && String(f.password || "") !== String(f.confirm || "")) {
+    a.error = "Passwords do not match.";
+    showAccount("#meowtv-form [data-field='confirm']");
+    return;
+  }
+  a.error = "";
+  a.busy = true;
+  showAccount("#meowtv-submit");
+  try {
+    if (register) {
+      await account.signUpMeowTV({ email: f.email, username: f.username, displayName: f.displayName, password: f.password });
+    } else {
+      await account.signInMeowTV({ identifier: f.identifier, password: f.password });
+    }
+    a.busy = false;
+    f.password = "";
+    f.confirm = "";
+    toast(register ? "MeowTV account created" : "MeowTV connected");
+    await runAccountSync({ silent: false, noRefresh: true });
+    renderSidebar();
+    if (state.tab === "account") showAccount("[data-act='account-sync']");
+    else refreshAfterSync();
+  } catch (e) {
+    a.busy = false;
+    a.error = (e && e.message) || "Something went wrong. Try again.";
+    if (state.tab === "account") showAccount("#meowtv-submit");
+  }
+}
+
+/** After a sign-out, cached account data is dropped and the remaining service is loaded fresh. */
+async function afterServiceSignOut(service) {
+  const a = accountState();
+  a.busy = false;
+  store.replaceData({ myList: [], progress: {}, history: {} });
+  sync.reset();
+  toast(service === "catflix" ? "Signed out of Catflix" : "Signed out of MeowTV");
+  renderSidebar();
+  if (account.loggedIn) {
+    if (state.tab === "account") showAccount();
+    await runAccountSync({ silent: true });
+  }
+  if (state.tab === "account") showAccount();
+  else refreshAfterSync();
+}
+
+async function signOutService(service) {
   const a = accountState();
   if (a.busy) return;
   a.busy = true;
   a.error = "";
-  showAccount("[data-act='account-logout']");
-  await account.logout();
+  showAccount(`[data-act='${service}-logout']`);
+  try {
+    if (service === "catflix") await account.signOutCatflix();
+    else await account.signOutMeowTV();
+  } catch {}
+  await afterServiceSignOut(service);
+}
+
+async function logoutAllAccounts() {
+  const a = accountState();
+  if (a.busy) return;
+  a.busy = true;
+  showAccount("[data-act='account-logout-all']");
+  try {
+    await account.logoutAll();
+  } catch {}
   a.busy = false;
-  a.mode = "login";
-  a.form.password = "";
-  a.form.confirm = "";
-  toast("Signed out");
+  store.replaceData({ myList: [], progress: {}, history: {} });
+  sync.reset();
+  toast("Signed out of all accounts");
   renderSidebar();
   showAccount();
 }
 
-async function accountRefresh() {
+async function manualAccountSync() {
   const a = accountState();
   if (a.busy) return;
   a.busy = true;
-  showAccount("[data-act='account-refresh']");
-  const r = await account.restore();
+  a.error = "";
+  showAccount("[data-act='account-sync']");
+  const res = await runAccountSync({ silent: true, noRefresh: true });
   a.busy = false;
-  if (r && r.expired) {
-    toast("Session expired. Sign in again.");
-    a.mode = "login";
-    showAccount("#account-form [data-field='username']");
+  if (res && res.ok) {
+    toast(res.partial ? `Synced, with a problem: ${(res.errors || []).join(" · ")}` : "Synced with your accounts", 3800);
+  } else if (res && res.skipped) toast("Connect Catflix or MeowTV first");
+  else toast((res && res.errors && res.errors[0]) || "Could not load account data", 4200);
+  if (state.tab === "account") showAccount("[data-act='account-sync']");
+  else refreshAfterSync();
+}
+
+function openProfileEdit() {
+  const p = account.active();
+  if (!p) return;
+  state.profileEdit = { id: p.id, name: p.name, colorA: p.colorA, colorB: p.colorB, icon: p.icon };
+  state.modal = { kind: "profile-edit", closeSetting: "", cancelled: false };
+  modalRoot.innerHTML =
+    `<div class="modal profile-edit-modal" role="dialog" aria-modal="true" aria-label="Edit profile">` +
+    `<div class="kicker">Profile</div><h2 class="modal-title">Edit profile</h2>` +
+    `<div id="profile-edit-body">${profileEditorHtml(state.profileEdit)}</div>` +
+    `<p class="form-error" id="profile-edit-error" role="alert" hidden></p>` +
+    `<div class="modal-actions"><button class="btn" type="button" data-act="profile-edit-cancel">Cancel</button><button class="btn primary" type="button" data-act="profile-edit-save">Save</button></div>` +
+    `</div>`;
+  modalRoot.hidden = false;
+  modalRoot.classList.remove("hidden");
+  spatial.setScope(modalRoot.querySelector(".modal"));
+  focal(modalRoot.querySelector("#profile-name-input"));
+}
+
+function saveProfileEdit() {
+  const ed = state.profileEdit;
+  if (!ed) return;
+  const name = String(ed.name || "").trim();
+  const err = modalRoot.querySelector("#profile-edit-error");
+  if (!name) {
+    if (err) {
+      err.hidden = false;
+      err.textContent = "Type a profile name.";
+    }
+    focal(modalRoot.querySelector("#profile-name-input"));
     return;
   }
-  toast(r && r.ok ? "Signed in" : "Can't reach the account server right now");
-  showAccount("[data-act='account-refresh']");
+  account.updateProfile(ed.id, { name, colorA: ed.colorA, colorB: ed.colorB, icon: ed.icon });
+  state.profileEdit = null;
+  closeModal();
+  toast("Profile updated");
+  if (state.tab === "account") showAccount("[data-act='profile-rename']");
+  else renderSidebar();
+}
+
+function cancelProfileEdit() {
+  state.profileEdit = null;
+  closeModal();
+  if (state.tab === "account") focal(viewsEl.querySelector("[data-act='profile-rename']"));
 }
 
 // ---------------------------------------------------------------------------
@@ -2386,15 +2974,40 @@ viewsEl.addEventListener(
   true
 );
 
+function onEditorInput(el) {
+  if (!el || !el.dataset || !el.dataset.editor) return false;
+  if (el.closest(".profile-edit-modal")) {
+    if (state.profileEdit) state.profileEdit[el.dataset.editor] = el.value;
+    return true;
+  }
+  if (state.tab === "settings") {
+    if (el.id === "el-key-input") state.elKeyDraft = el.value;
+    return true;
+  }
+  if (state.tab === "account" && state.account) {
+    state.account.editor[el.dataset.editor] = el.value;
+    return true;
+  }
+  return false;
+}
+
 viewsEl.addEventListener("input", (e) => {
   const el = e.target;
-  if (el && el.id === "history-search") {
+  if (!el || !el.dataset) return;
+  if (el.id === "history-search") {
     state.historyQuery = el.value || "";
     filterHistoryDom();
     return;
   }
-  if (!el || !el.dataset || !el.dataset.field) return;
-  if (state.tab === "account" && state.account) state.account.form[el.dataset.field] = el.value;
+  if (el.dataset.editor) {
+    onEditorInput(el);
+    return;
+  }
+  if (el.dataset.svc && el.dataset.field) {
+    if (state.tab === "account" && state.account && state.account[el.dataset.svc]) state.account[el.dataset.svc].form[el.dataset.field] = el.value;
+    return;
+  }
+  if (el.id === "el-key-input") state.elKeyDraft = el.value;
 });
 
 // On a TV remote the on-screen keyboard sends Enter from the focused field.
@@ -2402,7 +3015,7 @@ viewsEl.addEventListener("input", (e) => {
 // the form submits once no other field is empty.
 viewsEl.addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || !e.target || !e.target.classList || !e.target.classList.contains("field-input")) return;
-  const form = e.target.closest("#account-form");
+  const form = e.target.closest("#catflix-form, #meowtv-form");
   if (!form) return;
   const inputs = Array.from(form.querySelectorAll(".field-input"));
   const cur = inputs.indexOf(e.target);
@@ -2416,13 +3029,21 @@ viewsEl.addEventListener("keydown", (e) => {
 });
 
 viewsEl.addEventListener("submit", (e) => {
-  if (e.target && e.target.id === "account-form") {
+  const form = e.target;
+  if (!form) return;
+  if (form.id === "catflix-form") {
     e.preventDefault();
-    submitAccountForm();
+    submitCatflixForm();
+  } else if (form.id === "meowtv-form") {
+    e.preventDefault();
+    submitMeowTVForm();
+  } else if (form.id === "profile-create-form") {
+    e.preventDefault();
+    createProfileFromEditor();
   }
 });
 
-viewsEl.addEventListener("click", (e) => {
+function onActionClick(e) {
   const el = e.target.closest("[data-act]");
   if (!el || el.disabled) return;
   const act = el.dataset.act;
@@ -2447,11 +3068,38 @@ viewsEl.addEventListener("click", (e) => {
       focal(viewsEl.querySelector('[data-act="hero-list"]'));
       break;
     }
-    case "open-settings":
+    case "carousel-go": {
+      const row = viewsEl.querySelector(`.carousel-row[data-carousel="${el.dataset.rail}"]`);
+      if (!row) break;
+      const dir = Number(el.dataset.dir) || 1;
+      const amount = Math.max(240, Math.round(row.clientWidth * 0.72));
+      if (typeof row.scrollBy === "function") row.scrollBy({ left: dir * amount, behavior: "smooth" });
+      else row.scrollLeft += dir * amount;
+      break;
+    }
+    case "search-type": {
+      const t = el.dataset.type || "all";
+      state.searchType = ["all", "movie", "tv", "anime"].includes(t) ? t : "all";
+      const box = $("#search-results");
+      if (box) box.innerHTML = searchResultsHtml();
+      focal(viewsEl.querySelector(`[data-act="search-type"][data-type="${state.searchType}"]`));
+      break;
+    }
+    case "settings-close":
+      switchTab(TABS.some((t) => t.id === state.settingsReturn) ? state.settingsReturn : "home");
+      break;
+    case "open-settings": {
+      // Corner gear: opens the separate Settings page, not a tab in the main bar.
+      const from = state.profilePick ? null : state.tab;
+      state.settingsReturn = from && TABS.some((t) => t.id === from) ? from : "home";
+      if (el.id === "gear-btn") state.settingsTab = state.updateAvailable ? "library" : state.settingsTab || "appearance";
+      state.settingOpen = null;
       switchTab("settings");
       break;
+    }
     case "open-setting": {
       const id = el.dataset.setting;
+      state.settingsReturn = TABS.some((t) => t.id === state.tab) ? state.tab : "home";
       state.settingsTab = settingsTabOf(id);
       switchTab("settings");
       state.settingOpen = id;
@@ -2576,29 +3224,109 @@ viewsEl.addEventListener("click", (e) => {
     case "open-account":
       switchTab("account");
       break;
-    case "account-mode": {
-      const a = accountState();
-      a.mode = el.dataset.mode === "register" ? "register" : "login";
-      a.error = "";
-      a.form.password = "";
-      a.form.confirm = "";
-      showAccount("#account-form [data-field='username']");
+    case "profile-switch-open":
+      openProfilePicker();
       break;
-    }
-    case "acc-cycle": {
+    case "pick-profile":
+      pickProfile(el.dataset.id);
+      break;
+    case "pick-add":
+      state.profilePick = false;
+      document.body.classList.remove("picking");
+      accountState().creating = true;
+      accountState().error = "";
+      switchTab("account");
+      showAccount("#profile-name-input");
+      break;
+    case "pick-manage":
+      state.profilePick = false;
+      document.body.classList.remove("picking");
+      switchTab("account");
+      break;
+    case "pick-close":
+      state.profilePick = false;
+      document.body.classList.remove("picking");
+      switchTab(account.active() ? "home" : "account");
+      break;
+    case "profile-create-open":
+      accountState().creating = true;
+      accountState().error = "";
+      showAccount("#profile-name-input");
+      break;
+    case "profile-create-cancel":
+      accountState().creating = false;
+      accountState().error = "";
+      showAccount();
+      break;
+    case "editor-cycle": {
       const a = accountState();
       const key = el.dataset.key;
-      if (key === "colorA" || key === "colorB") a[key] = cycleProfileValue(PROFILE_COLORS, a[key]).id;
-      else if (key === "icon") a.icon = cycleProfileValue(PROFILE_ICONS, a.icon).id;
-      showAccount(`[data-act="acc-cycle"][data-key="${key}"]`);
+      const inModal = !!el.closest(".profile-edit-modal");
+      const ed = inModal && state.profileEdit ? state.profileEdit : a.editor;
+      if (key === "colorA" || key === "colorB") ed[key] = cycleProfileValue(PROFILE_COLORS, ed[key]).id;
+      else if (key === "icon") ed.icon = cycleProfileValue(PROFILE_ICONS, ed.icon).id;
+      if (inModal) {
+        const box = modalRoot.querySelector("#profile-edit-body");
+        if (box) box.innerHTML = profileEditorHtml(ed);
+        focal(modalRoot.querySelector(`[data-act="editor-cycle"][data-key="${key}"]`));
+      } else {
+        const box = viewsEl.querySelector(".profile-editor");
+        if (box) box.outerHTML = profileEditorHtml(ed);
+        focal(viewsEl.querySelector(`[data-act="editor-cycle"][data-key="${key}"]`));
+      }
       break;
     }
-    case "account-logout":
-      accountLogout();
+    case "svc-mode": {
+      const a = accountState();
+      const svc = el.dataset.svc === "meowtv" ? "meowtv" : "catflix";
+      a[svc].mode = el.dataset.mode === "register" ? "register" : "login";
+      a.error = "";
+      a[svc].form.password = "";
+      a[svc].form.confirm = "";
+      showAccount(`#${svc}-form [data-field='${svc === "catflix" ? "username" : "identifier"}']`);
       break;
-    case "account-refresh":
-      accountRefresh();
+    }
+    case "profile-rename":
+      openProfileEdit();
       break;
+    case "profile-edit-cancel":
+      cancelProfileEdit();
+      break;
+    case "profile-edit-save":
+      saveProfileEdit();
+      break;
+    case "catflix-logout":
+      signOutService("catflix");
+      break;
+    case "meowtv-logout":
+      signOutService("meowtv");
+      break;
+    case "account-logout-all":
+      logoutAllAccounts();
+      break;
+    case "account-sync":
+      manualAccountSync();
+      break;
+    case "save-el-key": {
+      const input = viewsEl.querySelector("#el-key-input");
+      store.settings.elevenLabsKey = String((input && input.value) || state.elKeyDraft || "").trim().slice(0, 200);
+      store.saveSettings();
+      toast(store.settings.elevenLabsKey ? "ElevenLabs key saved" : "ElevenLabs key removed");
+      const row = viewsEl.querySelector(".setting-row[data-setting='elevenLabsKey'] .set-value");
+      const fresh = settingsRows().find((r) => r.id === "elevenLabsKey");
+      if (row && fresh) row.innerHTML = `${esc(fresh.value)} ▾`;
+      const rm = viewsEl.querySelector("[data-act='clear-el-key']");
+      if (rm) rm.disabled = !store.settings.elevenLabsKey;
+      break;
+    }
+    case "clear-el-key": {
+      store.settings.elevenLabsKey = "";
+      store.saveSettings();
+      state.elKeyDraft = null;
+      toast("ElevenLabs key removed");
+      showSettings("[data-setting='elevenLabsKey']");
+      break;
+    }
     case "update-check":
       checkForUpdates();
       break;
@@ -2633,6 +3361,27 @@ viewsEl.addEventListener("click", (e) => {
     default:
       break;
   }
+}
+
+viewsEl.addEventListener("click", onActionClick);
+// Edit-profile buttons live in the modal, outside the views area.
+modalRoot.addEventListener("click", (e) => {
+  if (!state.modal || state.modal.kind !== "profile-edit") return;
+  const el = e.target.closest("[data-act]");
+  if (el && !el.disabled) onActionClick(e);
+});
+modalRoot.addEventListener("input", (e) => {
+  if (!state.modal || state.modal.kind !== "profile-edit") return;
+  const el = e.target;
+  if (el && el.dataset && el.dataset.editor) onEditorInput(el);
+});
+modalRoot.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter" || !state.modal || state.modal.kind !== "profile-edit") return;
+  const el = e.target;
+  if (el && el.id === "profile-name-input") {
+    e.preventDefault();
+    saveProfileEdit();
+  }
 });
 
 // ---------------------------------------------------------------------------
@@ -2641,6 +3390,15 @@ viewsEl.addEventListener("click", (e) => {
 
 window.__onBack = () => {
   if (player.isOpen) return player.handleBack();
+  if (state.profilePick) {
+    if (account.active()) {
+      state.profilePick = false;
+      document.body.classList.remove("picking");
+      switchTab("home");
+      return true;
+    }
+    return false;
+  }
   if (state.modal) {
     closeModal();
     return true;
@@ -2681,19 +3439,33 @@ function init() {
   applyTheme();
   applySubtitleStyle();
   renderSidebar();
-  switchTab("home");
-  account.restore().then((res) => {
-    if (res && res.expired) toast("Your session expired. Sign in again.");
-    if (state.tab === "account") showAccount();
-    else if (state.tab === "settings") showSettings();
-    else renderSidebar();
-  });
+  updateGearBadge();
+  if (account.profiles.length >= 2) {
+    // Several profiles: ask "Who's watching?" first (like the old app).
+    switchTab("home");
+    openProfilePicker();
+  } else {
+    switchTab("home");
+    if (account.loggedIn) bootActiveProfile();
+  }
+  // Automatic update check at every launch. The user never enters a link.
   setTimeout(() => {
-    if (updaterBridge() && store.updateUrl()) checkForUpdates({ quiet: true });
+    checkForUpdates({ quiet: true, auto: true });
   }, 2500);
 }
 
 init();
 
 // Small debug handle (used by the desktop test harness; harmless in the app).
-window.__zs = { player, state, store, spatial, account, updates: { check: checkForUpdates, info: updaterInfo } };
+window.__zs = {
+  player,
+  state,
+  store,
+  spatial,
+  account,
+  sync,
+  pickProfile,
+  openProfilePicker,
+  runAccountSync,
+  updates: { check: checkForUpdates, info: updaterInfo },
+};

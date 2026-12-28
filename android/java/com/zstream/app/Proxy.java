@@ -476,6 +476,120 @@ final class Proxy {
   }
 
   // ---------------------------------------------------------------------------
+  // POST /api/elevenlabs/transcribe  (subtitle auto-sync)
+  // Sends the recorded audio chunk to ElevenLabs speech-to-text (scribe_v1)
+  // with word timestamps. The API key comes from the request (set in Settings).
+  // ---------------------------------------------------------------------------
+
+  static JSONObject elevenLabsTranscribe(JSONObject req) {
+    JSONObject out = new JSONObject();
+    try {
+      String key = req.optString("key", "").trim();
+      String audio = req.optString("audio", "");
+      if (audio.isEmpty()) {
+        out.put("ok", false);
+        out.put("error", "no_audio");
+        return out;
+      }
+      if (key.isEmpty()) {
+        out.put("ok", false);
+        out.put("error", "no_key");
+        return out;
+      }
+      byte[] audioBytes;
+      try {
+        audioBytes = Base64.decode(audio, Base64.DEFAULT);
+      } catch (Exception e) {
+        out.put("ok", false);
+        out.put("error", "bad_audio");
+        return out;
+      }
+      String mime = req.optString("mime", "audio/webm");
+      if (mime.isEmpty()) mime = "audio/webm";
+      String language = req.optString("language", "en").trim();
+      String boundary = "----ZStreamBoundary" + System.currentTimeMillis();
+      ByteArrayOutputStream bos = new ByteArrayOutputStream(64 * 1024 + audioBytes.length);
+      writePart(bos, boundary, "model_id", null, null, "scribe_v1".getBytes(StandardCharsets.UTF_8));
+      writePart(bos, boundary, "timestamps_granularity", null, null, "word".getBytes(StandardCharsets.UTF_8));
+      if (!language.isEmpty()) writePart(bos, boundary, "language_code", null, null, language.getBytes(StandardCharsets.UTF_8));
+      writePart(bos, boundary, "file", "audio.webm", mime, audioBytes);
+      bos.write(("--" + boundary + "--\r\n").getBytes(StandardCharsets.UTF_8));
+      byte[] bodyBytes = bos.toByteArray();
+
+      Map<String, String> headers = new LinkedHashMap<>();
+      headers.put("user-agent", UA);
+      headers.put("accept", "application/json");
+      headers.put("xi-api-key", key);
+      headers.put("content-type", "multipart/form-data; boundary=" + boundary);
+      HttpURLConnection conn = openFollowing("https://api.elevenlabs.io/v1/speech-to-text", "POST", headers);
+      try {
+        conn.setDoOutput(true);
+        conn.setFixedLengthStreamingMode(bodyBytes.length);
+        conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
+        OutputStream os = conn.getOutputStream();
+        os.write(bodyBytes);
+        os.close();
+        int status = conn.getResponseCode();
+        InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
+        String text = is == null ? "" : new String(readAll(is), StandardCharsets.UTF_8);
+        isClosed(is);
+        if (status < 200 || status >= 300) {
+          out.put("ok", false);
+          out.put("error", status == 401 || status == 403 ? "bad_key" : "elevenlabs_" + status);
+          out.put("detail", text.length() > 300 ? text.substring(0, 300) : text);
+          return out;
+        }
+        JSONObject data = new JSONObject(text);
+        JSONArray words = new JSONArray();
+        JSONArray raw = data.optJSONArray("words");
+        if (raw != null) {
+          for (int i = 0; i < raw.length(); i++) {
+            JSONObject w = raw.optJSONObject(i);
+            if (w == null) continue;
+            String type = w.optString("type", "word");
+            if (!type.isEmpty() && !"word".equals(type)) continue;
+            String t = w.optString("text", w.optString("word", ""));
+            if (t.isEmpty() || w.isNull("start")) continue;
+            JSONObject o = new JSONObject();
+            o.put("text", t);
+            o.put("start", w.optDouble("start", 0));
+            o.put("end", w.optDouble("end", w.optDouble("start", 0)));
+            words.put(o);
+          }
+        }
+        out.put("ok", words.length() > 0);
+        out.put("words", words);
+        out.put("text", data.optString("text", ""));
+        out.put("language", data.optString("language_code", language));
+        if (words.length() == 0) out.put("error", "no_words");
+      } finally {
+        conn.disconnect();
+      }
+    } catch (Exception e) {
+      try {
+        out.put("ok", false);
+        out.put("error", "elevenlabs_unreachable");
+        out.put("detail", describe(e));
+      } catch (Exception ignored) {
+      }
+    }
+    return out;
+  }
+
+  private static void writePart(ByteArrayOutputStream bos, String boundary, String name, String filename, String contentType, byte[] data) throws IOException {
+    StringBuilder head = new StringBuilder();
+    head.append("--").append(boundary).append("\r\n");
+    head.append("Content-Disposition: form-data; name=\"").append(name).append("\"");
+    if (filename != null) head.append("; filename=\"").append(filename).append("\"");
+    head.append("\r\n");
+    if (contentType != null && !contentType.isEmpty()) head.append("Content-Type: ").append(contentType).append("\r\n");
+    head.append("\r\n");
+    bos.write(head.toString().getBytes(StandardCharsets.UTF_8));
+    bos.write(data);
+    bos.write("\r\n".getBytes(StandardCharsets.UTF_8));
+  }
+
+  // ---------------------------------------------------------------------------
   // Playlist rewriting
   // ---------------------------------------------------------------------------
 

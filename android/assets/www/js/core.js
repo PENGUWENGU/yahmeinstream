@@ -30,12 +30,13 @@ export function saveJSON(key, value) {
 }
 
 // Shown in Settings -> About. Keep it equal to the versionName in tools/build_apk.sh.
-export const APP_VERSION = "1.5.3";
+export const APP_VERSION = "1.6.0";
 
-// Optional built-in update link. Leave empty so the user enters it once in
-// Settings > Library & data > Update source. The value can point to update.json
-// or to a folder that holds update.json and ZStream.apk.
-export const DEFAULT_UPDATE_URL = "";
+// Built-in update link. The app checks this by itself at launch and from
+// Settings; the user never has to enter a link. The value points to update.json
+// (or to a folder that holds update.json and ZStream.apk).
+export const DEFAULT_UPDATE_URL =
+  "https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/update.json";
 
 // ---------------------------------------------------------------------------
 // Option lists (shared by Settings and the Player menus)
@@ -181,6 +182,9 @@ export const DEFAULT_SETTINGS = {
   subOutline: true,
   subDelay: 0, // seconds; positive = subtitles show later
   subLang: "en", // preferred subtitle language: "en" | "off" (English only)
+  subSdhOnly: true, // anime: use SDH (hearing-impaired) subtitles only
+  subAutoSync: true, // sync subtitles to the audio automatically (ElevenLabs or audio analysis)
+  elevenLabsKey: "", // optional personal ElevenLabs API key for word-level subtitle sync
   audioLang: "en", // English only; kept so saved settings stay compatible
   miruroAudio: "sub", // preferred Miruro track: "sub" | "dub"
   useMiruro: true,
@@ -195,6 +199,37 @@ export const MYLIST_KEY = "zstream.mylist.v1";
 export const PROGRESS_KEY = "zstream.progress.v1";
 export const HISTORY_KEY = "zstream.history.v1";
 export const UPDATE_KEY = "zstream.update.v1";
+export const GUEST_SCOPE = "guest";
+const SCOPE_PREFIX = "zstream.scope.v2.";
+
+/** Storage keys of one account scope (guest = the old local keys). */
+function scopeKeys(scope) {
+  if (!scope || scope === GUEST_SCOPE) return { list: MYLIST_KEY, progress: PROGRESS_KEY, history: HISTORY_KEY };
+  const p = SCOPE_PREFIX + String(scope);
+  return { list: p + ".mylist", progress: p + ".progress", history: p + ".history" };
+}
+
+/** Cached (offline) data of one profile. The server data replaces it on every sync. */
+export function loadScopeData(scope) {
+  const k = scopeKeys(scope);
+  const list = loadJSON(k.list, []);
+  const progress = loadJSON(k.progress, {});
+  const history = loadJSON(k.history, {});
+  return {
+    myList: Array.isArray(list) ? list : [],
+    progress: progress && typeof progress === "object" && !Array.isArray(progress) ? progress : {},
+    history: history && typeof history === "object" && !Array.isArray(history) ? history : {},
+  };
+}
+
+const storeEvents = new Set();
+function emitStore(evt) {
+  for (const fn of storeEvents) {
+    try {
+      fn(evt);
+    } catch {}
+  }
+}
 
 /** Closest step in `steps` for a saved number; `fallback` when it is not a number. */
 function nearestStep(steps, value, fallback) {
@@ -225,6 +260,9 @@ function sanitizeSettings(raw) {
   if (!SUB_COLORS.some((x) => x.id === s.subColor)) s.subColor = d.subColor;
   s.subOutline = s.subOutline !== false;
   s.subDelay = nearestStep(SUB_DELAY_STEPS, s.subDelay, d.subDelay);
+  s.subSdhOnly = s.subSdhOnly !== false;
+  s.subAutoSync = s.subAutoSync !== false;
+  s.elevenLabsKey = typeof s.elevenLabsKey === "string" ? s.elevenLabsKey.trim().slice(0, 200) : "";
   if (!SUB_LANG_STATES[s.subLang]) s.subLang = d.subLang;
   s.audioLang = "en";
   if (s.miruroAudio !== "sub" && s.miruroAudio !== "dub") s.miruroAudio = d.miruroAudio;
@@ -238,13 +276,56 @@ function sanitizeSettings(raw) {
 
 export const store = {
   settings: sanitizeSettings(loadJSON(SETTINGS_KEY, {})),
-  myList: loadJSON(MYLIST_KEY, []),
-  progress: loadJSON(PROGRESS_KEY, {}),
-  history: loadJSON(HISTORY_KEY, {}),
+  scopeId: GUEST_SCOPE,
+  myList: [],
+  progress: {},
+  history: {},
   update: (() => {
     const raw = loadJSON(UPDATE_KEY, {});
-    return { url: raw && typeof raw.url === "string" ? raw.url.trim() : "" };
+    return {
+      url: raw && typeof raw.url === "string" ? raw.url.trim() : "",
+      lastCheck: Number(raw && raw.lastCheck) || 0,
+      seenCode: Number(raw && raw.seenCode) || 0,
+    };
   })(),
+
+  /** Listen for data changes (used by the account sync engine). */
+  on(fn) {
+    if (typeof fn !== "function") return () => {};
+    storeEvents.add(fn);
+    return () => storeEvents.delete(fn);
+  },
+
+  /** Show the cached data of another profile scope ("guest" or a profile id). */
+  switchScope(scope) {
+    const next = String(scope || GUEST_SCOPE) || GUEST_SCOPE;
+    if (next === this.scopeId) return;
+    this.scopeId = next;
+    const d = loadScopeData(next);
+    this.myList = d.myList;
+    this.progress = d.progress;
+    this.history = d.history;
+    emitStore({ type: "scope", scope: next });
+  },
+
+  /** Write account data into a scope's cache (default: the active scope). */
+  replaceData(data, scope = this.scopeId) {
+    const keys = scopeKeys(scope);
+    const next = {
+      myList: Array.isArray(data && data.myList) ? data.myList : loadScopeData(scope).myList,
+      progress: data && data.progress && typeof data.progress === "object" ? data.progress : loadScopeData(scope).progress,
+      history: data && data.history && typeof data.history === "object" ? data.history : loadScopeData(scope).history,
+    };
+    saveJSON(keys.list, next.myList);
+    saveJSON(keys.progress, next.progress);
+    saveJSON(keys.history, next.history);
+    if (scope === this.scopeId) {
+      this.myList = next.myList;
+      this.progress = next.progress;
+      this.history = next.history;
+    }
+    if (scope === this.scopeId) emitStore({ type: "replaced", scope });
+  },
 
   saveSettings() {
     saveJSON(SETTINGS_KEY, this.settings);
@@ -257,39 +338,50 @@ export const store = {
     return String(this.update.url || DEFAULT_UPDATE_URL || "").trim();
   },
   saveMyList() {
-    saveJSON(MYLIST_KEY, this.myList);
+    saveJSON(scopeKeys(this.scopeId).list, this.myList);
   },
   saveProgress() {
-    saveJSON(PROGRESS_KEY, this.progress);
+    saveJSON(scopeKeys(this.scopeId).progress, this.progress);
   },
 
   inMyList(key) {
     return this.myList.some((x) => x.key === key);
   },
   toggleMyList(item) {
+    if (!item || !item.key) return false;
     const i = this.myList.findIndex((x) => x.key === item.key);
     if (i >= 0) {
-      this.myList.splice(i, 1);
+      const [removed] = this.myList.splice(i, 1);
       this.saveMyList();
+      emitStore({ type: "list-remove", item: removed });
       return false;
     }
-    this.myList.unshift({ ...item, addedAt: Date.now() });
+    const added = { ...item, addedAt: Date.now() };
+    this.myList.unshift(added);
     this.saveMyList();
+    emitStore({ type: "list-add", item: added });
     return true;
   },
   removeFromMyList(key) {
+    const item = this.myList.find((x) => x.key === key) || null;
     this.myList = this.myList.filter((x) => x.key !== key);
     this.saveMyList();
+    emitStore({ type: "list-remove", item: item || { key } });
   },
 
   setProgress(key, rec) {
     if (!key) return;
     if (rec && rec.done) {
+      const prev = this.progress[key] || null;
       delete this.progress[key];
-    } else {
-      this.progress[key] = { ...rec, updatedAt: Date.now() };
+      this.saveProgress();
+      emitStore({ type: "progress-remove", key, rec: prev || rec });
+      return;
     }
+    const stored = { ...rec, updatedAt: Date.now() };
+    this.progress[key] = stored;
     this.saveProgress();
+    emitStore({ type: "progress", key, rec: stored });
   },
   getProgress(key) {
     return this.progress[key] || null;
@@ -301,13 +393,15 @@ export const store = {
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   },
   clearProgress() {
+    const prev = this.progress;
     this.progress = {};
     this.saveProgress();
+    emitStore({ type: "progress-clear", prev });
   },
 
   // Watch history: one record per movie, or per episode of a series.
   saveHistory() {
-    saveJSON(HISTORY_KEY, this.history);
+    saveJSON(scopeKeys(this.scopeId).history, this.history);
   },
   recordHistory(rec) {
     if (!rec || !rec.hkey) return;
@@ -331,6 +425,7 @@ export const store = {
       for (const e of entries.slice(0, 300)) this.history[e.hkey] = e;
     }
     this.saveHistory();
+    emitStore({ type: "history", rec: merged });
   },
   historyList() {
     return Object.entries(this.history)
@@ -343,13 +438,17 @@ export const store = {
     return h ? { hkey, ...h } : null;
   },
   removeHistory(hkey) {
-    if (!this.history[hkey]) return;
+    const rec = this.history[hkey];
+    if (!rec) return;
     delete this.history[hkey];
     this.saveHistory();
+    emitStore({ type: "history-remove", rec: { hkey, ...rec } });
   },
   clearHistory() {
+    const prev = this.history;
     this.history = {};
     this.saveHistory();
+    emitStore({ type: "history-clear", prev });
   },
   isWatched(itemKey, season, episode) {
     const s = Number(season) || 0;
@@ -368,8 +467,17 @@ export const store = {
     this.saveProgress();
     this.saveHistory();
     this.saveSettings();
+    emitStore({ type: "cleared" });
   },
 };
+
+// Load the starting scope (guest, or the active profile set by account.load()).
+(function initStoreScope() {
+  const d = loadScopeData(store.scopeId);
+  store.myList = d.myList;
+  store.progress = d.progress;
+  store.history = d.history;
+})();
 
 // One-time import: on the first launch after the 1.5 update, copy unfinished
 // Continue Watching entries (played more than 10 s) into Watch history.
@@ -377,6 +485,7 @@ export const store = {
   try {
     const FLAG = "zstream.history.migrated.v1";
     if (localStorage.getItem(FLAG)) return;
+    if (store.scopeId !== GUEST_SCOPE) return;
     if (Object.keys(store.history).length === 0) {
       for (const [key, p] of Object.entries(store.progress || {})) {
         if (!p || !p.item || p.nextUp || !(Number(p.t) > 10)) continue;

@@ -34,6 +34,7 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   POST /api/http          {url, method, headers, body} -> {status, headers, body, finalUrl} | {error}
  *   POST /api/hls-register  {headers, audio}           -> {id}
  *   POST /api/hls-audio     {url, headers, audio}      -> audio tracks in a stream
+ *   POST /api/elevenlabs/transcribe  {audio, mime, key} -> ElevenLabs speech-to-text (word timestamps) for subtitle sync
  *   GET  /hls?id=&u=        header-injecting media proxy (m3u8 rewritten, MPEG-TS audio picked, Range passed through)
  */
 final class LocalServer {
@@ -194,6 +195,10 @@ final class LocalServer {
         handleHlsAudio(out, body);
         return;
       }
+      if ("POST".equals(method) && "/api/elevenlabs/transcribe".equals(path)) {
+        handleElevenLabs(out, body);
+        return;
+      }
       if ("/hls".equals(path)) {
         handleHls(out, query, reqHeaders);
         return;
@@ -270,6 +275,17 @@ final class LocalServer {
       }
     } catch (Exception e) {
       json = "{\"kind\":\"none\",\"tracks\":[]}";
+    }
+    send(out, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8), null, false);
+  }
+
+  private void handleElevenLabs(OutputStream out, byte[] body) throws IOException {
+    String json;
+    try {
+      JSONObject req = new JSONObject(new String(body, StandardCharsets.UTF_8));
+      json = Proxy.elevenLabsTranscribe(req).toString();
+    } catch (Exception e) {
+      json = "{\"ok\":false,\"error\":\"bad_request\"}";
     }
     send(out, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8), null, false);
   }
