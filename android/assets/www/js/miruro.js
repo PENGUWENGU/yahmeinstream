@@ -1,0 +1,714 @@
+// Miruro (miruro.cx) anime scraper, ported from scrape_miruro.py.
+//
+// Miruro's SvelteKit watch page ships the full source payload for an episode
+// inside its streamed data: resolve(N, () => (function(a,b,c,d){...}(args))).
+// The small JSParser below evaluates that literal/assignment subset, so no
+// browser embed or API behind Cloudflare is needed.
+import { UA, httpText } from "./api.js";
+import { normLang, langName } from "./subtitles.js";
+
+const BASE = "https://miruro.cx";
+const HEADERS = {
+  "user-agent": UA,
+  accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+  "accept-language": "en-US,en;q=0.9",
+};
+
+// ---------------------------------------------------------------------------
+// Parser for the JavaScript literal subset used by SvelteKit streamed data
+// ---------------------------------------------------------------------------
+
+export class JSParser {
+  constructor(text, env) {
+    this.s = text;
+    this.i = 0;
+    this.env = env || {};
+  }
+
+  ws() {
+    while (this.i < this.s.length && " \t\r\n".includes(this.s[this.i])) this.i++;
+  }
+
+  value() {
+    this.ws();
+    const c = this.s[this.i];
+    if (c === undefined) throw new Error("unexpected end of input");
+    if (c === "{") return this.obj();
+    if (c === "[") return this.arr();
+    if (c === '"' || c === "'" || c === "`") return this.string();
+    if (c === "-" || (c >= "0" && c <= "9")) return this.number();
+    const m = /^[A-Za-z_$][A-Za-z0-9_$]*/.exec(this.s.slice(this.i));
+    if (!m) throw new Error(`unexpected ${JSON.stringify(c)} at ${this.i}`);
+    const name = m[0];
+    this.i += name.length;
+    if (name === "true") return true;
+    if (name === "false") return false;
+    if (name === "null" || name === "undefined") return null;
+    if (name === "void") {
+      this.value();
+      return null;
+    }
+    this.ws();
+    if (this.s[this.i] === ".") {
+      const parts = [name];
+      while (this.s[this.i] === ".") {
+        this.i++;
+        const mm = /^[A-Za-z_$][A-Za-z0-9_$]*/.exec(this.s.slice(this.i));
+        if (!mm) throw new Error(`bad member at ${this.i}`);
+        parts.push(mm[0]);
+        this.i += mm[0].length;
+      }
+      let cur = this.env;
+      for (const p of parts) {
+        if (Array.isArray(cur)) cur = cur[Number(p)];
+        else if (cur && typeof cur === "object") cur = cur[p];
+        else cur = undefined;
+      }
+      return cur === undefined ? null : cur;
+    }
+    if (this.s[this.i] === "[") {
+      this.i++;
+      const idx = this.value();
+      this.ws();
+      this.i++; // "]"
+      const cur = this.env[name];
+      if (Array.isArray(cur)) return Number(idx) < cur.length ? cur[Number(idx)] : null;
+      if (cur && typeof cur === "object") return cur[idx] ?? null;
+      return null;
+    }
+    return Object.prototype.hasOwnProperty.call(this.env, name) ? this.env[name] : null;
+  }
+
+  string() {
+    const s = this.s;
+    const q = s[this.i];
+    this.i++;
+    let out = "";
+    const simple = { n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v" };
+    while (true) {
+      const c = s[this.i];
+      if (c === undefined) throw new Error("unterminated string");
+      if (c === "\\") {
+        const n = s[this.i + 1];
+        if (Object.prototype.hasOwnProperty.call(simple, n)) {
+          out += simple[n];
+          this.i += 2;
+        } else if (n === "u") {
+          if (s[this.i + 2] === "{") {
+            const j = s.indexOf("}", this.i);
+            if (j === -1) throw new Error("bad unicode escape");
+            out += String.fromCodePoint(parseInt(s.slice(this.i + 3, j), 16));
+            this.i = j + 1;
+          } else {
+            out += String.fromCharCode(parseInt(s.slice(this.i + 2, this.i + 6), 16));
+            this.i += 6;
+          }
+        } else if (n === "\n") {
+          this.i += 2;
+        } else {
+          out += n;
+          this.i += 2;
+        }
+        continue;
+      }
+      if (c === q) {
+        this.i++;
+        break;
+      }
+      out += c;
+      this.i++;
+    }
+    return out;
+  }
+
+  number() {
+    const m = /^-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(this.s.slice(this.i));
+    if (!m) throw new Error(`bad number at ${this.i}`);
+    const t = m[0];
+    this.i += t.length;
+    return /[.eE]/.test(t) ? parseFloat(t) : parseInt(t, 10);
+  }
+
+  key() {
+    this.ws();
+    const c = this.s[this.i];
+    if (c === '"' || c === "'" || c === "`") return this.string();
+    const m = /^[A-Za-z0-9_$]+/.exec(this.s.slice(this.i));
+    if (!m) throw new Error(`bad key at ${this.i}`);
+    this.i += m[0].length;
+    return m[0];
+  }
+
+  obj() {
+    this.i++; // "{"
+    const out = {};
+    while (true) {
+      this.ws();
+      if (this.s[this.i] === "}") {
+        this.i++;
+        break;
+      }
+      const k = this.key();
+      this.ws();
+      if (this.s[this.i] !== ":") throw new Error(`expected ':' at ${this.i}`);
+      this.i++;
+      out[k] = this.value();
+      this.ws();
+      if (this.s[this.i] === ",") this.i++;
+      else if (this.s[this.i] === "}") {
+        this.i++;
+        break;
+      }
+    }
+    return out;
+  }
+
+  arr() {
+    this.i++; // "["
+    const out = [];
+    while (true) {
+      this.ws();
+      if (this.s[this.i] === "]") {
+        this.i++;
+        break;
+      }
+      out.push(this.value());
+      this.ws();
+      if (this.s[this.i] === ",") this.i++;
+      else if (this.s[this.i] === "]") {
+        this.i++;
+        break;
+      }
+    }
+    return out;
+  }
+
+  skipStatement() {
+    let depth = 0;
+    const s = this.s;
+    while (this.i < s.length) {
+      const c = s[this.i];
+      if (c === '"' || c === "'" || c === "`") {
+        this.string();
+        continue;
+      }
+      if (c === "(" || c === "[" || c === "{") depth++;
+      else if (c === ")" || c === "]" || c === "}") {
+        if (depth === 0) return;
+        depth--;
+      } else if (c === ";" && depth === 0) {
+        this.i++;
+        return;
+      }
+      this.i++;
+    }
+  }
+}
+
+/** Run the assignments + return of a devalue `(function(a,b,c,d){...})` body. */
+function runStreamedFunction(body, argsEnv) {
+  const p = new JSParser(body, argsEnv);
+  while (true) {
+    p.ws();
+    if (p.i >= body.length) return null;
+    if (body.startsWith("return", p.i)) {
+      p.i += 6;
+      return p.value();
+    }
+    const m = /^([A-Za-z_$][A-Za-z0-9_$]*)\s*[.[]/.exec(body.slice(p.i));
+    if (!m) {
+      p.skipStatement();
+      continue;
+    }
+    const name = m[1];
+    p.i += m[0].length - 1;
+    let cur = argsEnv[name];
+    while (true) {
+      p.ws();
+      if (p.i < body.length && body[p.i] === "[") {
+        p.i++;
+        const idx = p.value();
+        p.ws();
+        p.i++; // "]"
+        if (p.i < body.length && body[p.i] === "=") {
+          p.i++;
+          const val = p.value();
+          if (Array.isArray(argsEnv[name])) argsEnv[name][Number(idx)] = val;
+          p.ws();
+          if (p.i < body.length && body[p.i] === ";") p.i++;
+          break;
+        }
+        p.skipStatement();
+        break;
+      }
+      if (p.i < body.length && body[p.i] === ".") {
+        p.i++;
+        const prop = p.key();
+        if (p.i < body.length && body[p.i] === "=") {
+          p.i++;
+          const val = p.value();
+          if (cur && typeof cur === "object") cur[prop] = val;
+          p.ws();
+          if (p.i < body.length && body[p.i] === ";") p.i++;
+          break;
+        }
+        cur = cur && typeof cur === "object" ? cur[prop] : null;
+        continue;
+      }
+      p.skipStatement();
+      break;
+    }
+  }
+}
+
+/** Index of the char that closes text[start] (skipping JS strings). -1 if none. */
+export function findMatch(text, start, openCh, closeCh) {
+  let depth = 0;
+  let instr = null;
+  let esc = false;
+  for (let p = start; p < text.length; p++) {
+    const c = text[p];
+    if (instr) {
+      if (esc) esc = false;
+      else if (c === "\\") esc = true;
+      else if (c === instr) instr = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") instr = c;
+    else if (c === openCh) depth++;
+    else if (c === closeCh) {
+      depth--;
+      if (depth === 0) return p;
+    }
+  }
+  return -1;
+}
+
+/** Split an array/object body on top-level commas. */
+export function splitTopLevel(text) {
+  const parts = [];
+  let depth = 0;
+  let instr = null;
+  let esc = false;
+  let cur = "";
+  for (const c of text) {
+    if (instr) {
+      cur += c;
+      if (esc) esc = false;
+      else if (c === "\\") esc = true;
+      else if (c === instr) instr = null;
+      continue;
+    }
+    if (c === '"' || c === "'" || c === "`") {
+      instr = c;
+      cur += c;
+    } else if (c === "(" || c === "[" || c === "{") {
+      depth++;
+      cur += c;
+    } else if (c === ")" || c === "]" || c === "}") {
+      depth--;
+      cur += c;
+    } else if (c === "," && depth === 0) {
+      parts.push(cur.trim());
+      cur = "";
+    } else {
+      cur += c;
+    }
+  }
+  if (cur.trim()) parts.push(cur.trim());
+  return parts;
+}
+
+function parseArg(tok) {
+  tok = String(tok).trim();
+  if (tok === "{}") return {};
+  if (tok === "[]") return [];
+  const arr = /^Array\((\d+)\)$/.exec(tok);
+  if (arr) return new Array(Number(arr[1])).fill(null);
+  if (tok === "null" || tok === "undefined" || tok === "void 0") return null;
+  if (tok === "true") return true;
+  if (tok === "false") return false;
+  if (/^-?\d+(?:\.\d+)?$/.test(tok)) return tok.includes(".") ? parseFloat(tok) : parseInt(tok, 10);
+  return new JSParser(tok).value();
+}
+
+/**
+ * Find `resolve(N, () => (function(a,b,c,d){...}(args)))` containing `marker`.
+ * Returns the value produced by the streamed function, or null.
+ */
+export function extractResolved(html, marker, start = 0) {
+  const i = html.indexOf(marker, start);
+  if (i === -1) return null;
+  const r = html.lastIndexOf("resolve(", i);
+  if (r === -1 || r < i - 60000) return null;
+  const k = html.lastIndexOf("(function(", i);
+  if (k === -1 || k < r) return null;
+  const openParen = html.indexOf("(", k + 1);
+  if (openParen === -1) return null;
+  const bodyOpen = html.indexOf("{", openParen);
+  if (bodyOpen === -1 || bodyOpen > i) return null;
+  const paramsClose = html.indexOf(")", openParen);
+  if (paramsClose === -1) return null;
+  const params = html
+    .slice(openParen + 1, paramsClose)
+    .split(",")
+    .map((x) => x.trim());
+  const end = findMatch(html, bodyOpen, "{", "}");
+  if (end === -1) return null;
+  const body = html.slice(bodyOpen + 1, end);
+  let p = end + 1;
+  while (p < html.length && " \t\r\n".includes(html[p])) p++;
+  if (p >= html.length || html[p] !== "(") return null;
+  const argsEnd = findMatch(html, p, "(", ")");
+  if (argsEnd === -1) return null;
+  const args = splitTopLevel(html.slice(p + 1, argsEnd)).map(parseArg);
+  const env = {};
+  params.forEach((name, idx) => {
+    env[name] = idx < args.length ? args[idx] : null;
+  });
+  return runStreamedFunction(body, env);
+}
+
+// ---------------------------------------------------------------------------
+// miruro.cx scraping
+// ---------------------------------------------------------------------------
+
+function normalizeSearchItem(item, slugs) {
+  if (!item || typeof item !== "object") return null;
+  const title = item.title || {};
+  const ext = item.external_ids || item.externalIds || {};
+  const counts = item.episode_counts || item.episodeCounts || {};
+  const mediaId = item.id;
+  const first = (v) => (Array.isArray(v) ? v[0] : v);
+  const num = (v) => {
+    const n = Number(first(v));
+    return Number.isFinite(n) && n > 0 ? n : null;
+  };
+  return {
+    id: mediaId,
+    slug: slugs[mediaId] || null,
+    titleRomaji: title.romaji || null,
+    titleEnglish: title.english || null,
+    titleNative: title.native || null,
+    format: item.format || null,
+    status: item.status || null,
+    year: item.season_year ?? item.seasonYear ?? null,
+    episodeCount: item.episode_count ?? item.episodeCount ?? null,
+    episodeCounts: counts && Object.keys(counts).length ? counts : null,
+    anilistId: num(ext.anilist),
+    tmdbTvId: num(ext.tmdb_tv),
+    tmdbMovieId: num(ext.tmdb_movie),
+    description: item.description || "",
+  };
+}
+
+export async function miruroSearch(query) {
+  const html = await httpText(`${BASE}/search?q=${encodeURIComponent(query)}`, { headers: HEADERS });
+  const slugs = {};
+  for (const m of html.matchAll(/href="\/info\/([A-Za-z0-9_-]+)\/([a-z0-9-]+)"/g)) slugs[m[1]] = m[2];
+  const marker = '{type:"data",data:{mode:"anime",items:[';
+  const i = html.indexOf(marker);
+  const results = [];
+  if (i !== -1) {
+    const arrStart = html.indexOf("[", i + marker.length - 1);
+    const end = arrStart === -1 ? -1 : findMatch(html, arrStart, "[", "]");
+    if (arrStart !== -1 && end !== -1) {
+      for (const chunk of splitTopLevel(html.slice(arrStart + 1, end))) {
+        if (!chunk.startsWith("{")) continue;
+        try {
+          const item = normalizeSearchItem(new JSParser(chunk).value(), slugs);
+          if (item && item.id) results.push(item);
+        } catch {}
+      }
+    }
+  }
+  return results.slice(0, 25);
+}
+
+/** Pick the best Miruro search hit for one or more titles; null when unsure. */
+export function pickMiruroResult(results, titles) {
+  const norm = (s) =>
+    String(s || "")
+      .toLowerCase()
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .replace(/[^a-z0-9]+/g, " ")
+      .trim();
+  const wanted = [...new Set(titles.map(norm).filter(Boolean))];
+  if (!wanted.length) return null;
+  const namesOf = (r) => [r.titleEnglish, r.titleRomaji, r.titleNative].map(norm).filter(Boolean);
+  // 1. exact title match
+  for (const r of results) {
+    if (!r.slug) continue;
+    if (namesOf(r).some((n) => wanted.includes(n))) return r;
+  }
+  // 2. one title starts with the other
+  for (const r of results) {
+    if (!r.slug) continue;
+    for (const n of namesOf(r)) {
+      for (const w of wanted) {
+        if (w.length >= 4 && (n.startsWith(w) || w.startsWith(n))) {
+          const shorter = Math.min(n.length, w.length);
+          const longer = Math.max(n.length, w.length);
+          if (shorter / longer >= 0.6) return r;
+        }
+      }
+    }
+  }
+  // 3. strong word overlap (e.g. "Demon Slayer Kimetsu no Yaiba" vs "Kimetsu no Yaiba")
+  let best = null;
+  let bestScore = 0;
+  for (const r of results) {
+    if (!r.slug) continue;
+    for (const n of namesOf(r)) {
+      const nb = new Set(n.split(" "));
+      for (const w of wanted) {
+        const wb = new Set(w.split(" "));
+        let inter = 0;
+        for (const t of wb) if (nb.has(t)) inter++;
+        const score = inter / Math.min(wb.size, nb.size || 1);
+        const union = wb.size + nb.size - inter;
+        const jaccard = inter / Math.max(union, 1);
+        const combined = score * 0.5 + jaccard * 0.5;
+        if (combined > bestScore) {
+          bestScore = combined;
+          best = r;
+        }
+      }
+    }
+  }
+  return bestScore >= 0.75 ? best : null;
+}
+
+/** Find the Miruro entry for a TMDB item: TMDB id first, then title matching. */
+export async function findMiruroForItem(item) {
+  const queries = [];
+  for (const q of [item.title, item.originalTitle]) {
+    if (q && !queries.includes(q)) queries.push(q);
+  }
+  const seen = new Set();
+  for (const q of queries) {
+    let results;
+    try {
+      results = await miruroSearch(q);
+    } catch {
+      continue;
+    }
+    if (!results.length) continue;
+    // Exact TMDB id match (TV via tmdb_tv, movies via tmdb_movie).
+    const hit = results.find(
+      (r) =>
+        r.slug &&
+        ((item.type === "tv" && r.tmdbTvId && r.tmdbTvId === Number(item.id)) ||
+          (item.type === "movie" && r.tmdbMovieId && r.tmdbMovieId === Number(item.id)))
+    );
+    if (hit) return hit;
+    const picked = pickMiruroResult(results, queries);
+    if (picked && !seen.has(picked.id)) return picked;
+    seen.add(q);
+  }
+  return null;
+}
+
+async function fetchWatch(mediaId, slug, episode, audio) {
+  const url = `${BASE}/watch/${mediaId}/${slug}?ep=${episode}&audio=${audio}`;
+  const html = await httpText(url, { headers: HEADERS });
+  return { url, html };
+}
+
+export function getEpisodes(html) {
+  const data = extractResolved(html, "return [{episodes:");
+  if (Array.isArray(data) && data.length) {
+    const eps = data[0] && data[0].episodes;
+    return Array.isArray(eps) ? eps : [];
+  }
+  return [];
+}
+
+export function getSourcesPayload(html) {
+  const data = extractResolved(html, "return [{episodeNumber:");
+  if (Array.isArray(data) && data.length) return data[0];
+  return null;
+}
+
+const WANTED_SUBTITLE_LANGS = new Set(["en"]);
+function keepSubtitle(sub) {
+  if (!sub || typeof sub !== "object") return false;
+  const code = String(sub.language || "")
+    .trim()
+    .toLowerCase()
+    .replace(/_/g, "-")
+    .split("-")[0];
+  if (WANTED_SUBTITLE_LANGS.has(code)) return true;
+  const label = String(sub.label || "").trim().toLowerCase();
+  return label.startsWith("english");
+}
+
+function flattenSources(payload) {
+  const out = [];
+  for (const track of (payload && payload.tracks) || []) {
+    if (!track) continue;
+    const providers = [];
+    for (const prov of track.providers || []) {
+      if (!prov) continue;
+      const servers = [];
+      for (const srv of prov.servers || []) {
+        if (!srv) continue;
+        const streams = [];
+        for (const st of srv.streams || []) {
+          if (st && st.url) {
+            streams.push({
+              url: st.url,
+              format: st.format || null,
+              quality: st.quality ?? null,
+              resolution: st.resolution ?? null,
+              codec: st.codec ?? null,
+            });
+          }
+        }
+        servers.push({ server: srv.server ?? null, headers: srv.headers && typeof srv.headers === "object" ? srv.headers : null, embed: srv.embed ?? null, streams });
+      }
+      const skip = prov.skipTimes;
+      const skipOut = {};
+      if (skip && typeof skip === "object" && !Array.isArray(skip)) {
+        for (const [k, v] of Object.entries(skip)) {
+          if (Array.isArray(v) && v.length && v[0] && typeof v[0] === "object") skipOut[k] = v[0];
+          else if (v && typeof v === "object" && !Array.isArray(v)) skipOut[k] = v;
+        }
+      } else if (Array.isArray(skip)) {
+        for (const item of skip) if (item && typeof item === "object" && item.kind) skipOut[item.kind] = item;
+      }
+      providers.push({
+        provider: prov.provider || null,
+        skipTimes: Object.keys(skipOut).length ? skipOut : null,
+        servers,
+        subtitles: (prov.subtitles || []).filter(keepSubtitle),
+        thumbnails: prov.thumbnails ?? null,
+        downloads: prov.downloads || [],
+      });
+    }
+    out.push({ track: track.track || "", providers });
+  }
+  return { providerOrder: (payload && payload.providerOrder) || [], tracks: out };
+}
+
+function toSkipRange(o) {
+  if (!o || typeof o !== "object") return null;
+  const s = Number(o.start ?? o.startTime ?? o.start_sec);
+  const e = Number(o.end ?? o.endTime ?? o.end_sec);
+  return Number.isFinite(s) && Number.isFinite(e) && e > s ? { start: s, end: e } : null;
+}
+
+function titleCase(s) {
+  return String(s || "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/** "cf01a14a...-cloudflare-1" -> "Cloudflare", "vault-6-direct-3" -> "Vault 6 Direct". */
+function prettyServer(s) {
+  const raw = String(s || "").trim();
+  if (!raw) return "Stream";
+  const t = titleCase(raw)
+    .replace(/\b[0-9a-f]{16,}\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .replace(/\s+\d+(\s+\d+)?$/g, " ")
+    .trim();
+  return t || "Stream";
+}
+
+function audioOfTrack(track) {
+  return /dub/i.test(String(track || "")) ? "dub" : "sub";
+}
+
+/** Shape an episode from Miruro's episode list. */
+export function shapeEpisode(e) {
+  if (!e || typeof e !== "object") return null;
+  const number = Number(e.number ?? e.episodeNumber ?? e.ep ?? NaN);
+  if (!Number.isFinite(number)) return null;
+  return {
+    number,
+    title: e.title || e.name || "",
+    airDate: e.airDate || e.air_date || "",
+    image: e.image || e.thumbnail || e.img || "",
+  };
+}
+
+export async function miruroEpisodes(mediaId, slug, episode = 1, audio = "sub") {
+  const { html } = await fetchWatch(mediaId, slug, episode, audio);
+  return getEpisodes(html).map(shapeEpisode).filter(Boolean);
+}
+
+/**
+ * Resolve Miruro streams for one episode.
+ * @returns {{streams:Array, subtitles:Array, skip:object, episodes:Array, episodeTitle:string, episodeNumber:number}}
+ */
+export async function miruroSources({ id, slug, episode = 1, audio = "sub" }) {
+  const { html } = await fetchWatch(id, slug, episode, audio);
+  const payload = getSourcesPayload(html);
+  if (!payload) throw new Error("Miruro returned no source data");
+  const episodes = getEpisodes(html).map(shapeEpisode).filter(Boolean);
+  const flat = flattenSources(payload);
+  const wantDub = audio === "dub";
+  // Requested audio track first, then the other one; provider order is kept.
+  const rank = (t) => ((audioOfTrack(t.track) === "dub") === wantDub ? 0 : 1);
+  const tracks = [...flat.tracks].sort((a, b) => rank(a) - rank(b));
+
+  const streams = [];
+  const subtitles = [];
+  let skip = {};
+  for (const t of tracks) {
+    const kind = audioOfTrack(t.track);
+    for (const prov of t.providers) {
+      const provHeaders = {};
+      for (const srv of prov.servers) if (srv.headers && typeof srv.headers === "object") Object.assign(provHeaders, srv.headers);
+      const caps = prov.subtitles.map((s) => ({
+        label: s.label || langName(s.language) || "Subtitle",
+        file: s.file,
+        language: normLang(s.language) || normLang(s.label),
+        provider: titleCase(prov.provider || ""),
+        headers: { ...provHeaders },
+      }));
+      for (const c of caps) {
+        if (c.file && !subtitles.some((x) => x.file === c.file)) subtitles.push({ ...c });
+      }
+      for (const srv of prov.servers) {
+        for (const st of srv.streams) {
+          streams.push({
+            source: "miruro",
+            provider: titleCase(prov.provider || "miruro"),
+            audioKind: kind,
+            audioLabel: kind === "dub" ? "Dub" : "Sub",
+            language: kind,
+            label: st.quality || st.resolution || prettyServer(srv.server),
+            serverName: prettyServer(srv.server),
+            server: srv.server || "",
+            quality: st.quality || st.resolution || "",
+            format: st.format || "",
+            url: st.url,
+            headers: srv.headers && typeof srv.headers === "object" ? { ...srv.headers } : {},
+            kind: /\.m3u8(\?|$)/i.test(st.url) || /hls/i.test(String(st.format || "")) ? "hls" : "file",
+            captions: caps.map((c) => ({ ...c })),
+          });
+        }
+      }
+      if (prov.skipTimes) {
+        for (const k of ["intro", "outro", "recap"]) {
+          if (!skip[k]) {
+            const r = toSkipRange(prov.skipTimes[k]);
+            if (r) skip[k] = r;
+          }
+        }
+      }
+    }
+  }
+  const epNum = Number(payload.episodeNumber ?? episode);
+  return {
+    streams,
+    subtitles,
+    skip: skip.intro || skip.outro ? skip : {},
+    episodes,
+    episodeTitle: (episodes.find((e) => e.number === epNum) || {}).title || "",
+    episodeNumber: epNum,
+  };
+}

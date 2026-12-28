@@ -1,0 +1,145 @@
+{
+  "skills": {
+    "android-cli": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "6bc31ebe38a48a8c37ab88cf920af244f9a36e1a7da71de99dd3f3d6c58cec92",
+      "skillPath": "devtools/android-cli/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "android-intent-security": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "738b7a14d74465136295428dd39ab72e52558d14448aa696d3ba7f623ffa3e9d",
+      "skillPath": "security/android-intent-security/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "android-profiler": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "396734884ee13377a72f920cb9b199b733b922d076c2cbc646787890b6cac348",
+      "skillPath": "profilers/android-profiler/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "anr-audit-and-fix": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "ab13efcb3b7816b3a0bcbe54245383c85973c87173cb60f3087ee31f2619a54e",
+      "skillPath": "performance/anr-audit-and-fix/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "api-integration-surface-strategy": {
+      "commit": "0c4e206b1b5967619f9dfe47ca1a6b5e3182d0f9",
+      "computedHash": "70c0a616a966242063656f2ff4949df31b40017cfe2e2dda06f7cbfbef41da46",
+      "skillPath": "skills/api-integration-surface-strategy/SKILL.md",
+      "source": "samber/developer-platform-skills",
+      "sourceType": "github"
+    },
+    "code-review": {
+      "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+      "computedHash": "1bcd7a01fbe7aac807def8ae9248b2c30ee8ccf0c4b66971de1b2f44eb8fcd9f",
+      "skillPath": "skills/engineering/code-review/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "code-review-and-quality": {
+      "commit": "702dac3bb2282d8c88c003acb15070e21331cd08",
+      "computedHash": "ccb3124b9ab127198bc486f9eee698633dd5edd3e0e02237f64c69e1766c173b",
+      "skillPath": "skills/code-review-and-quality/SKILL.md",
+      "source": "addyosmani/agent-skills",
+      "sourceType": "github"
+    },
+    "codebase-onboarding": {
+      "commit": "88e768f5966094ce7ee163d205ce61c0a566ae31",
+      "computedHash": "2efb6878f3299953e031ffb0447d12aa4ace6f183d722882b3da2c2e50444ea7",
+      "skillPath": "skills/codebase-onboarding/SKILL.md",
+      "source": "affaan-m/ECC",
+      "sourceType": "github"
+    },
+    "diagnosing-bugs": {
+      "commit": "688f28b1fffc493a91d0d92f4a41ec1a8a853194",
+      "computedHash": "87c78ae966e591f9ceb177789cc5cc9de69277cd26679ffd36ca5300f430d513",
+      "skillPath": "skills/engineering/diagnosing-bugs/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "hunt-regressions": {
+      "commit": "c8b882174a4a67ef0ff56ea9eb1f02fd62e764e5",
+      "computedHash": "d7ed6e682351443641c29a18729a13b8c62a7a5227d87c31ea9391e0d4e505cb",
+      "skillPath": "plugins/regression-hunt/skills/hunt-regressions/SKILL.md",
+      "source": "trailofbits/skills",
+      "sourceType": "github"
+    },
+    "ios-networking": {
+      "commit": "0f7263c13e8617e9d07bb63887c214120320e8d4",
+      "computedHash": "e2c112c5384567777319d5fc87547007580086adcc34488d16470b49e7ae7a3e",
+      "skillPath": "skills/ios-networking/SKILL.md",
+      "source": "dpearson2699/swift-ios-skills",
+      "sourceType": "github"
+    },
+    "limrun-gradle": {
+      "commit": "be2efc435fc4a735202de05ef23ccf9e0b1b1ace",
+      "computedHash": "fcbcc8ffa267c07140c71245db48ffc793bf8772b124dc84274a999ff824baa2",
+      "skillPath": "skills/limrun-gradle/SKILL.md",
+      "source": "limrun-inc/skills",
+      "sourceType": "github"
+    },
+    "limrun-xcode": {
+      "commit": "be2efc435fc4a735202de05ef23ccf9e0b1b1ace",
+      "computedHash": "05a13b53164e5a03db55161cdecef9a67a33aad33f667a6b14a1d89243fb49c9",
+      "skillPath": "skills/limrun-xcode/SKILL.md",
+      "source": "limrun-inc/skills",
+      "sourceType": "github"
+    },
+    "repo-story-time": {
+      "commit": "72b50b3a8e3730d0d4f715cb8202740894414f74",
+      "computedHash": "f960878cc093d3e7bc0c31f272dfc2b19797b8c1e55ebcb9afee405b35cd9a49",
+      "skillPath": "skills/repo-story-time/SKILL.md",
+      "source": "github/awesome-copilot",
+      "sourceType": "github"
+    },
+    "security-audit": {
+      "commit": "ff8913ca900023b4b50b7d0db54fb9c321d7d29f",
+      "computedHash": "df23e2827245d1e3128c698319ab88fbda0837053ba5d91ef08df8e4bb3211f7",
+      "skillPath": "skills/security-audit/SKILL.md",
+      "source": "cloudflare/security-audit-skill",
+      "sourceType": "github"
+    },
+    "swift-testing-pro": {
+      "commit": "2d6bba14a3c8bf3694f218b92fffe617c41ae43e",
+      "computedHash": "9b4907e1b8fe535b8626a2bf40e7b2857d76f61cec9b2e112e186f62d4a05e20",
+      "skillPath": "swift-testing-pro/SKILL.md",
+      "source": "twostraws/Swift-Testing-Agent-Skill",
+      "sourceType": "github"
+    },
+    "swiftui-pro": {
+      "commit": "f2920b63995263f57b3e198674e89a602efba6d2",
+      "computedHash": "5ae476da16f2b0af60385b856cdcb121a4f4675ddc06c27e81259f12e987aeb1",
+      "skillPath": "swiftui-pro/SKILL.md",
+      "source": "twostraws/SwiftUI-Agent-Skill",
+      "sourceType": "github"
+    },
+    "testing-setup": {
+      "commit": "c3391a1fd07434c7d4e4b34838cbca26e5f569d0",
+      "computedHash": "9d3264a9eceb12ff730f2a70948f05224de7b831c13eebff8f17452d69ab9311",
+      "skillPath": "testing/testing-setup/SKILL.md",
+      "source": "android/skills",
+      "sourceType": "github"
+    },
+    "working-with-legacy-code": {
+      "commit": "5702729f134fbaeb290d59ef438f561826affcb1",
+      "computedHash": "add924ffd19ad40ff848018d2d9c6c11f94717cfd70aa06a72a80adbb4f47ce6",
+      "skillPath": "working-with-legacy-code/SKILL.md",
+      "source": "wondelai/skills",
+      "sourceType": "github"
+    },
+    "xcode-build-fixer": {
+      "commit": "6bd7b596cd688b1127ded00e812b1b6937ec35d6",
+      "computedHash": "051e56e59fa4d776bdd0422156180dd1603bfdf25b796887c8be958b9f9972f2",
+      "skillPath": "skills/xcode-build-fixer/SKILL.md",
+      "source": "AvdLee/Xcode-Build-Optimization-Agent-Skill",
+      "sourceType": "github"
+    }
+  },
+  "version": 2
+}

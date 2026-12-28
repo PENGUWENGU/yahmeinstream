@@ -1,0 +1,86 @@
+{
+  "site": "catflix.mov",
+  "media": {
+    "tmdb_id": 1003596,
+    "type": "movie"
+  },
+  "engine": {
+    "chunk": "_app/immutable/chunks/KD7yVcPu.js",
+    "enabled_sources": [
+      {
+        "id": "zcdn",
+        "name": "ZCDN",
+        "rank": 9799,
+        "mediaTypes": [
+          "movie",
+          "show"
+        ]
+      },
+      {
+        "id": "aphrodite",
+        "name": "Aphrodite 🌹",
+        "rank": 9798,
+        "mediaTypes": [
+          "movie",
+          "show"
+        ]
+      }
+    ],
+    "embed_scrapers": 47,
+    "note": "zcdn and the edge.catflix.mov sources API need an x-cap-pass from the site's Cap proof-of-work gate; this script does not solve or bypass it."
+  },
+  "results": [
+    {
+      "source": "zcdn",
+      "name": "ZCDN",
+      "ok": false,
+      "streams": [],
+      "embeds": [],
+      "error": "unknown certificate verification error"
+    },
+    {
+      "source": "aphrodite",
+      "name": "Aphrodite 🌹",
+      "ok": true,
+      "streams": [
+        {
+          "id": "primary",
+          "type": "hls",
+          "headers": null,
+          "captions": [
+            {
+              "id": "aphrodite-11545",
+              "url": "https://cdn.hls.lol/subs/11545.srt",
+              "type": "srt",
+              "hasCorsRestrictions": false,
+              "language": "en",
+              "display": "English V4",
+              "source": "aphrodite"
+            },
+            {
+              "id": "aphrodite-11546",
+              "url": "https://cdn.hls.lol/subs/11546.srt",
+              "type": "srt",
+              "hasCorsRestrictions": false,
+              "language": "en",
+              "display": "English V5",
+              "source": "aphrodite"
+            },
+            {
+              "id": "aphrodite-11416",
+              "url": "https://cdn.hls.lol/subs/11416.srt",
+              "type": "srt",
+              "hasCorsRestrictions": false,
+              "language": "es",
+              "display": "Spanish",
+              "source": "aphrodite"
+            }
+          ],
+          "url": "https://totallyacdn.fun/cdn/hls/010100.m3u8?sign=5-uemu_KwAv13Z5b.xhpf3sJ2LkF112hWTZwlm5Tj2kl0QQodYlP3Y_AlvJR7H68ug34Gd2QLbAh7qLe0Ohq8PbdL-gOMkBF4CqDgTYCo-2YZl-D1iDM0yMP6i3SwZcB7gYvCjLL3PawI4ipf15eodAHhv_5-Nma6_KsYXu9E0mRTo-7he33HFP_z-rhzoNCxYpGUHPRMQtxqu5gYCLU9R9lnEgmkT7TmcWp-Wukq4bLx9Ol7agBR9mJks570Er8qfgdT3A"
+        }
+      ],
+      "embeds": [],
+      "error": null
+    }
+  ]
+}

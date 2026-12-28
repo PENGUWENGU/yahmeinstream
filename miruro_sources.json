@@ -1,0 +1,729 @@
+{
+  "site": "miruro.cx",
+  "watch_url": "https://miruro.cx/watch/o8FU9Se7l1zWPEIo28kel7S1tthb6ldF/one-piece?ep=1&audio=sub",
+  "media": {
+    "id": "o8FU9Se7l1zWPEIo28kel7S1tthb6ldF",
+    "slug": "one-piece",
+    "title_romaji": null,
+    "title_english": null
+  },
+  "episode_number": 1,
+  "episode_title": "I'm Luffy! The Man Who's Gonna Be King of the Pirates!",
+  "episodes_available": 1180,
+  "audio_requested": "sub",
+  "source": {
+    "provider_order": [
+      "sun",
+      "bee",
+      "hop",
+      "ally",
+      "kiwi",
+      "moo",
+      "knob",
+      "nun",
+      "bun",
+      "cog",
+      "telli"
+    ],
+    "tracks": [
+      {
+        "track": "ssub",
+        "providers": [
+          {
+            "provider": "sun",
+            "skip_times": {
+              "intro": {
+                "kind": "intro",
+                "start": 31,
+                "end": 111
+              },
+              "outro": {
+                "kind": "outro",
+                "start": 1376,
+                "end": 1447
+              }
+            },
+            "servers": [
+              {
+                "server": "icarus-3-1",
+                "headers": {
+                  "Origin": "https://ultracloud.cc",
+                  "Referer": "https://ultracloud.cc/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://vaultsolarlane.calmbirch-19.top/m/AfW3CCScEtb9O-eGbhAUFI0rMpy6k6SSkKQL3VjS-hmY2QiHwo5zzx1n8-iIoXb35Sz-9hSyFOsFVBbv7SC7JWITdwZAJFJD3x6v9UOZ1MwyuLysX8-2l6JwYAHD2Fs_myCOnd7hw2fVs8xNMQNWnAtrJB8p-a7KyquPjFojHycfqk_aBEsSKvY4PfsRL05__HITN7R5qejEJbWhjp1W2QeZ90fILaTSw7olpfBdVvi-9FRmIffc1t4ublbIcMH_RJe9IEXpHj3pUSeK_uR35B138Q5MLSVa9NXXNAidKia0lQ5pF3waBH-j6WUbYFZuIAcsQxdGqwjqXw.m3u8",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              },
+              {
+                "server": "cf01a14a6b81207251be095512d6f34f3d-cloudflare-3",
+                "headers": {
+                  "Origin": "https://ultracloud.cc",
+                  "Referer": "https://ultracloud.cc/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://vaultglow.velvetvault-94.top/m/AaSNMkrW381yWN0v16zFd_nkunMmPSr8CgOC16lbcFRzubleaeohdB5pgk5JhzNZwsQnn7qTDvJWy1QNIwspFuOemUBsWRqECd7ZJHHfxpPmHy685a3xWGI0artSSRTV7DKU77wozJTmoYbhIxVMLPLkpN3FMSEM82rGHWNKNHdB-iE9PMetFyNqjUqYbLwJ8KXGBuH7tPt3X_QfirG6h6sJYn6jtUV1tVQQ1TqnU6TL1yOQZ1l6sPj00sRKs4I-upCEFnxi6WXiGeTsj6bcAUcDmsuSydJVYunr0pDIIj5SffY_u5HrPXVVtPiWj8Qy4V7gbQqIziEMPQ.m3u8",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              },
+              {
+                "server": "vault-6-direct-3",
+                "headers": {
+                  "Origin": "https://ultracloud.cc",
+                  "Referer": "https://ultracloud.cc/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://vault-6.keeply.top/m/AdoYSrq2iXDeN1r3opvcGijIG8sAqyF_GOPsQDocORFLUiu6CaPK0A5BG60MafuYEBTlhQkazI8TmPMRGOSYf48ETp4iv1gzFzajBg6dC7B1y_VeqcgV6eU94BVspyUKl376-k89BzEfe0m190ljh4JsJGzyc7f2BkSg_l-XPZGaP7jX8FK6vgMt0Stoky5P24YNp59Uu9zDmPhp7eubu2eOabpreDHP5ryQIwPSTpphLNvq_HcyETBW6OtI9hPSOclZo3tUWD3GSdph8fNuQzclKaVhDQ.m3u8",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              },
+              {
+                "server": "vault-7-direct-3",
+                "headers": {
+                  "Origin": "https://ultracloud.cc",
+                  "Referer": "https://ultracloud.cc/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://vault-7.keeply.top/m/Ab6gXUwT8wieI4KOaN0HWl7qESItn6aSz7nbh1L970XT0ohg2wlkDjZQfKJUR_wSPSuJqw_Kx_wm38mRf84OOmjGGfMixZUIGvMM1Q5IhpKHmGAFy4u6JeJpcYsWa1EVLw3MyAeeD7HJmK9XPDqFvP8iHqH8w2jNn01BnKwfCYGzavTNB9wfijv--5T-v8hFiHmnj69IMzMwCYUI9SVukdOlrVv6_Z1_nZsXJE6uoLtpxEKE4XaJakWN8FRPuq_rXynPJn9TGa1YCjBNaL47iMwP_2gs-w.m3u8",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              }
+            ],
+            "subtitles": [
+              {
+                "language": "en",
+                "label": "English",
+                "file": "https://vaultsolarlane.calmbirch-19.top/a/361c55237f88f220e9092a0bc2b2c4e78f94f4ad0a3b757de85f5512b9866784b.jpeg",
+                "format": "vtt",
+                "default": true
+              },
+              {
+                "language": "sp",
+                "label": "Spanish (Latin America)",
+                "file": "https://vaultsolarlane.calmbirch-19.top/a/330f6c337c4f2115dbdeb5a395f287ffa821277d3bb0383330d7c02980e70be76.jpeg",
+                "format": "vtt",
+                "default": false
+              }
+            ],
+            "thumbnails": {
+              "vtt": "https://vaultsolarlane.calmbirch-19.top/a/4f5f84d56d6e27e010d7171f0f7cf4b36208c5460b404e2c2ac0a1eea37c042fa.jpeg",
+              "sprite": null
+            },
+            "downloads": [
+              {
+                "url": "https://ultracloud.cc/d/AfBbLkYcjNrbgNiBtAVUe6SXZzNezC1mBvdnclcjaZBhMEjA_ngm-rMHcmOJmRSSVi5kRtHU0SJugT8ld0pUs68UxTjr6_47Moglc5gbdTHYQrnthH-LNiCntM2rD1yCGqs0iO8wvfYeFdrls4IzQplKul1IAO-rIbdLbUeNAlj_Ika-HlTOsVHgP4NsziJmOwn-VbT5MPqsjOdcoCBhJGP-TABXbXTcUNkdyeE9T6L2SCqVdCBlSoYH02GU4KLMYPdBfXF_f5GnFa9Jvpfv55YNWyIJPkT412acwFcX46Cjb_2Mv8uyYkrrlQ54XvvJNqZ1FaJ0c1e2ubUHR9wmicUubNhpoHN-4iFgyKyvh36tLqVdZwpyJxImgj_98Tl3N7PxBUdXXOVJvX62JvFyuo_RigkixZTlT0hzNA-ifHeMjkfQyqziNnBxK6rnfX6DOspSCaGxpALScbIJuO2Csh-HlOyHrf0L0aK9zKNn00CS46kdfGXM4wxxZEbpCCnHjhBlV5HPYPJQrPj4dwlzl0sUN_K508Y1RjwUl0zZ",
+                "quality": null,
+                "size": null,
+                "fansub": null
+              }
+            ]
+          },
+          {
+            "provider": "bee",
+            "skip_times": {
+              "intro": {
+                "kind": "intro",
+                "start": 31,
+                "end": 111
+              },
+              "outro": {
+                "kind": "outro",
+                "start": 1376,
+                "end": 1447
+              }
+            },
+            "servers": [
+              {
+                "server": "Vidstream-1",
+                "headers": {
+                  "Referer": "https://megaplay.buzz/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://fetch1.nexabloom.top/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/master.m3u8?token=MTc5ODM2Mjg5NnxmODk5MTM5ZGY1ZTEwNTkzOTY0MzE0MTVlNzcwYzZkZC82MWI4NzE4NmFiMjYwZDA1MDAzNDI3ZTE2Y2NmNTY1Nw.Dw_6AWuZXHGP-wtWJhZ7E6CNZG-3uoduJyOJzT0pTus",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              },
+              {
+                "server": "HD-2",
+                "headers": {
+                  "Referer": "https://megaplay.buzz/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://ncdn.imgnex.top/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/master.m3u8?token=MTc5ODM2Mjg5NnxmODk5MTM5ZGY1ZTEwNTkzOTY0MzE0MTVlNzcwYzZkZC82MWI4NzE4NmFiMjYwZDA1MDAzNDI3ZTE2Y2NmNTY1Nw.Dw_6AWuZXHGP-wtWJhZ7E6CNZG-3uoduJyOJzT0pTus",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              },
+              {
+                "server": "VidPlay",
+                "headers": {
+                  "Referer": "https://vidtube.site/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://0arx3.crystaldrift.world/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/master.m3u8?token=MTc5ODM2Mjg5NnxmODk5MTM5ZGY1ZTEwNTkzOTY0MzE0MTVlNzcwYzZkZC82MWI4NzE4NmFiMjYwZDA1MDAzNDI3ZTE2Y2NmNTY1Nw.Dw_6AWuZXHGP-wtWJhZ7E6CNZG-3uoduJyOJzT0pTus",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              }
+            ],
+            "subtitles": [
+              {
+                "language": "en",
+                "label": "English",
+                "file": "https://4gmkc.mysubsplay.com/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/subtitles/eng-2.vtt",
+                "format": "vtt",
+                "default": true
+              },
+              {
+                "language": "en",
+                "label": "English (2)",
+                "file": "https://0arx3.crystaldrift.world/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/subtitles/eng-2.vtt",
+                "format": "vtt",
+                "default": false
+              }
+            ],
+            "thumbnails": {
+              "vtt": "https://yaf6t.emeralddrift.world/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/preview/thumbnails.vtt",
+              "sprite": null
+            },
+            "downloads": []
+          },
+          {
+            "provider": "hop",
+            "skip_times": {
+              "intro": {
+                "kind": "intro",
+                "start": 31,
+                "end": 111
+              },
+              "outro": {
+                "kind": "outro",
+                "start": 1376,
+                "end": 1447
+              }
+            },
+            "servers": [
+              {
+                "server": "Cat",
+                "headers": {
+                  "Referer": "https://krussdomi.com/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://bl.krussdomi.com/playlist/679705bd169c31976bd92812/master.m3u8",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              }
+            ],
+            "subtitles": [
+              {
+                "language": "en",
+                "label": "English",
+                "file": "https://subbl.krussdomi.com/679705bd169c31976bd92812/1617629131445_en.srt",
+                "format": "srt",
+                "default": true
+              }
+            ],
+            "thumbnails": {
+              "vtt": "https://subbl.krussdomi.com/679705bd169c31976bd92812/preview-4koE-.vtt",
+              "sprite": null
+            },
+            "downloads": []
+          },
+          {
+            "provider": "bun",
+            "skip_times": {
+              "intro": {
+                "kind": "intro",
+                "start": 31,
+                "end": 111
+              },
+              "outro": {
+                "kind": "outro",
+                "start": 1376,
+                "end": 1447
+              }
+            },
+            "servers": [
+              {
+                "server": "Vidstream-1",
+                "headers": null,
+                "embed": {
+                  "url": "https://megaplay.buzz/videojs/stream/s-2/2142/sub"
+                },
+                "streams": []
+              },
+              {
+                "server": "HD-2",
+                "headers": null,
+                "embed": {
+                  "url": "https://megaplay.buzz/stream/s-2/2142/sub?s=bcdn"
+                },
+                "streams": []
+              },
+              {
+                "server": "VidPlay",
+                "headers": null,
+                "embed": {
+                  "url": "https://vidtube.site/stream/s-2/2142/sub"
+                },
+                "streams": []
+              },
+              {
+                "server": "Vidstream-2",
+                "headers": null,
+                "embed": {
+                  "url": "https://megaplay.buzz/stream/s-2/2142/sub"
+                },
+                "streams": []
+              }
+            ],
+            "subtitles": [
+              {
+                "language": "en",
+                "label": "English",
+                "file": "https://4gmkc.mysubsplay.com/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/subtitles/eng-2.vtt",
+                "format": "vtt",
+                "default": true
+              },
+              {
+                "language": "en",
+                "label": "English (2)",
+                "file": "https://0arx3.crystaldrift.world/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/subtitles/eng-2.vtt",
+                "format": "vtt",
+                "default": false
+              }
+            ],
+            "thumbnails": {
+              "vtt": "https://yaf6t.emeralddrift.world/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/preview/thumbnails.vtt",
+              "sprite": null
+            },
+            "downloads": []
+          }
+        ]
+      },
+      {
+        "track": "dub",
+        "providers": [
+          {
+            "provider": "sun",
+            "skip_times": {
+              "intro": {
+                "kind": "intro",
+                "start": 31,
+                "end": 111
+              },
+              "outro": {
+                "kind": "outro",
+                "start": 1376,
+                "end": 1447
+              }
+            },
+            "servers": [
+              {
+                "server": "icarus-1-1",
+                "headers": {
+                  "Origin": "https://ultracloud.cc",
+                  "Referer": "https://ultracloud.cc/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://vaultsolarlane.calmbirch-19.top/m/AfIXtTizqjJBousuzcUd3p9FH3dgyCd_iBUcpwD11ZvnFdjhHL-tamJwTt0cUMf-j_G7Ny6mk2YNjRlBpxK1qwEwqPQBzxt603IH71x_V72CvI3x0RSqoBEjJ6pNR5b-qW08ofg0W4igO09iD5qO5s39Mn1GJ9bn608nG56zl_vx3J7u5qYgw2I6PKpVaYUEC7cZHBlWT5ZHQgkbNJhuTEcq10Wnn3LfDKEybACx-8sjT7-1UtrrD8C2_Yhh4XQnK3eFr1Mbh34HtU30GmjFaZAfCWDV8MkMDHdkZ5Y2AVTHi_9LY6ZGGi6PcwVquDNRVZS48zcZMmb1OA.m3u8",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              },
+              {
+                "server": "cf01a14a6b81207251be095512d6f34f3d-cloudflare-1",
+                "headers": {
+                  "Origin": "https://ultracloud.cc",
+                  "Referer": "https://ultracloud.cc/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://vaultglow.velvetvault-94.top/m/AXBkhvE2G_h6977qs-FJuft4gF9VZTOissr5rKIJUEZhyZUeh_GqRZxaURGnmTuPBwUV8aH5qZ7Xn7XwMrbPdgK0j-BkdocvnwTZy8YdZlo_ITMrH6oujSJqS0dx7jAOrrkn_QTvEimdmbpgKvQvQjXaLB9jZ-bfRmNIqoTgyrDS2EzKrukbwFMpv0Fk9WgFcU2d_3XDKZKCwkSfEQdc6rkhk4cqcqnl_QEkNQv2VVQittfbca8WLGZq4mNOtqn86KW7HugeidVTrz7irNpcI2N-yiliDb2ZfBm3TDkCdU9wIAd4mCLcREyPPLNqtL398nFCEbLEQ2sAWg.m3u8",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              },
+              {
+                "server": "vault-6-direct-1",
+                "headers": {
+                  "Origin": "https://ultracloud.cc",
+                  "Referer": "https://ultracloud.cc/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://vault-6.keeply.top/m/AdSVU49q9ivoSlnGfDQuNE68LB4Wpjte4f37K8U2nGG6XZhUqMxFQPzuotVs_hWedYysPP8Mg4XaL2juAC0yeY2GzhcuKRBZREc_qIo68q7hzpm3CLjcpWhzwLC63xO_hlx2UG-5Y1uaCnmKfOAHQ-TuOm06Kympoj-xQcckmjexCyIWJgnDIAi6cs4GKnIqtxuvyFhIF3yEk9MWmpmloT5O_zK7cf1aSh4qZ_czXZRvVE1AgfTeVI3zBtqc9bAkzV0R8rb20DtKn4KfEc1ykBL4c2Zb8w.m3u8",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              },
+              {
+                "server": "vault-7-direct-1",
+                "headers": {
+                  "Origin": "https://ultracloud.cc",
+                  "Referer": "https://ultracloud.cc/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://vault-7.keeply.top/m/AS00Y4_NG9x1KcQ70AJF-dbrWT4neVJQQ3b5RajNWO8J6rJ9k4Lvsu-lyhcf_uaxYXgw-j2gvzoSV8zlzvqOkcVLJfAXHxec-12aoJEwVXehAbYB4vVg8I9tlJ5TRMcActKnQCj07F0lImGIP7uDe5Wkd14FkNM0HCWsmT57nIeMnqE1iqKepNQAnRVI_9JCIRW41tSrWJRsiIlWa3ImVVpm3irGz6Rf2ixV9Bx_hO8ima0ZiVVracg4X9l9VF5bBBQ4_ntUoc1J6bJLIecfjNu6DPAC8A.m3u8",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              }
+            ],
+            "subtitles": [
+              {
+                "language": "en",
+                "label": "English",
+                "file": "https://vaultsolarlane.calmbirch-19.top/a/361c55237f88f220e9092a0bc2b2c4e78f94f4ad0a3b757de85f5512b9866784b.jpeg",
+                "format": "vtt",
+                "default": true
+              },
+              {
+                "language": "sp",
+                "label": "Spanish (Latin America)",
+                "file": "https://vaultsolarlane.calmbirch-19.top/a/330f6c337c4f2115dbdeb5a395f287ffa821277d3bb0383330d7c02980e70be76.jpeg",
+                "format": "vtt",
+                "default": false
+              }
+            ],
+            "thumbnails": {
+              "vtt": "https://vaultsolarlane.calmbirch-19.top/a/4f5f84d56d6e27e010d7171f0f7cf4b36208c5460b404e2c2ac0a1eea37c042fa.jpeg",
+              "sprite": null
+            },
+            "downloads": [
+              {
+                "url": "https://ultracloud.cc/d/AV1h5Gl1DJKRs1R9u4HMapmCeZu7pOzmGAsvYtaotlKIu-bb8kw3B8IBNHqTwqJmEMLDQaIkU3IhAAKPlzkEqyzxPy6zcm_I3ASYG7FaHkU9xl8_BFfc2q6tVucGgxq8V6k503BfsIhw2PBXny4VTha9L3kmbwtiZkrIwgRtFdleAU1jOElR1YYj6gSKtI4SUEHH3ng65Tz-sGkV70NGbPBBuqqaGbPUkXF-IE75JJBfTHeHYhiBA4oc3mJkY3ZU4d930alQz8QmnlUVwC5ItwAhHdQQTQT31r7oycFQM3-Q7g4uMxqvCvcW87j9SVrPoyUAvT60elETxBw7eg4Bjz5xpNsj_DDYu0nIe57kteJjz0uoHWlDfoGyQA4FutsNyuwvk4tJFsBhyCIK5OllWVlsk1rYzXjXiF_cor8EaQ2tZWWXIZGOlpHDXYiYXiFC9A4enhcrPtxGtjGbgeR3E5s1vEdT1yfC44vX-f2C0Qo93xJgUHOoZStI4xmE41lQCcOdrZmZaZ7QrR9zQNJO9pSw6dDURXyj-2nWsiN4",
+                "quality": null,
+                "size": null,
+                "fansub": null
+              }
+            ]
+          },
+          {
+            "provider": "bee",
+            "skip_times": {
+              "intro": {
+                "kind": "intro",
+                "start": 31,
+                "end": 111
+              },
+              "outro": {
+                "kind": "outro",
+                "start": 1376,
+                "end": 1447
+              }
+            },
+            "servers": [
+              {
+                "server": "Vidstream-1",
+                "headers": {
+                  "Referer": "https://megaplay.buzz/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://fetch1.nexabloom.top/anime/f899139df5e1059396431415e770c6dd/b23b2bb864c4f8876052acde11c6529c/master.m3u8?token=MTc5ODM2Mjg5NnxmODk5MTM5ZGY1ZTEwNTkzOTY0MzE0MTVlNzcwYzZkZC9iMjNiMmJiODY0YzRmODg3NjA1MmFjZGUxMWM2NTI5Yw.DDsb07d_ogaCxTE9mgthpMEG_ankUscDyH0DSGgnSCk",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              },
+              {
+                "server": "HD-2",
+                "headers": {
+                  "Referer": "https://megaplay.buzz/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://ncdn.imgnex.top/anime/f899139df5e1059396431415e770c6dd/b23b2bb864c4f8876052acde11c6529c/master.m3u8?token=MTc5ODM2Mjg5NnxmODk5MTM5ZGY1ZTEwNTkzOTY0MzE0MTVlNzcwYzZkZC9iMjNiMmJiODY0YzRmODg3NjA1MmFjZGUxMWM2NTI5Yw.DDsb07d_ogaCxTE9mgthpMEG_ankUscDyH0DSGgnSCk",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              },
+              {
+                "server": "VidPlay",
+                "headers": {
+                  "Referer": "https://vidtube.site/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://0arx3.crystaldrift.world/anime/f899139df5e1059396431415e770c6dd/b23b2bb864c4f8876052acde11c6529c/master.m3u8?token=MTc5ODM2Mjg5NnxmODk5MTM5ZGY1ZTEwNTkzOTY0MzE0MTVlNzcwYzZkZC9iMjNiMmJiODY0YzRmODg3NjA1MmFjZGUxMWM2NTI5Yw.DDsb07d_ogaCxTE9mgthpMEG_ankUscDyH0DSGgnSCk",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              }
+            ],
+            "subtitles": [
+              {
+                "language": "en",
+                "label": "English",
+                "file": "https://qra5z.mysubsplay.com/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/subtitles/eng-2.vtt",
+                "format": "vtt",
+                "default": true
+              },
+              {
+                "language": "en",
+                "label": "English (2)",
+                "file": "https://0arx3.crystaldrift.world/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/subtitles/eng-2.vtt",
+                "format": "vtt",
+                "default": false
+              }
+            ],
+            "thumbnails": {
+              "vtt": "https://yaf6t.emeralddrift.world/anime/f899139df5e1059396431415e770c6dd/b23b2bb864c4f8876052acde11c6529c/preview/thumbnails.vtt",
+              "sprite": null
+            },
+            "downloads": []
+          },
+          {
+            "provider": "bun",
+            "skip_times": {
+              "intro": {
+                "kind": "intro",
+                "start": 31,
+                "end": 111
+              },
+              "outro": {
+                "kind": "outro",
+                "start": 1376,
+                "end": 1447
+              }
+            },
+            "servers": [
+              {
+                "server": "Vidstream-1",
+                "headers": null,
+                "embed": {
+                  "url": "https://megaplay.buzz/videojs/stream/s-2/2142/dub"
+                },
+                "streams": []
+              },
+              {
+                "server": "HD-2",
+                "headers": null,
+                "embed": {
+                  "url": "https://megaplay.buzz/stream/s-2/2142/dub?s=bcdn"
+                },
+                "streams": []
+              },
+              {
+                "server": "VidPlay",
+                "headers": null,
+                "embed": {
+                  "url": "https://vidtube.site/stream/s-2/2142/dub"
+                },
+                "streams": []
+              },
+              {
+                "server": "Vidstream-2",
+                "headers": null,
+                "embed": {
+                  "url": "https://megaplay.buzz/stream/s-2/2142/dub"
+                },
+                "streams": []
+              }
+            ],
+            "subtitles": [
+              {
+                "language": "en",
+                "label": "English",
+                "file": "https://qra5z.mysubsplay.com/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/subtitles/eng-2.vtt",
+                "format": "vtt",
+                "default": true
+              },
+              {
+                "language": "en",
+                "label": "English (2)",
+                "file": "https://0arx3.crystaldrift.world/anime/f899139df5e1059396431415e770c6dd/61b87186ab260d05003427e16ccf5657/subtitles/eng-2.vtt",
+                "format": "vtt",
+                "default": false
+              }
+            ],
+            "thumbnails": {
+              "vtt": "https://yaf6t.emeralddrift.world/anime/f899139df5e1059396431415e770c6dd/b23b2bb864c4f8876052acde11c6529c/preview/thumbnails.vtt",
+              "sprite": null
+            },
+            "downloads": []
+          }
+        ]
+      },
+      {
+        "track": "sub",
+        "providers": [
+          {
+            "provider": "sun",
+            "skip_times": {
+              "intro": {
+                "kind": "intro",
+                "start": 31,
+                "end": 111
+              },
+              "outro": {
+                "kind": "outro",
+                "start": 1376,
+                "end": 1447
+              }
+            },
+            "servers": [
+              {
+                "server": "icarus-2-1",
+                "headers": {
+                  "Origin": "https://ultracloud.cc",
+                  "Referer": "https://ultracloud.cc/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://vaultsolarlane.calmbirch-19.top/m/ATZDnUNtniNDzRq0d1SLPNzExwG0J53xT2Sih4sFBD0S1Grfe1sk4mONyNudR_GqSw_aGJmHnsKA-C5u_tVFUFIWrIn2vO5zVBPy34zzjyVGT75t_3JmlcmK-XqbeiPB18WbB6O_n7-GlVmSuDwwy8Ft06ZdTiebARLGeRdv0LDqzF5of4bRBR1HXIojN-T5MeN2NZy7MVysCUfzRCl-FbtDNTGewEbztfWIlV1PfuyNcrCaskHM3X4DgZwRrD9aFtrUYR9FXcgPOEgMrM98jprkxYg9P2FGd6z672wtbEBF799EXwhqsGw-HrDWWFgvApWymuV5iGFoKA.m3u8",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              },
+              {
+                "server": "cf01a14a6b81207251be095512d6f34f3d-cloudflare-2",
+                "headers": {
+                  "Origin": "https://ultracloud.cc",
+                  "Referer": "https://ultracloud.cc/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://vaultglow.velvetvault-94.top/m/AS3DS66WszS83u6es_FgnXOp1frw4lGB1xoOaZcJs-9KrjMJGHpMl2wvq9wKRs44X7AYGC8zEFOSNNkUeiPAs7vCJ0B3PROC8rKzHDy5zvTRDr9VPcvqPR_ItR8FT5_mi6m4fV1nOgzlkmSQcU3M-CGPvm52I-FLaPXSm4j7-pFLNkSfmfBaiZHRziUTT0NnJKGMRseTVUNeVfkzjaR__48_SHspKhb26cekijFMl1Er7_9SYXrjOS3dQoNb2RapKEN3zW5JigwjSLbd9Nhok4aWDm-SY5r4raPYEv6ZQvQNWkTA7haMY_BVU_YRuT9fPxeW0y8MPZHOLw.m3u8",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              },
+              {
+                "server": "vault-6-direct-2",
+                "headers": {
+                  "Origin": "https://ultracloud.cc",
+                  "Referer": "https://ultracloud.cc/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://vault-6.keeply.top/m/AbD_Xp0G__qJC7cSW8_RmnSt_t34PSPKmatS8BomhfNOpIjs1hXF6PWkkrREbMkpTK5pIpVHQ11EhyYifkpcQ00rTaKFLoMNIOwsdTyEes-KCfiv2N6HAGG-eRMzk0eiREVAEUXRv9513UI99JwcBdoXIqZkWtk967XU4MQscDeYLs7QECGIxxaM8pq963atdMUDYiZdT1KG5o9He90-yQTV23Np67yCR4d86Fqdt6YpADAoyKjOpK4i-RV-uxqWWWNfAPL0DAySxIClA4r3pi6MA6IPYg.m3u8",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              },
+              {
+                "server": "vault-7-direct-2",
+                "headers": {
+                  "Origin": "https://ultracloud.cc",
+                  "Referer": "https://ultracloud.cc/"
+                },
+                "embed": null,
+                "streams": [
+                  {
+                    "url": "https://vault-7.keeply.top/m/ATp8J7EX92diCEdG8emupYuHil32H8zVD3VyXPY2my5h6MEKNNtKLDgW7RmCszzZpD_PXVZPsmxdoqlBD299AtsFj5Vp8oUVyNjG2JtSS4Y3LeXXSQVe-_JIFE2Nmk7RsPjq8JU8vSiXa0mlANJkQ8Gywqx5ymn5m6jzTzgcNk-UWwRiUDj-rOow_KpAoNLA2wCOXOxitNihon3mDeDgqZNlIfNgdgi7Q3Ruppp1j2AMhlalCPZd0Wz7JFPxlhlYZMrfPXsrhklPFISB3V0_zn0zZYtt7g.m3u8",
+                    "format": "hls",
+                    "quality": null,
+                    "resolution": null,
+                    "codec": null
+                  }
+                ]
+              }
+            ],
+            "subtitles": [],
+            "thumbnails": {
+              "vtt": "https://vaultsolarlane.calmbirch-19.top/a/4f5f84d56d6e27e010d7171f0f7cf4b36208c5460b404e2c2ac0a1eea37c042fa.jpeg",
+              "sprite": null
+            },
+            "downloads": [
+              {
+                "url": "https://ultracloud.cc/d/ATWLjc0xT8E-QykxEyXb7SbJlkigTUh_2TBFC_i0nBD8tGeeO_EVTqoaEQkKSO3pYwypqSLTbMS7t4iAf6ypGOgS425N61yqW1vXW9JIgkNLbVxPSLnAXp0rpGSb8Z5X6Zi6_l2Aav33gW3PA_R1lQb624YygFrPR3lctEKDF1KUhxXQI8DdjN5XVMkfYZzaakKbkgO5mNymoQ6cdH0dy1Ctmde2B6JfoDvtHq6leTIztkrmHm-irp7KvRr1MLILI_Z5dlrYvg43FGKlEM7HbV4LjU7lc4yWAeQUaJCdcgfO0AwxCD19o12bUDq6H-sHOl5-SrMRL1RgDkIdGHIh5Fvse_IIq904Fm6Y42fHQWYrXFAIMa7WGSaCj1UR5L-8s240gQCNyysQDcnW_PZoXJKVu7Xu4bhSKqgpBthV2fGDdZbOGZ9Lc2N-mwOuG1M4cBPSZoPo4iYCkv5dCR1vSnIMguTwTrtH8pi0vbX-t5xhxo4y1RP1POoOTLpiNBvwKYvRHiS9CZZhhZtfGYwZteZiGaanS5X2RN5X9bQA",
+                "quality": null,
+                "size": null,
+                "fansub": null
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

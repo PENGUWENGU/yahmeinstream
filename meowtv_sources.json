@@ -1,0 +1,172 @@
+{
+  "site": "meowtv.ru",
+  "media": {
+    "tmdb_id": 550,
+    "type": "movie"
+  },
+  "languages": [
+    "en",
+    "es"
+  ],
+  "decoder": {
+    "chunk": "assets/s-core-Bz2LnmlG.js",
+    "wasm_bytes": 9626,
+    "from_cache": true,
+    "note": "Decoded with meowtv.ru's own WebAssembly decoder. Stream hosts check the Origin header: send each stream's request_headers when you request its HLS URL. Stream URLs can be tied to the caller's IP and expire, so fetch and play them from the same device."
+  },
+  "results": [
+    {
+      "server": "acme",
+      "name": "Acme",
+      "ok": false,
+      "streams": [],
+      "error": "no English/Spanish streams (found: Hindi)"
+    },
+    {
+      "server": "english",
+      "name": "English",
+      "ok": true,
+      "streams": [
+        {
+          "language": "English",
+          "url": "https://img1.hscow.com/hls/78164859/720/index_287.m3u8?Expires=1798371070&KeyName=Signature&Signature=1pfUCJlzDgalBmBjGU2fGamyoWsZZOK7YdN_9Hd5NmR0ThfUmdPl7xC_doQu6B7lG4h0GV2hidlAy9T7jDqAAw==",
+          "headers": {},
+          "request_headers": {
+            "Origin": "https://meowtv.ru"
+          }
+        }
+      ],
+      "error": null
+    }
+  ],
+  "subtitles": [
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_1.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_10.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_11.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_12.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_13.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_14.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_2.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_3.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_4.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_5.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_6.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_7.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_8.vtt"
+    },
+    {
+      "label": "English",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/english_9.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_1.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_10.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_11.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_12.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_13.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_14.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_15.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_16.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_2.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_3.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_4.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_5.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_6.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_7.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_8.vtt"
+    },
+    {
+      "label": "Spanish",
+      "file": "https://rezesubs.com/subs/movie/bg_hGWFkRG2h03THL1XcHQ/spanish_9.vtt"
+    }
+  ]
+}

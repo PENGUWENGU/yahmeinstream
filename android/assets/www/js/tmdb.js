@@ -1,0 +1,118 @@
+// TMDB catalog client (same public client key the MeowTV site embeds).
+// Catalog, metadata, images and search come from TMDB; streams come from the
+// Miruro / MeowTV / Catflix resolvers.
+import { httpJson } from "./api.js";
+
+export const TMDB_KEY = "adc48d20c0956934fb224de5c40bb85d";
+const BASE = "https://api.themoviedb.org/3";
+
+export const img = (path, size = "w500") => (path ? `https://image.tmdb.org/t/p/${size}${path}` : "");
+
+async function get(path, params = {}) {
+  const url = new URL(BASE + path);
+  url.searchParams.set("api_key", TMDB_KEY);
+  for (const [k, v] of Object.entries(params)) {
+    if (v !== undefined && v !== null && v !== "") url.searchParams.set(k, String(v));
+  }
+  return httpJson(url.href, { headers: { accept: "application/json" } });
+}
+
+export const tmdb = {
+  trending: (page = 1) => get("/trending/all/week", { page }),
+  popularMovies: (page = 1) => get("/movie/popular", { page }),
+  popularTv: (page = 1) => get("/tv/popular", { page }),
+  topRatedMovies: (page = 1) => get("/movie/top_rated", { page }),
+  topRatedTv: (page = 1) => get("/tv/top_rated", { page }),
+  animeTv: (page = 1) =>
+    get("/discover/tv", {
+      with_genres: 16,
+      with_original_language: "ja",
+      sort_by: "popularity.desc",
+      "vote_count.gte": 10,
+      page,
+    }),
+  animeTop: (page = 1) =>
+    get("/discover/tv", {
+      with_genres: 16,
+      with_original_language: "ja",
+      sort_by: "vote_average.desc",
+      "vote_count.gte": 200,
+      page,
+    }),
+  animeMovies: (page = 1) =>
+    get("/discover/movie", {
+      with_genres: 16,
+      with_original_language: "ja",
+      sort_by: "popularity.desc",
+      "vote_count.gte": 10,
+      page,
+    }),
+  search: (query) => get("/search/multi", { query, include_adult: false }),
+  tv: (id) => get(`/tv/${id}`),
+  detail: (type, id) => get(`/${type}/${id}`, { append_to_response: "external_ids,credits" }),
+  season: (id, n) => get(`/tv/${id}/season/${n}`),
+  externalIds: (type, id) => get(`/${type}/${id}/external_ids`),
+};
+
+/**
+ * Turn a TMDB movie/TV object into the app's compact card / detail item.
+ * Anime = Animation genre (16) with Japanese as original language.
+ */
+export function normalizeItem(raw, fallbackType) {
+  if (!raw || raw.media_type === "person") return null;
+  const type =
+    raw.media_type === "tv" || raw.media_type === "movie"
+      ? raw.media_type
+      : fallbackType || (raw.first_air_date || raw.name ? "tv" : "movie");
+  const title = raw.title || raw.name || raw.original_title || raw.original_name || "Untitled";
+  const date = raw.release_date || raw.first_air_date || "";
+  const genreIds = Array.isArray(raw.genre_ids) ? raw.genre_ids : (raw.genres || []).map((g) => g.id);
+  const isAnime = genreIds.includes(16) && String(raw.original_language || "").toLowerCase() === "ja";
+  return {
+    key: `tmdb:${type}:${raw.id}`,
+    source: "tmdb",
+    id: raw.id,
+    type,
+    title,
+    originalTitle: raw.original_title || raw.original_name || "",
+    date,
+    year: date ? Number(String(date).slice(0, 4)) || null : null,
+    rating: raw.vote_average ? Math.round(raw.vote_average * 10) / 10 : null,
+    posterPath: raw.poster_path || "",
+    backdropPath: raw.backdrop_path || "",
+    poster: img(raw.poster_path, "w342"),
+    backdrop: img(raw.backdrop_path, "w1280"),
+    overview: raw.overview || "",
+    isAnime,
+    miruro: null,
+  };
+}
+
+/** TMDB list response -> normalized items (drops people and untitled rows). */
+export function normalizeList(res) {
+  return ((res && res.results) || []).map((r) => normalizeItem(r)).filter(Boolean);
+}
+
+/** TV seasons list [{season_number, name, episode_count, poster}] sorted ascending. */
+export function seasonsOf(detail) {
+  const list = (detail && detail.seasons) || [];
+  return list
+    .filter((s) => s && s.season_number > 0 && s.episode_count > 0)
+    .sort((a, b) => a.season_number - b.season_number)
+    .map((s) => ({
+      number: s.season_number,
+      name: s.name || `Season ${s.season_number}`,
+      episodeCount: s.episode_count,
+      airDate: s.air_date || "",
+    }));
+}
+
+export function metaLine(item) {
+  const parts = [];
+  if (item.year) parts.push(item.year);
+  if (item.rating) parts.push(`★ ${item.rating}`);
+  if (item.type === "tv") parts.push("TV Series");
+  else if (item.type === "movie") parts.push("Movie");
+  if (item.isAnime) parts.push("Anime");
+  return parts.join("  ·  ");
+}

@@ -1,0 +1,8 @@
+{
+  "versionCode": 9,
+  "versionName": "1.5.3",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/ZStream.apk",
+  "sha256": "7390c63908ffcb228f253568f4bbd5fe76d931ffd831470cd2b90aec1ad67124",
+  "size": 837907,
+  "notes": "Adds in-app updates. Check for and install new versions in Settings > Library & data > Updates."
+}
