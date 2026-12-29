@@ -1,8 +1,8 @@
 {
-  "versionCode": 21,
-  "versionName": "2.1.0",
+  "versionCode": 22,
+  "versionName": "2.1.1",
   "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/YahStream.apk",
-  "sha256": "ef76302db95cec3027fb6bdf6598d1cd59d5022c8624cbc7d79b95d01acfef0b",
-  "size": 830658,
-  "notes": "YahStream 2.1.0: Browse page with filters (type, genre, year, rating, order), clickable genre chips, cast row with actor filmography, More like this, Trending Today row, MeowTV Watchlist status fix, and Live TV server picker with fallback. Checked on an Android 14 phone emulator and an Android 13 Android TV emulator."
+  "sha256": "66f486ec1e33a0c7d0a2818d47e8ae5f5283dbb11f53a30d9131f2d3ec3e4170",
+  "size": 834754,
+  "notes": "YahStream 2.1.1: TV layout with a safe frame and larger text and controls, clear focus on launch and title pages, scroll and focus return from titles and dialogs, Bookmark in the player More sheet, a clearer Home error with Try again, sign-in fields kept after an error, readable screen-reader labels and toggle states, dialog focus trap, buffering overlay behind open sheets, and a saved write queue so changes are not lost or reported as synced when a save fails."
 }

@@ -273,16 +273,26 @@ export class Player {
     if (this.isOpen) this.close();
     // Drop focus from whatever was focused behind the player (e.g. the Play button).
     const prev = document.activeElement;
-    if (prev && prev !== document.body && typeof prev.blur === "function") {
-      try {
-        prev.blur();
-      } catch {}
+    this._openerSel = "";
+    if (prev && prev !== document.body && prev.getAttribute) {
+      const parts = ["data-act", "data-key", "data-season", "data-episode", "data-hkey"]
+        .filter((name) => prev.hasAttribute(name))
+        .map((name) => `[${name}="${CSS.escape(prev.getAttribute(name) || "")}"]`);
+      if (parts.length) this._openerSel = parts.join("");
+      if (typeof prev.blur === "function") {
+        try {
+          prev.blur();
+        } catch {}
+      }
     }
     this._closing = false;
     this.isOpen = true;
     this.root.hidden = false;
     this.root.classList.remove("hidden");
     document.body.classList.add("player-open");
+    try {
+      window.dispatchEvent(new CustomEvent("ys-layer-change"));
+    } catch {}
     // While the player is open, D-pad focus stays inside the player overlay.
     spatial.setScope(this.root);
     this._resetUi();
@@ -339,15 +349,36 @@ export class Player {
       this._tickRaf = 0;
     }
     spatial.setScope(null);
+    try {
+      window.dispatchEvent(new CustomEvent("ys-layer-change"));
+    } catch {}
     if (ctx && typeof ctx.onClose === "function") {
       try {
         ctx.onClose();
       } catch {}
     }
+    // Return remote/keyboard focus to the control that opened the player.
+    const openerSel = this._openerSel || "";
+    this._openerSel = "";
+    if (openerSel) {
+      const refocus = () => {
+        if (!this.root.hidden) return;
+        const mr = document.getElementById("modal-root");
+        if (mr && !mr.hidden) return;
+        const el = document.querySelector(openerSel);
+        if (el && !el.closest("[hidden]")) spatial.focus(el, { scroll: false, instant: true });
+      };
+      setTimeout(refocus, 140);
+      setTimeout(refocus, 420);
+    }
   }
 
   _resetUi() {
     if (this._scrub) this._leaveScrub(false);
+    if (this.topEl) {
+      this.topEl.removeAttribute("aria-hidden");
+      this.topEl.inert = false;
+    }
     this.audioInfo = { mode: "", tracks: [], selected: "" };
     this._audioProbe++;
     this._audioProbeDone = false;
@@ -383,6 +414,8 @@ export class Player {
   setContent(ctx, opts = {}) {
     this.ctx = ctx;
     this.result = ctx.result;
+    const title = ctx && ctx.item && ctx.item.title ? ctx.item.title : "";
+    this.root.setAttribute("aria-label", title ? `${title} — video player` : "Video player");
     this.episodesList = ctx.episodesList || [];
     this.nextEpNumber = this._computeNext();
     this._nextDismissed = false;
@@ -1580,6 +1613,9 @@ export class Player {
       this.topEl.hidden = false;
       this.topEl.classList.remove("hidden");
       this.topEl.setAttribute("data-nav-skip", "1");
+      // The sheet is the active dialog; controls behind it leave the accessibility tree.
+      this.topEl.setAttribute("aria-hidden", "true");
+      this.topEl.inert = true;
     }
     spatial.setScope(this.sheetEl);
     this.sheetListEl.scrollTop = prevScroll;
@@ -1603,6 +1639,10 @@ export class Player {
     this.sheetBackdrop.hidden = true;
     this.sheetBackdrop.classList.add("hidden");
     this.root.classList.remove("sheet-open");
+    if (this.topEl) {
+      this.topEl.removeAttribute("aria-hidden");
+      this.topEl.inert = false;
+    }
     spatial.setScope(this.isOpen ? this.root : null);
     // A sub-page opened from Player settings returns to that menu on Back/Close.
     if (opts.back && this._sheetParent) {

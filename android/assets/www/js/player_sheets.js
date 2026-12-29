@@ -284,6 +284,19 @@ function sheetMore(player) {
     });
     return idx;
   };
+  const item = player.ctx && player.ctx.item;
+  if (item && item.key) {
+    const saved = store.inMyList(item.key);
+    b.group("My List");
+    const bookmarkIdx = b.add({
+      cls: "row-nav",
+      html: `<span class="row-ico">${icon("bookmark")}</span><span class="row-text"><span class="row-label">${saved ? "In Bookmarks" : "Add to Bookmarks"}</span><span class="row-desc">${saved ? "Tap to remove it from bookmarks and connected accounts" : "Save it to bookmarks and connected accounts"}</span></span>${saved ? check() : ""}`,
+      onSelect: () => {
+        player._toggleBookmark();
+        reopen(player, bookmarkIdx);
+      },
+    });
+  }
   const speed = Number(s.speed) || 1;
   child("Playback speed", speed === 1 ? "Normal (1×)" : `${speed}×`, "speed", "Playback", "speed");
   child("Preferred quality", optionName(QUALITY_PREFS, s.qualityPref), "quality", "", "hd");

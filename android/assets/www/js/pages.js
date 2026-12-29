@@ -72,6 +72,8 @@ function ui(state) {
       cfMsg: "",
       mwError: "",
       mwMsg: "",
+      cfDraft: null,
+      mwDraft: null,
       edit: null,
       error: "",
     };
@@ -105,11 +107,27 @@ const CYCLE_KEYS = {
   spatial: { list: SPATIAL_MODES.map((x) => x.id), fmt: (v) => optionName(SPATIAL_MODES, v), label: "Spatial audio" },
 };
 
+function inputText(id) {
+  const el = document.getElementById(id);
+  return el && typeof el.value === "string" ? el.value : "";
+}
+
+function draftValue(draft, key, fallback = "") {
+  return esc(String(draft && draft[key] != null ? draft[key] : fallback));
+}
+
 async function runSync(app, { silent = true } = {}) {
+  let res = null;
   try {
-    await sync.syncNow({ silent: true });
-  } catch {}
-  if (!silent) toast("Sync finished");
+    res = await sync.syncNow({ silent: true });
+  } catch (e) {
+    res = { ok: false, errors: [(e && e.message) || String(e)] };
+  }
+  if (!silent) {
+    if (res && res.ok) toast(res.partial ? `Synced with some errors: ${(res.errors || []).join(" · ")}` : "Library synced", 3600);
+    else toast(`Sync error: ${(res && res.errors && res.errors[0]) || "Could not sync"}`, 5000);
+  }
+  return res;
 }
 
 // ---------------------------------------------------------------------------
@@ -164,22 +182,24 @@ export function renderAccount(app) {
 
   const statusLine = cfOn || mwOn ? (st.state === "syncing" ? "Syncing your library…" : st.lastSync ? `Last synced ${timeAgo(st.lastSync)}` : "Not synced yet") : "Connect a service to sync your library.";
 
+  const cfDraft = u.cfDraft || {};
+  const mwDraft = u.mwDraft || {};
   const cfForm =
     u.cfMode === "register"
-      ? `<label class="field"><span class="field-label">Username</span><input id="cf-user" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="3–32 letters, numbers, . _ -"></label>` +
-        `<label class="field"><span class="field-label">Password</span><input id="cf-pass" class="field-input" type="password" autocomplete="new-password" placeholder="At least 8 characters"></label>` +
-        `<label class="field"><span class="field-label">Confirm password</span><input id="cf-pass2" class="field-input" type="password" autocomplete="new-password"></label>`
-      : `<label class="field"><span class="field-label">Username</span><input id="cf-user" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Your Catflix username"></label>` +
-        `<label class="field"><span class="field-label">Password</span><input id="cf-pass" class="field-input" type="password" autocomplete="current-password" placeholder="Your Catflix password"></label>`;
+      ? `<label class="field"><span class="field-label">Username</span><input id="cf-user" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="3–32 letters, numbers, . _ -" value="${draftValue(cfDraft, "user")}"></label>` +
+        `<label class="field"><span class="field-label">Password</span><input id="cf-pass" class="field-input" type="password" autocomplete="new-password" placeholder="At least 8 characters" value="${draftValue(cfDraft, "pass")}"></label>` +
+        `<label class="field"><span class="field-label">Confirm password</span><input id="cf-pass2" class="field-input" type="password" autocomplete="new-password" value="${draftValue(cfDraft, "pass2")}"></label>`
+      : `<label class="field"><span class="field-label">Username</span><input id="cf-user" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="Your Catflix username" value="${draftValue(cfDraft, "user")}"></label>` +
+        `<label class="field"><span class="field-label">Password</span><input id="cf-pass" class="field-input" type="password" autocomplete="current-password" placeholder="Your Catflix password" value="${draftValue(cfDraft, "pass")}"></label>`;
 
   const mwForm =
     u.mwMode === "signup"
-      ? `<label class="field"><span class="field-label">Email</span><input id="mw-email" class="field-input" type="email" autocomplete="email" autocapitalize="none" spellcheck="false"></label>` +
-        `<label class="field"><span class="field-label">Username</span><input id="mw-user" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false"></label>` +
-        `<label class="field"><span class="field-label">Display name</span><input id="mw-name" class="field-input" type="text" autocomplete="name"></label>` +
-        `<label class="field"><span class="field-label">Password</span><input id="mw-pass" class="field-input" type="password" autocomplete="new-password"></label>`
-      : `<label class="field"><span class="field-label">Email or username</span><input id="mw-id" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="You@example.com or username"></label>` +
-        `<label class="field"><span class="field-label">Password</span><input id="mw-pass" class="field-input" type="password" autocomplete="current-password"></label>`;
+      ? `<label class="field"><span class="field-label">Email</span><input id="mw-email" class="field-input" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" value="${draftValue(mwDraft, "email")}"></label>` +
+        `<label class="field"><span class="field-label">Username</span><input id="mw-user" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="${draftValue(mwDraft, "user")}"></label>` +
+        `<label class="field"><span class="field-label">Display name</span><input id="mw-name" class="field-input" type="text" autocomplete="name" value="${draftValue(mwDraft, "name")}"></label>` +
+        `<label class="field"><span class="field-label">Password</span><input id="mw-pass" class="field-input" type="password" autocomplete="new-password" value="${draftValue(mwDraft, "pass")}"></label>`
+      : `<label class="field"><span class="field-label">Email or username</span><input id="mw-id" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="You@example.com or username" value="${draftValue(mwDraft, "id")}"></label>` +
+        `<label class="field"><span class="field-label">Password</span><input id="mw-pass" class="field-input" type="password" autocomplete="current-password" value="${draftValue(mwDraft, "pass")}"></label>`;
 
   return (
     `<section class="view page account-view">` +
@@ -204,10 +224,10 @@ export function renderAccount(app) {
     (cfOn
       ? `<div class="svc-account"><div><div class="svc-user">${esc((account.catflix.user && (account.catflix.user.nickname || account.catflix.user.username)) || active.name)}</div><div class="svc-sub">Sign in active${account.device ? ` · ${esc(account.device)}` : ""}</div></div><button type="button" class="btn" data-act="cf-signout"${u.busy ? " disabled" : ""}>Sign out</button></div>`
       : `<div class="seg-row" role="tablist">` +
-        `<button type="button" class="seg-btn${u.cfMode === "login" ? " active" : ""}" data-act="cf-mode" data-mode="login" role="tab">Sign in</button>` +
-        `<button type="button" class="seg-btn${u.cfMode === "register" ? " active" : ""}" data-act="cf-mode" data-mode="register" role="tab">Create account</button>` +
+        `<button type="button" class="seg-btn${u.cfMode === "login" ? " active" : ""}" data-act="cf-mode" data-mode="login" role="tab" aria-selected="${u.cfMode === "login"}">Sign in</button>` +
+        `<button type="button" class="seg-btn${u.cfMode === "register" ? " active" : ""}" data-act="cf-mode" data-mode="register" role="tab" aria-selected="${u.cfMode === "register"}">Create account</button>` +
         `</div>` +
-        `<div class="form-grid">${cfForm}<label class="field"><span class="field-label">Device name</span><input id="cf-device" class="field-input" type="text" maxlength="32" value="${esc(account.deviceName())}"></label></div>` +
+        `<div class="form-grid">${cfForm}<label class="field"><span class="field-label">Device name</span><input id="cf-device" class="field-input" type="text" maxlength="32" value="${draftValue(cfDraft, "device", account.deviceName())}"></label></div>` +
         (u.cfError ? `<p class="form-error" role="alert">${esc(u.cfError)}</p>` : "") +
         (u.cfMsg ? `<p class="form-ok">${esc(u.cfMsg)}</p>` : "") +
         `<div class="row-actions"><button type="button" class="btn primary" data-act="cf-submit"${u.busy ? " disabled" : ""}>${u.busy && u.busySvc === "catflix" ? "Please wait…" : u.cfMode === "register" ? "Create Catflix account" : "Sign in to Catflix"}</button></div>` +
@@ -218,8 +238,8 @@ export function renderAccount(app) {
     (mwOn
       ? `<div class="svc-account"><div><div class="svc-user">${esc((account.meowtv.user && (account.meowtv.user.displayName || account.meowtv.user.username || account.meowtv.user.email)) || active.name)}</div><div class="svc-sub">${esc((account.meowtv.user && account.meowtv.user.email) || "Signed in")}</div></div><button type="button" class="btn" data-act="mw-signout"${u.busy ? " disabled" : ""}>Sign out</button></div>`
       : `<div class="seg-row" role="tablist">` +
-        `<button type="button" class="seg-btn${u.mwMode === "login" ? " active" : ""}" data-act="mw-mode" data-mode="login" role="tab">Sign in</button>` +
-        `<button type="button" class="seg-btn${u.mwMode === "signup" ? " active" : ""}" data-act="mw-mode" data-mode="signup" role="tab">Create account</button>` +
+        `<button type="button" class="seg-btn${u.mwMode === "login" ? " active" : ""}" data-act="mw-mode" data-mode="login" role="tab" aria-selected="${u.mwMode === "login"}">Sign in</button>` +
+        `<button type="button" class="seg-btn${u.mwMode === "signup" ? " active" : ""}" data-act="mw-mode" data-mode="signup" role="tab" aria-selected="${u.mwMode === "signup"}">Create account</button>` +
         `</div>` +
         `<div class="form-grid">${mwForm}</div>` +
         (u.mwError ? `<p class="form-error" role="alert">${esc(u.mwError)}</p>` : "") +
@@ -248,6 +268,8 @@ export async function handleAccountAction(act, el, app) {
       store.switchScope(account.scopeId());
       sync.reset();
       u.cfError = u.mwError = u.cfMsg = u.mwMsg = "";
+      u.cfDraft = null;
+      u.mwDraft = null;
       u.edit = null;
       app.go("home");
       const p = account.active();
@@ -339,6 +361,7 @@ export async function handleAccountAction(act, el, app) {
       u.cfMode = el.dataset.mode === "register" ? "register" : "login";
       u.cfError = "";
       u.cfMsg = "";
+      u.cfDraft = null;
       app.render({ focus: `[data-act="cf-mode"][data-mode="${u.cfMode}"]` });
       return true;
     }
@@ -346,6 +369,7 @@ export async function handleAccountAction(act, el, app) {
       u.mwMode = el.dataset.mode === "signup" ? "signup" : "login";
       u.mwError = "";
       u.mwMsg = "";
+      u.mwDraft = null;
       app.render({ focus: `[data-act="mw-mode"][data-mode="${u.mwMode}"]` });
       return true;
     }
@@ -356,6 +380,8 @@ export async function handleAccountAction(act, el, app) {
       const password = String(($("#cf-pass") || {}).value || "");
       const confirmPw = String(($("#cf-pass2") || {}).value || "");
       const device = String(($("#cf-device") || {}).value || "").trim() || account.deviceName();
+      // Keep the typed values across validation errors and the busy re-render.
+      u.cfDraft = { user: username, pass: password, pass2: confirmPw, device };
       u.cfError = "";
       u.cfMsg = "";
       if (!username) {
@@ -384,13 +410,15 @@ export async function handleAccountAction(act, el, app) {
       app.render();
       try {
         await account.signInCatflix({ mode: u.cfMode, username, password, device });
+        u.cfDraft = null;
         u.busy = false;
         u.busySvc = "";
         u.cfMsg = "Signed in. Loading bookmarks, Continue Watching and history…";
         app.render();
-        await runSync(app);
+        const sres = await runSync(app, { silent: true });
         u.cfMsg = "";
-        toast("Catflix connected. Your library is synced.", 3600);
+        if (sres && sres.ok) toast("Catflix connected. Your library is synced.", 3600);
+        else toast(`Catflix connected, but sync failed: ${(sres && sres.errors && sres.errors[0]) || "press Sync now to try again."}`, 5500);
         app.render();
       } catch (e) {
         u.busy = false;
@@ -418,6 +446,13 @@ export async function handleAccountAction(act, el, app) {
     case "mw-submit": {
       if (u.busy) return true;
       const signup = u.mwMode === "signup";
+      u.mwDraft = {
+        id: inputText("mw-id"),
+        email: inputText("mw-email"),
+        user: inputText("mw-user"),
+        name: inputText("mw-name"),
+        pass: inputText("mw-pass"),
+      };
       u.mwError = "";
       u.mwMsg = "";
       const fail = (msg, focus) => {
@@ -447,13 +482,15 @@ export async function handleAccountAction(act, el, app) {
       try {
         if (signup) await account.signUpMeowTV(args);
         else await account.signInMeowTV(args);
+        u.mwDraft = null;
         u.busy = false;
         u.busySvc = "";
         u.mwMsg = "Signed in. Loading your MeowTV watchlist and progress…";
         app.render();
-        await runSync(app);
+        const sres = await runSync(app, { silent: true });
         u.mwMsg = "";
-        toast("MeowTV connected. Your library is synced.", 3600);
+        if (sres && sres.ok) toast("MeowTV connected. Your library is synced.", 3600);
+        else toast(`MeowTV connected, but sync failed: ${(sres && sres.errors && sres.errors[0]) || "press Sync now to try again."}`, 5500);
         app.render();
       } catch (e) {
         u.busy = false;
@@ -521,7 +558,7 @@ const SETTINGS_TABS = [
 
 function toggleRow(key, label, desc) {
   return (
-    `<button type="button" class="set-row" data-act="set-toggle" data-key="${esc(key)}">` +
+    `<button type="button" class="set-row" data-act="set-toggle" data-key="${esc(key)}" role="switch" aria-checked="${boolValue(key)}">` +
     `<span class="set-text"><span class="set-label">${esc(label)}</span>${desc ? `<span class="set-desc">${esc(desc)}</span>` : ""}</span>` +
     `<span class="switch${boolValue(key) ? " on" : ""}" aria-hidden="true"><i></i></span></button>`
   );
@@ -543,7 +580,7 @@ function segRow(key, label, options, desc = "") {
     `<div class="set-block"><div class="set-block-head"><span class="set-label">${esc(label)}</span>${desc ? `<span class="set-desc">${esc(desc)}</span>` : ""}</div>` +
     `<div class="seg-wrap">` +
     options
-      .map((o) => `<button type="button" class="seg-btn${cur === o.id ? " active" : ""}" data-act="set-seg" data-key="${esc(key)}" data-value="${esc(o.id)}">${esc(o.name || o.label)}</button>`)
+      .map((o) => `<button type="button" class="seg-btn${cur === o.id ? " active" : ""}" data-act="set-seg" data-key="${esc(key)}" data-value="${esc(o.id)}" aria-pressed="${cur === o.id}">${esc(o.name || o.label)}</button>`)
       .join("") +
     `</div></div>`
   );
@@ -1154,6 +1191,7 @@ export async function handleSettingsAction(act, el, app) {
 // ---------------------------------------------------------------------------
 
 let updateApp = null;
+let updateCheckSeq = 0;
 
 export function initUpdates(app) {
   updateApp = app;
@@ -1187,15 +1225,29 @@ export async function checkUpdates(app, { quiet = false } = {}) {
     if (!quiet) openUpdateSourceModal(app, true);
     return;
   }
+  const seq = ++updateCheckSeq;
   u.checking = true;
   if (!quiet) {
     app.modal.open(
       `<div class="kicker">Updates</div><h2 class="modal-title">Checking for updates</h2><p class="modal-status">Looking for a newer version of YahStream…</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Cancel</button></div>`,
-      { kind: "update", focus: '[data-act="upd-close"]', busy: true }
+      {
+        kind: "update",
+        focus: '[data-act="upd-close"]',
+        busy: true,
+        onClose: () => {
+          // Cancel or Back closes this check; no late result may open after that.
+          if (seq === updateCheckSeq) {
+            updateCheckSeq++;
+            u.checking = false;
+            if (app.state.tab === "settings") app.render();
+          }
+        },
+      }
     );
   }
   if (app.state.tab === "settings") app.render();
   const res = await fetchUpdateManifest();
+  if (seq !== updateCheckSeq) return;
   u.checking = false;
   if (!res.ok) {
     if (quiet) {

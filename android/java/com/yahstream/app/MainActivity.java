@@ -1,6 +1,10 @@
 package com.yahstream.app;
 
 import android.app.Activity;
+import android.app.UiModeManager;
+import android.content.Context;
+import android.content.pm.PackageManager;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.util.Log;
 import android.view.View;
@@ -84,10 +88,23 @@ public class MainActivity extends Activity {
     updater = new AppUpdater(this);
     AppUpdater.attach(updater);
     webView.addJavascriptInterface(new UpdaterBridge(), "YahStreamUpdater");
+    webView.addJavascriptInterface(new DeviceBridge(), "YahStreamDevice");
 
     setContentView(webView);
     if (port > 0) {
       webView.loadUrl("http://127.0.0.1:" + port + "/index.html");
+    }
+  }
+
+  /** WebView bridge that tells the web app when it runs on a TV (Android TV, Google TV, Fire TV). */
+  private final class DeviceBridge {
+    @JavascriptInterface
+    public boolean isTelevision() {
+      UiModeManager ui = (UiModeManager) getSystemService(Context.UI_MODE_SERVICE);
+      boolean uiTv = ui != null && ui.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+      PackageManager pm = getPackageManager();
+      boolean leanback = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION);
+      return uiTv || leanback;
     }
   }
 

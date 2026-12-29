@@ -60,7 +60,7 @@ const state = {
   search: { q: "", filter: "all", results: [], loading: false, error: "", token: 0, recent: loadJSON("zstream.search.recent", []) },
   anime: { filter: "popular", items: [], loading: false, error: "", token: 0 },
   discover: { type: "movie", genre: 0, year: "", rating: "", sort: "popular", page: 1, items: [], genres: [], loading: false, error: "", more: false, token: 0 },
-  home: { token: 0 },
+  home: { token: 0, error: "" },
   live: null,
   accountUi: null,
   updates: null,
@@ -69,6 +69,8 @@ const state = {
 let player = null;
 let renderToken = 0;
 let finding = { cancelled: false, item: null, season: 0, episode: 0, retry: null };
+let detailReturn = null;
+let pendingRestore = null;
 const railCache = new Map();
 const detailCache = new Map();
 const SEARCH_RECENT_KEY = "zstream.search.recent";
@@ -77,9 +79,43 @@ const SEARCH_RECENT_KEY = "zstream.search.recent";
 // View helpers
 // ---------------------------------------------------------------------------
 
+function focusSignature(el) {
+  if (!el || el === document.body || !viewsEl.contains(el)) return null;
+  const attrs = ["data-act", "data-key", "data-tab", "data-id", "data-value", "data-season", "data-hkey", "data-person", "data-mode", "data-filter", "data-setting-range", "id"];
+  const sig = {};
+  for (const name of attrs) {
+    if (el.hasAttribute(name)) sig[name] = el.getAttribute(name) || "";
+  }
+  const names = Object.keys(sig);
+  if (!names.length) return null;
+  const sel = names.map((name) => `[${name}="${CSS.escape(String(sig[name]))}"]`).join("");
+  const all = $$(sel, viewsEl);
+  return { sel, index: Math.max(0, all.indexOf(el)) };
+}
+
+function restoreFocus(sig) {
+  if (!sig) return false;
+  const all = $$(sig.sel, viewsEl);
+  const el = all[sig.index] || all[0];
+  if (!el) return false;
+  return spatial.focus(el, { scroll: false, instant: true });
+}
+
+function applyPendingRestore() {
+  const r = pendingRestore;
+  pendingRestore = null;
+  if (!r) return false;
+  if (typeof r.scrollTop === "number") mainEl.scrollTop = r.scrollTop;
+  if (typeof r.windowScrollY === "number") window.scrollTo(0, r.windowScrollY);
+  return restoreFocus(r.focus);
+}
+
 function setView(html) {
+  const keep = focusSignature(document.activeElement);
   viewsEl.innerHTML = html;
   requestAnimationFrame(updateRailNavs);
+  // Re-renders (sync merges, settings toggles, season loads) should not drop focus.
+  if (keep) restoreFocus(keep);
 }
 
 function updateRailNav(wrap) {
@@ -219,7 +255,7 @@ function renderChrome() {
       : `<span class="avatar guest">${icon("user")}</span>`) +
     `</button></div>`;
   bottomnavEl.innerHTML = NAV.map(
-    (n) => `<button type="button" class="bn-item${activeTab === n.id ? " active" : ""}" data-act="nav" data-tab="${n.id}">${icon(n.icon)}<span>${esc(n.name)}</span></button>`
+    (n) => `<button type="button" class="bn-item${activeTab === n.id ? " active" : ""}" data-act="nav" data-tab="${n.id}"${activeTab === n.id ? ' aria-current="page"' : ""}>${icon(n.icon)}<span>${esc(n.name)}</span></button>`
   ).join("");
 }
 
@@ -308,8 +344,12 @@ function homeRailsHtml() {
   const histTop = dedupeHistory(hist);
   const greeting = greetingLine();
 
+  const errorHtml = state.home.error
+    ? `<div class="home-error" role="alert"><div class="home-error-text"><b>Some home rows could not load</b><span>${esc(state.home.error)} Check your connection, then try again.</span></div><button type="button" class="btn small primary" data-act="retry-home">${icon("refresh")} Try again</button></div>`
+    : "";
   let html = `<section class="home-head"><div><h1 class="home-hi">${esc(greeting.hi)}</h1><p class="home-sub${greeting.warn ? " warn" : ""}">${esc(greeting.sub)}</p></div>` +
-    `<div class="home-head-actions">${greeting.needsAccount ? `<button type="button" class="btn small primary" data-act="nav" data-tab="account">Connect account</button>` : `<button type="button" class="btn small" data-act="sync-now">${icon("refresh")} Sync now</button>`}<button type="button" class="btn small" data-act="nav" data-tab="discover">${icon("compass")} Browse</button><button type="button" class="btn small" data-act="nav" data-tab="settings">${icon("settings")} Customize</button></div></section>`;
+    `<div class="home-head-actions">${greeting.needsAccount ? `<button type="button" class="btn small primary" data-act="nav" data-tab="account">Connect account</button>` : `<button type="button" class="btn small" data-act="sync-now">${icon("refresh")} Sync now</button>`}<button type="button" class="btn small" data-act="nav" data-tab="discover">${icon("compass")} Browse</button><button type="button" class="btn small" data-act="nav" data-tab="settings">${icon("settings")} Customize</button></div></section>` +
+    errorHtml;
 
   // Hero from trending (or the first rail with backdrops).
   let hero = null;
@@ -398,21 +438,32 @@ function homeRailsHtml() {
   return html;
 }
 
-async function renderHome() {
+async function renderHome(opts = {}) {
   const token = ++state.home.token;
   renderChrome();
   const visible = visibleHomeIds();
   const need = visible.filter((id) => RAIL_FETCH[id]);
-  const cont = store.continueList();
-  const list = store.myList || [];
-  void cont;
-  void list;
   if (!need.every((id) => railCache.has(id))) {
     setView(`<section class="view home-view"><div class="state-card"><div class="spinner"></div><p>Loading your home…</p></div></section>`);
   }
-  await Promise.all(need.map((id) => loadRailItems(id).catch(() => null)));
+  const errors = [];
+  await Promise.all(
+    need.map(async (id) => {
+      try {
+        await loadRailItems(id);
+      } catch (e) {
+        errors.push((e && e.message) || "Network error");
+      }
+    })
+  );
   if (token !== state.home.token || state.tab !== "home") return;
+  state.home.error = errors.length ? String(errors[0]) : "";
   setView(`<section class="view home-view">${homeRailsHtml()}<div class="footer-space"></div></section>`);
+  if (opts.focus) {
+    const el = viewsEl.querySelector(opts.focus) || viewsEl.querySelector('.home-head .btn, [data-act="hero-play"], .card');
+    if (el) spatial.focus(el, { scroll: false, instant: true });
+  }
+  if (!opts.focus) applyPendingRestore();
 }
 
 // ---------------------------------------------------------------------------
@@ -463,6 +514,7 @@ async function loadAnime() {
   if (state.tab === "anime" && token === a.token) {
     setView(animeGridHtml());
     syncChromeActive();
+    applyPendingRestore();
   }
 }
 
@@ -913,10 +965,18 @@ async function getDetailCached(type, id) {
 
 async function openDetail(item) {
   if (!item || !item.id) return;
-  if (state.tab !== "detail") state.prevTab = state.tab;
+  if (state.tab !== "detail") {
+    state.prevTab = state.tab;
+    detailReturn = {
+      tab: state.tab,
+      scrollTop: mainEl.scrollTop,
+      windowScrollY: window.scrollY || 0,
+      focus: focusSignature(document.activeElement),
+    };
+  }
   const token = ++state.detailToken;
   state.tab = "detail";
-  state.detail = { item, loading: true, token, season: 1, seasons: [], episodes: [], epShown: 24, loadingEpisodes: false, episodesError: "", data: null, error: "", miruro: null };
+  state.detail = { item, loading: true, token, season: 1, seasons: [], episodes: [], epShown: 24, loadingEpisodes: false, episodesError: "", data: null, error: "", miruro: null, focusPending: true };
   mainEl.scrollTop = 0;
   renderChrome();
   renderDetail();
@@ -1023,6 +1083,11 @@ function renderDetail() {
       `<section class="view detail-view"><div class="detail-top"><button type="button" class="btn small" data-act="detail-back">${icon("back")} Back</button></div>` +
         `<div class="state-card"><div class="state-ico">${icon("info")}</div><h3>Could not open this title</h3><p>${esc(d.error)}</p><div class="row-actions"><button type="button" class="btn" data-act="detail-back">Back</button><button type="button" class="btn primary" data-act="detail-retry">${icon("refresh")} Try again</button></div></div></section>`
     );
+    if (d.focusPending) {
+      d.focusPending = false;
+      const retry = viewsEl.querySelector('[data-act="detail-retry"]');
+      if (retry) spatial.focus(retry, { scroll: false, instant: true });
+    }
     return;
   }
   const item = d.item;
@@ -1128,6 +1193,11 @@ function renderDetail() {
       `</div></div></div>` +
       `<div class="detail-body">${seasonsHtml}${epsHtml}${castHtml}${recsHtml}</div><div class="footer-space"></div></section>`
   );
+  if (d.focusPending) {
+    d.focusPending = false;
+    const first = viewsEl.querySelector('[data-act="detail-play"]') || viewsEl.querySelector('[data-act="detail-back"]');
+    if (first) spatial.focus(first, { scroll: false, instant: true });
+  }
 }
 
 function sourceLine(item) {
@@ -1140,8 +1210,11 @@ function sourceLine(item) {
 function detailBack() {
   state.detailToken++;
   state.detail = null;
+  const ret = detailReturn;
+  detailReturn = null;
   const back = state.prevTab && state.prevTab !== "detail" ? state.prevTab : "home";
   state.tab = back;
+  pendingRestore = ret && ret.tab === back ? ret : null;
   go(back);
 }
 
@@ -1343,14 +1416,49 @@ function openLive({ name, title, url }) {
 // Modal
 // ---------------------------------------------------------------------------
 
+function cancelBusyModal() {
+  const m = state.modal;
+  if (m && m.kind === "update" && m.busy) {
+    try {
+      const b = window.YahStreamUpdater || window.ZStreamUpdater;
+      if (b && b.cancel) b.cancel();
+    } catch {}
+  }
+}
+
+function syncAppLayers() {
+  const appEl = document.getElementById("app");
+  if (!appEl) return;
+  const covered = !!(state.modal || (player && player.isOpen));
+  appEl.inert = covered;
+  if (covered) appEl.setAttribute("aria-hidden", "true");
+  else appEl.removeAttribute("aria-hidden");
+}
+
 const modal = {
   _confirmOk: null,
+  _returnFocus: null,
+  _label(root, opts = {}) {
+    const dialog = root.querySelector(".modal");
+    if (!dialog) return;
+    if (dialog.hasAttribute("aria-label") || dialog.hasAttribute("aria-labelledby")) return;
+    const title = dialog.querySelector(".modal-title");
+    if (title) {
+      if (!title.id) title.id = "modal-title";
+      dialog.setAttribute("aria-labelledby", title.id);
+    } else {
+      dialog.setAttribute("aria-label", opts.label || "Dialog");
+    }
+  },
   open(html, opts = {}) {
-    state.modal = { kind: opts.kind || "generic", busy: !!opts.busy, progressStage: opts.progressStage || "", focus: opts.focus || "" };
+    if (!state.modal) modal._returnFocus = document.activeElement;
+    state.modal = { kind: opts.kind || "generic", busy: !!opts.busy, progressStage: opts.progressStage || "", focus: opts.focus || "", onClose: typeof opts.onClose === "function" ? opts.onClose : null };
     modalRoot.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
     modalRoot.hidden = false;
     modalRoot.classList.remove("hidden");
     document.body.classList.add("modal-open");
+    modal._label(modalRoot, opts);
+    syncAppLayers();
     spatial.setScope(modalRoot.querySelector(".modal"));
     const target = (opts.focus && modalRoot.querySelector(opts.focus)) || modalRoot.querySelector(".modal-actions .btn.primary") || modalRoot.querySelector("button, input, textarea");
     if (target) spatial.focus(target, { instant: true });
@@ -1364,13 +1472,23 @@ const modal = {
     modalRoot.innerHTML = "";
     document.body.classList.remove("modal-open");
     spatial.setScope(player && player.isOpen ? player.root : null);
+    const opener = modal._returnFocus;
+    modal._returnFocus = null;
+    syncAppLayers();
     if (m && typeof m.onClose === "function") {
       try {
         m.onClose();
       } catch {}
     }
+    if (opener && opener.isConnected && !opener.closest("[hidden]")) {
+      spatial.focus(opener, { scroll: false, instant: true });
+    } else if (state.tab === "detail" && !(player && player.isOpen)) {
+      const play = viewsEl.querySelector('[data-act="detail-play"]');
+      if (play) spatial.focus(play, { scroll: false, instant: true });
+    }
   },
   confirm({ title, body, okLabel = "OK", cancelLabel = "Cancel", danger = false, onOk }) {
+    if (!state.modal) modal._returnFocus = document.activeElement;
     state.modal = { kind: "confirm" };
     modal._confirmOk = onOk || null;
     modalRoot.innerHTML =
@@ -1379,6 +1497,7 @@ const modal = {
     modalRoot.hidden = false;
     modalRoot.classList.remove("hidden");
     document.body.classList.add("modal-open");
+    syncAppLayers();
     spatial.setScope(modalRoot.querySelector(".modal"));
     spatial.focus(modalRoot.querySelector('[data-act="confirm-cancel"]'), { instant: true });
   },
@@ -1407,6 +1526,8 @@ function go(tab, opts = {}) {
   else if (tab === "account") setView(renderAccount(app));
   else if (tab === "settings") setView(renderSettings(app));
   else if (tab === "discover") renderDiscoverPage();
+  // Home and Anime render asynchronously and apply the saved scroll/focus after their own render.
+  if (tab !== "home" && tab !== "anime") applyPendingRestore();
 }
 
 async function render(opts = {}) {
@@ -1428,6 +1549,8 @@ async function render(opts = {}) {
   if (opts.focus) {
     const el = viewsEl.querySelector(opts.focus);
     if (el) spatial.focus(el, { instant: true });
+  } else if (state.tab !== "detail") {
+    applyPendingRestore();
   }
 }
 
@@ -1628,6 +1751,11 @@ async function onViewClick(e) {
     case "retry-anime":
       loadAnime();
       break;
+    case "retry-home":
+      railCache.clear();
+      state.home.error = "";
+      renderHome({ focus: '[data-act="hero-play"], [data-act="retry-home"], .home-head .btn, .card' });
+      break;
     // Detail
     case "detail-back":
       detailBack();
@@ -1804,11 +1932,24 @@ function bindEvents() {
   window.addEventListener("resize", () => requestAnimationFrame(updateRailNavs));
   modalRoot.addEventListener("click", onModalClick);
   modalRoot.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" || e.key === " ") {
-      const ae = document.activeElement;
-      if (ae && ae.tagName === "TEXTAREA") return;
+    // Keep keyboard / switch-control Tab focus inside the open dialog.
+    if (e.key !== "Tab" || !state.modal) return;
+    const list = spatial.focusables(modalRoot);
+    if (!list.length) return;
+    const first = list[0];
+    const last = list[list.length - 1];
+    const ae = document.activeElement;
+    if (e.shiftKey) {
+      if (ae === first || !modalRoot.contains(ae)) {
+        e.preventDefault();
+        spatial.focus(last, { instant: true, scroll: false });
+      }
+    } else if (ae === last || !modalRoot.contains(ae)) {
+      e.preventDefault();
+      spatial.focus(first, { instant: true, scroll: false });
     }
   });
+  window.addEventListener("ys-layer-change", syncAppLayers);
 
   viewsEl.addEventListener("input", (e) => {
     const t = e.target;
@@ -1858,6 +1999,7 @@ function bindEvents() {
       if (player && player.isOpen) return;
       if (state.modal) {
         e.preventDefault();
+        cancelBusyModal();
         modal.close();
       } else if (state.tab === "detail") {
         e.preventDefault();
@@ -1870,6 +2012,7 @@ function bindEvents() {
     if (player && player.isOpen) return player.handleBack();
     if (state.modal) {
       if (state.modal.kind === "finding") finding.cancelled = true;
+      cancelBusyModal();
       modal.close();
       return true;
     }
@@ -1921,7 +2064,16 @@ function bindEvents() {
   });
 }
 
+function detectTv() {
+  try {
+    const bridge = window.YahStreamDevice || window.ZStreamDevice;
+    if (bridge && typeof bridge.isTelevision === "function") return !!bridge.isTelevision();
+  } catch {}
+  return false;
+}
+
 function boot() {
+  document.documentElement.classList.toggle("tv", detectTv());
   applyTheme();
   applySubtitleStyle();
   spatial.init();
@@ -1929,6 +2081,7 @@ function boot() {
   store.switchScope(account.scopeId());
   sync.init();
   player = new Player();
+  syncAppLayers();
   initUpdates(app);
   bindEvents();
   go("home");
@@ -1977,6 +2130,7 @@ window.__ys = {
   openDetail,
   startPlayback,
   version: APP_VERSION,
+  isTv: detectTv(),
 };
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

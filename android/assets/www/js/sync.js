@@ -376,14 +376,34 @@ function emitStatus() {
   }
 }
 
-const queue = [];
+// Pending writes survive a reload or an app restart. A failed write stays at the
+// front of the queue until a later sync succeeds; it is never dropped silently.
+const QUEUE_KEY = "zstream.sync.queue.v1";
+function loadQueue() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(QUEUE_KEY) || "[]");
+    return Array.isArray(raw) ? raw.filter((op) => op && op.service && op.kind) : [];
+  } catch {
+    return [];
+  }
+}
+function saveQueue() {
+  try {
+    if (queue.length) localStorage.setItem(QUEUE_KEY, JSON.stringify(queue));
+    else localStorage.removeItem(QUEUE_KEY);
+  } catch {}
+}
+const queue = loadQueue();
 let queueTimer = 0;
 let draining = false;
+let lastPushError = "";
+let lastPushService = "";
 const pendingProgress = new Map(); // key -> {rec, timer}
 
 function enqueue(op, front = false) {
   queue.push(op);
   if (front) queue.splice(0, 0, queue.pop());
+  saveQueue();
   scheduleDrain(350);
 }
 function scheduleDrain(ms) {
@@ -400,20 +420,39 @@ async function drain() {
   draining = true;
   try {
     while (queue.length) {
-      const op = queue.shift();
+      const op = queue[0];
       try {
         await runOp(op);
+        queue.shift();
+        saveQueue();
+        // A later retry that empties the queue clears the old save warning.
+        if (!queue.length && lastPushError) {
+          if (op.profileId === account.activeId) {
+            if (status.services[lastPushService] === "error") status.services[lastPushService] = "ok";
+            if (status.error === lastPushError) status.error = "";
+            const stillErrors = Object.values(status.services).some((v) => v === "error");
+            if (status.state === "error" && !stillErrors) status.state = "ok";
+            emitStatus();
+          }
+          lastPushError = "";
+          lastPushService = "";
+        }
       } catch (e) {
+        const msg = (e && e.message) || String(e);
         const svc = op.service || "account";
-        if (status.services[svc] !== undefined) status.services[svc] = "error";
-        status.error = (e && e.message) || String(e);
-        if (status.state === "ok" || status.state === "idle") status.state = "error";
-        emitStatus();
+        lastPushError = msg;
+        lastPushService = svc;
+        if (op.profileId === account.activeId) {
+          if (status.services[svc] !== undefined) status.services[svc] = "error";
+          status.error = msg;
+          if (status.state === "ok" || status.state === "idle") status.state = "error";
+          emitStatus();
+        }
+        break;
       }
     }
   } finally {
     draining = false;
-    if (queue.length) scheduleDrain(350);
   }
 }
 
@@ -444,7 +483,7 @@ async function runOp(op) {
         await catflixAccount.deleteHistory(cf, op.tmdbId, op.body || {});
         break;
     }
-    if (status.services.catflix !== "ok") {
+    if (op.profileId === account.activeId && status.services.catflix !== "ok") {
       status.services.catflix = "ok";
       emitStatus();
     }
@@ -480,7 +519,7 @@ async function runOp(op) {
         break;
       }
     }
-    if (status.services.meowtv !== "ok") {
+    if (op.profileId === account.activeId && status.services.meowtv !== "ok") {
       status.services.meowtv = "ok";
       emitStatus();
     }
@@ -827,6 +866,8 @@ export const sync = {
         handleStoreEvent(evt);
       } catch {}
     });
+    // Retry writes that were waiting when the app last closed.
+    if (queue.length) scheduleDrain(900);
   },
 
   /** Status -> idle after a sign-out or a profile switch. */
@@ -926,17 +967,32 @@ export const sync = {
       pendingProgress.delete(key);
       flushProgressEntry(key, entry.rec);
     }
-    scheduleDrain(0);
-    // Wait for the queue to empty (bounded).
-    const t0 = Date.now();
-    while ((queue.length || draining) && Date.now() - t0 < 15000) {
-      await new Promise((r) => setTimeout(r, 80));
+    if (queueTimer) {
+      clearTimeout(queueTimer);
+      queueTimer = 0;
     }
+    scheduleDrain(0);
+    // Wait for this drain attempt to finish (bounded). A failed item stays queued.
+    const t0 = Date.now();
+    while (Date.now() - t0 < 15000) {
+      await new Promise((r) => setTimeout(r, 60));
+      if (!draining && queueTimer === 0) break;
+    }
+    const pending = queue.length;
+    return { ok: pending === 0, pending, error: pending ? lastPushError || status.error || "network error" : "" };
   },
 
   /** Manual sync button: push waiting changes, then pull fresh account data. */
   async syncNow(opts = {}) {
-    await this.flush();
+    const pushed = await this.flush();
+    // If a local change still cannot be saved, report that failure and do not pull.
+    // Pulling first would bring the old remote value back and hide the lost write.
+    if (!pushed.ok) {
+      status.state = "error";
+      status.error = `Some changes could not be saved: ${pushed.error}`;
+      emitStatus();
+      return { ok: false, partial: false, errors: [status.error], status, pending: pushed.pending };
+    }
     return this.fullSync(opts);
   },
 

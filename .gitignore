@@ -1,2 +1,6 @@
 # Local signing key and password stay out of Git
 android/keystore/
+
+# Build intermediates and v4 signature sidecar
+/build/
+*.idsig
