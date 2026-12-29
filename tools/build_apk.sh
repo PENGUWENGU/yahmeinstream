@@ -26,9 +26,9 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-20}"
-VERSION_NAME="${VERSION_NAME:-2.0.0}"
-UPDATE_NOTES="${UPDATE_NOTES:-YahStream 2.0.0: a full rebuild in the classic Cinecat style. One streaming hub for Miruro, MeowTV and Catflix. Real account sync for Continue Watching, bookmarks and history. New skull icon, phones and Fire TV support, player sheets for sources, quality, subtitles, audio, video and watch party, and deep customization.}"
+VERSION_CODE="${VERSION_CODE:-21}"
+VERSION_NAME="${VERSION_NAME:-2.1.0}"
+UPDATE_NOTES="${UPDATE_NOTES:-YahStream 2.1.0: Browse page with filters (type, genre, year, rating, order), clickable genre chips, cast row with actor filmography, More like this, Trending Today row, MeowTV Watchlist status fix, and Live TV server picker with fallback. Checked on an Android 14 phone emulator and an Android 13 Android TV emulator.}"
 ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/YahStream.apk}"
 
 EXE=""

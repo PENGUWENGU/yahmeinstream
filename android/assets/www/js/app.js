@@ -15,7 +15,7 @@ import {
 } from "./core.js";
 import { account } from "./account.js";
 import { sync } from "./sync.js";
-import { tmdb, normalizeList, seasonsOf, img } from "./tmdb.js";
+import { tmdb, normalizeList, normalizeItem, seasonsOf, img } from "./tmdb.js";
 import { resolveSources, sourcePlan } from "./resolver.js";
 import { findMiruroForItem } from "./miruro.js";
 import { spatial } from "./spatial.js";
@@ -59,6 +59,7 @@ const state = {
   mylistTab: "continue",
   search: { q: "", filter: "all", results: [], loading: false, error: "", token: 0, recent: loadJSON("zstream.search.recent", []) },
   anime: { filter: "popular", items: [], loading: false, error: "", token: 0 },
+  discover: { type: "movie", genre: 0, year: "", rating: "", sort: "popular", page: 1, items: [], genres: [], loading: false, error: "", more: false, token: 0 },
   home: { token: 0 },
   live: null,
   accountUi: null,
@@ -209,6 +210,7 @@ function renderChrome() {
     NAV.map((n) => `<button type="button" class="tn-item${activeTab === n.id ? " active" : ""}" data-act="nav" data-tab="${n.id}" role="tab" aria-selected="${activeTab === n.id}">${icon(n.icon)}<span>${esc(n.name)}</span></button>`).join("") +
     `</div>` +
     `<div class="top-actions">` +
+    `<button type="button" class="icon-btn${state.tab === "discover" ? " active" : ""}" data-act="nav" data-tab="discover" aria-label="Browse">${icon("compass")}</button>` +
     `<button type="button" class="icon-btn${state.tab === "search" ? " active" : ""}" data-act="nav" data-tab="search" aria-label="Search">${icon("search")}</button>` +
     `<button type="button" class="icon-btn${state.tab === "settings" ? " active" : ""}" data-act="nav" data-tab="settings" aria-label="Settings">${icon("settings")}${hasUpdate ? `<span class="gear-dot" aria-label="Update ready"></span>` : ""}</button>` +
     `<button type="button" class="avatar-btn${activeTab === "account" ? " active" : ""}" data-act="nav" data-tab="account" aria-label="Account">` +
@@ -243,6 +245,7 @@ function profileAvatarSvg(profile) {
 
 const RAIL_FETCH = {
   trending: () => tmdb.trending(1),
+  trendingToday: () => tmdb.trendingDay(1),
   popularMovies: () => tmdb.popularMovies(1),
   popularTv: () => tmdb.popularTv(1),
   nowPlaying: () => tmdb.nowPlaying(1),
@@ -267,7 +270,8 @@ async function loadRailItems(id) {
 const RAIL_TITLES = {
   continue: "Continue Watching",
   bookmarks: "Bookmarks",
-  trending: "Trending",
+  trending: "Trending This Week",
+  trendingToday: "Trending Today",
   popularMovies: "Popular Movies",
   popularTv: "Popular TV",
   nowPlaying: "In Cinemas",
@@ -305,7 +309,7 @@ function homeRailsHtml() {
   const greeting = greetingLine();
 
   let html = `<section class="home-head"><div><h1 class="home-hi">${esc(greeting.hi)}</h1><p class="home-sub${greeting.warn ? " warn" : ""}">${esc(greeting.sub)}</p></div>` +
-    `<div class="home-head-actions">${greeting.needsAccount ? `<button type="button" class="btn small primary" data-act="nav" data-tab="account">Connect account</button>` : `<button type="button" class="btn small" data-act="sync-now">${icon("refresh")} Sync now</button>`}<button type="button" class="btn small" data-act="nav" data-tab="settings">${icon("settings")} Customize</button></div></section>`;
+    `<div class="home-head-actions">${greeting.needsAccount ? `<button type="button" class="btn small primary" data-act="nav" data-tab="account">Connect account</button>` : `<button type="button" class="btn small" data-act="sync-now">${icon("refresh")} Sync now</button>`}<button type="button" class="btn small" data-act="nav" data-tab="discover">${icon("compass")} Browse</button><button type="button" class="btn small" data-act="nav" data-tab="settings">${icon("settings")} Customize</button></div></section>`;
 
   // Hero from trending (or the first rail with backdrops).
   let hero = null;
@@ -573,6 +577,242 @@ function scheduleSearch() {
 }
 
 // ---------------------------------------------------------------------------
+// Discover (browse with filters, like Catflix Discover and MeowTV genres)
+// ---------------------------------------------------------------------------
+
+const DISCOVER_TYPES = [
+  { id: "movie", name: "Movies" },
+  { id: "tv", name: "TV Shows" },
+  { id: "anime", name: "Anime" },
+];
+const DISCOVER_SORTS = [
+  { id: "popular", name: "Popular", movie: "popularity.desc", tv: "popularity.desc" },
+  { id: "newest", name: "Newest", movie: "primary_release_date.desc", tv: "first_air_date.desc" },
+  { id: "oldest", name: "Oldest", movie: "primary_release_date.asc", tv: "first_air_date.asc" },
+  { id: "top", name: "Top rated", movie: "vote_average.desc", tv: "vote_average.desc" },
+];
+const DISCOVER_RATINGS = [
+  { id: "", name: "Any rating" },
+  { id: "6", name: "6+" },
+  { id: "7", name: "7+" },
+  { id: "8", name: "8+" },
+];
+const DISCOVER_YEARS = ["", "2026", "2025", "2024", "2023", "2022", "2021", "2020", "2019", "2018", "2017", "2016", "2015", "2014", "2012", "2010", "2008", "2005", "2000"];
+const GENRE_CACHE = new Map();
+
+async function discoverGenres(type) {
+  const apiType = type === "movie" ? "movie" : "tv";
+  if (GENRE_CACHE.has(apiType)) return GENRE_CACHE.get(apiType);
+  const res = await tmdb.genres(apiType);
+  const list = ((res && res.genres) || []).filter((g) => g && g.id && g.name);
+  GENRE_CACHE.set(apiType, list);
+  return list;
+}
+
+function discoverHasFilters(d) {
+  return !!(d.genre || d.year || d.rating || d.sort !== "popular" || d.type !== "movie");
+}
+
+/** TMDB discover parameters for the current filters. */
+function discoverParams(d, page) {
+  const apiType = d.type === "movie" ? "movie" : "tv";
+  const sort = DISCOVER_SORTS.find((x) => x.id === d.sort) || DISCOVER_SORTS[0];
+  const minVotes = d.sort === "newest" || d.sort === "oldest" ? 15 : d.type === "anime" ? 30 : 60;
+  const params = { page, sort_by: apiType === "movie" ? sort.movie : sort.tv, "vote_count.gte": minVotes };
+  const genres = [];
+  if (d.type === "anime") genres.push(16);
+  if (d.genre) genres.push(Number(d.genre));
+  const uniq = [...new Set(genres)].filter(Boolean);
+  if (uniq.length) params.with_genres = uniq.join(",");
+  if (d.type === "anime") params.with_original_language = "ja";
+  if (d.year) {
+    if (apiType === "movie") params.primary_release_year = d.year;
+    else params.first_air_date_year = d.year;
+  }
+  if (d.rating) params["vote_average.gte"] = Number(d.rating);
+  return params;
+}
+
+function discoverSummary(d) {
+  const t = DISCOVER_TYPES.find((x) => x.id === d.type);
+  const s = DISCOVER_SORTS.find((x) => x.id === d.sort);
+  const g = (d.genres || []).find((x) => Number(x.id) === Number(d.genre));
+  const r = DISCOVER_RATINGS.find((x) => x.id === String(d.rating || ""));
+  return [t && t.name, g && g.name, d.year || "", r && r.id ? `${r.name} rating` : "", s ? `${s.name} first` : ""].filter(Boolean).join(" · ");
+}
+
+function discoverChip(act, value, label, active) {
+  return `<button type="button" class="chip${active ? " active" : ""}" data-act="${act}" data-value="${esc(value)}">${esc(label)}</button>`;
+}
+
+function discoverHtml() {
+  const d = state.discover;
+  const genres = (d.genres || []).filter((g) => !(d.type === "anime" && Number(g.id) === 16));
+  let results = "";
+  if (d.loading && !d.items.length) {
+    results = `<div class="state-card"><div class="spinner"></div><p>Loading titles…</p></div>`;
+  } else if (d.error && !d.items.length) {
+    results = `<div class="state-card"><div class="state-ico">${icon("compass")}</div><h3>Could not load titles</h3><p>${esc(d.error)}</p><div class="row-actions"><button type="button" class="btn primary" data-act="discover-retry">${icon("refresh")} Try again</button></div></div>`;
+  } else if (!d.items.length && !d.loading) {
+    results = `<div class="state-card"><div class="state-ico">${icon("compass")}</div><h3>No titles match these filters</h3><p>Try another genre, year or rating. Reset filters shows the full catalog again.</p><div class="row-actions"><button type="button" class="btn primary" data-act="discover-reset">Reset filters</button></div></div>`;
+  } else {
+    results =
+      `<div class="poster-grid">${d.items.map((it) => cardHtml(it)).join("")}</div>` +
+      (d.more
+        ? `<div class="row-actions disc-more"><button type="button" class="btn" data-act="discover-more"${d.loading ? " disabled" : ""}>${d.loading ? `<span class="spinner tiny"></span> Loading…` : `Show more titles`}</button></div>`
+        : d.items.length
+        ? `<p class="panel-note disc-end">That is the end of the list. Change a filter to see more.</p>`
+        : "");
+  }
+  return (
+    `<section class="view page discover-view">` +
+    `<div class="page-head"><div><h1 class="page-title">${icon("compass")} Browse</h1><p class="page-lead">Find something new. Filter the catalog by type, genre, year, rating and order, like Discover on Catflix and the genre pages on MeowTV.</p></div>` +
+    (discoverHasFilters(d) ? `<button type="button" class="btn small" data-act="discover-reset">${icon("close")} Reset filters</button>` : "") +
+    `</div>` +
+    `<div class="disc-panel">` +
+    `<div class="disc-row"><span class="disc-label">Type</span><div class="chips disc-opts">${DISCOVER_TYPES.map((t) => discoverChip("discover-type", t.id, t.name, d.type === t.id)).join("")}</div></div>` +
+    `<div class="disc-row"><span class="disc-label">Order</span><div class="chips disc-opts">${DISCOVER_SORTS.map((s) => discoverChip("discover-sort", s.id, s.name, d.sort === s.id)).join("")}</div></div>` +
+    `<div class="disc-row"><span class="disc-label">Genre</span><div class="chips disc-opts">${discoverChip("discover-genre", "0", "Any genre", !d.genre)}${genres.map((g) => discoverChip("discover-genre", String(g.id), g.name, Number(d.genre) === Number(g.id))).join("")}</div></div>` +
+    `<div class="disc-row"><span class="disc-label">Year</span><div class="chips disc-opts">${DISCOVER_YEARS.map((y) => discoverChip("discover-year", y, y || "Any year", String(d.year || "") === y)).join("")}</div></div>` +
+    `<div class="disc-row"><span class="disc-label">Rating</span><div class="chips disc-opts">${DISCOVER_RATINGS.map((r) => discoverChip("discover-rating", r.id, r.name, String(d.rating || "") === r.id)).join("")}</div></div>` +
+    `</div>` +
+    `<div class="disc-summary"><span>${esc(discoverSummary(d))}</span>${d.items.length ? `<span class="disc-count">${d.items.length} title${d.items.length === 1 ? "" : "s"} loaded</span>` : ""}</div>` +
+    `<div id="discover-results">${results}</div><div class="footer-space"></div></section>`
+  );
+}
+
+async function loadDiscover({ append = false, focus = "" } = {}) {
+  const d = state.discover;
+  const token = ++d.token;
+  d.loading = true;
+  d.error = "";
+  if (state.tab === "discover") setView(discoverHtml());
+  try {
+    const [g, res] = await Promise.all([
+      discoverGenres(d.type).catch(() => []),
+      tmdb.discover(d.type === "movie" ? "movie" : "tv", discoverParams(d, append ? d.page + 1 : 1)),
+    ]);
+    if (token !== d.token) return;
+    if (Array.isArray(g) && g.length) d.genres = g;
+    const items = normalizeList(res);
+    registerItems(items);
+    if (append) {
+      const seen = new Set(d.items.map((x) => x.key));
+      d.items = d.items.concat(items.filter((x) => !seen.has(x.key)));
+      d.page += 1;
+    } else {
+      d.items = items;
+      d.page = 1;
+    }
+    d.more = items.length > 0 && d.page < Math.min(Number(res.total_pages) || 1, 20);
+  } catch (e) {
+    if (token !== d.token) return;
+    d.error = (e && e.message) || "Network error";
+    if (!append) d.items = [];
+  }
+  d.loading = false;
+  if (token !== d.token) return;
+  if (state.tab === "discover") {
+    setView(discoverHtml());
+    if (focus) {
+      const el = viewsEl.querySelector(focus);
+      if (el) spatial.focus(el, { scroll: false, instant: true });
+    }
+  }
+}
+
+function renderDiscoverPage() {
+  setView(discoverHtml());
+  loadDiscover();
+}
+
+/** Open Browse with optional filters (genre chips on a detail page, or a clean start). */
+function openDiscover(opts = {}) {
+  const d = state.discover;
+  if (opts.type && DISCOVER_TYPES.some((x) => x.id === opts.type) && opts.type !== d.type) {
+    d.type = opts.type;
+    d.genre = 0;
+  }
+  if (opts.genre != null) d.genre = Number(opts.genre) || 0;
+  if (opts.reset) {
+    d.year = "";
+    d.rating = "";
+    d.sort = "popular";
+    if (opts.keepGenre !== true && opts.genre == null) d.genre = 0;
+  }
+  if (opts.year != null) d.year = String(opts.year);
+  if (opts.rating != null) d.rating = String(opts.rating);
+  if (opts.sort) d.sort = opts.sort;
+  go("discover");
+}
+
+// ---------------------------------------------------------------------------
+// Actor profile sheet (filmography from TMDB, like the person pages on the sites)
+// ---------------------------------------------------------------------------
+
+async function openPerson(id, name) {
+  if (!id) return;
+  const label = name || "Actor";
+  modal.open(
+    `<div class="kicker">Cast</div><h2 class="modal-title">${esc(label)}</h2><p class="modal-status" id="person-status">Loading profile and filmography…</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Close</button></div>`,
+    { kind: "person", focus: '[data-act="upd-close"]' }
+  );
+  try {
+    const p = await tmdb.person(id);
+    if (!state.modal || state.modal.kind !== "person") return;
+    const photo = p.profile_path ? img(p.profile_path, "w300") : "";
+    const known = p.known_for_department || "Acting";
+    const facts = [known, p.birthday ? `Born ${p.birthday}` : "", p.place_of_birth || ""].filter(Boolean);
+    const bio = String(p.biography || "").trim();
+    const seenCredit = new Set();
+    const credits = ((p.combined_credits && p.combined_credits.cast) || [])
+      .filter((c) => c && c.id && (c.media_type === "movie" || c.media_type === "tv" || c.title || c.name))
+      .slice()
+      .sort((a, b) => (Number(b.popularity) || 0) - (Number(a.popularity) || 0))
+      .filter((c) => {
+        const k = `${c.media_type || (c.name || c.first_air_date ? "tv" : "movie")}:${c.id}`;
+        if (seenCredit.has(k)) return false;
+        seenCredit.add(k);
+        return true;
+      })
+      .slice(0, 12);
+    const creditsHtml = credits.length
+      ? `<div class="credit-grid">` +
+        credits
+          .map((c) => {
+            const type = c.media_type === "tv" || (!c.media_type && (c.name || c.first_air_date)) ? "tv" : "movie";
+            const title = c.title || c.name || "Untitled";
+            const year = String(c.release_date || c.first_air_date || "").slice(0, 4);
+            const poster = c.poster_path ? img(c.poster_path, "w185") : placeholderPoster(title);
+            const rating = c.vote_average ? Math.round(Number(c.vote_average) * 10) / 10 : "";
+            return (
+              `<button type="button" class="credit-card" data-act="person-title" data-person-type="${type}" data-credit-id="${c.id}" data-title="${esc(title)}" data-year="${esc(year)}" data-poster="${esc(c.poster_path || "")}" data-rating="${esc(rating)}">` +
+              `<span class="credit-poster"><img loading="lazy" src="${esc(poster)}" alt="" onerror="this.style.visibility='hidden'"></span>` +
+              `<span class="credit-title">${esc(title)}</span><span class="credit-sub">${esc([year, type === "tv" ? "TV" : "Movie"].filter(Boolean).join(" · "))}</span></button>`
+            );
+          })
+          .join("") +
+        `</div>`
+      : `<p class="modal-status">No filmography is listed for this person yet.</p>`;
+    const box = modalRoot.querySelector(".modal");
+    if (!box) return;
+    box.innerHTML =
+      `<div class="kicker">Cast · ${esc(known)}</div>` +
+      `<div class="person-head">${photo ? `<span class="person-photo"><img src="${esc(photo)}" alt=""></span>` : ""}<div><h2 class="modal-title">${esc(p.name || label)}</h2><p class="person-facts">${facts.map((x) => esc(x)).join(" · ")}</p></div></div>` +
+      (bio ? `<p class="person-bio">${esc(bio.length > 520 ? `${bio.slice(0, 520).trimEnd()}…` : bio)}</p>` : "") +
+      `<h3 class="person-sec">Known for</h3>${creditsHtml}` +
+      `<div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Close</button></div>`;
+    box.scrollTop = 0;
+    const closeBtn = box.querySelector(".modal-actions .btn");
+    if (closeBtn) spatial.focus(closeBtn, { scroll: false, instant: true });
+  } catch (e) {
+    if (!state.modal || state.modal.kind !== "person") return;
+    const st = document.getElementById("person-status");
+    if (st) st.textContent = `Could not load this profile (${(e && e.message) || "network error"}).`;
+  }
+}
+
+// ---------------------------------------------------------------------------
 // My List
 // ---------------------------------------------------------------------------
 
@@ -692,7 +932,26 @@ async function openDetail(item) {
     const dateStr = d.release_date || d.first_air_date || "";
     full.year = full.year || (dateStr ? Number(String(dateStr).slice(0, 4)) || null : null);
     full.runtime = Number(d.runtime) || (Array.isArray(d.episode_run_time) ? Number(d.episode_run_time[0]) || 0 : 0);
-    full.genres = (d.genres || []).map((g) => g.name).filter(Boolean);
+    full.genres = (d.genres || []).filter((g) => g && g.name).map((g) => ({ id: g.id, name: g.name }));
+    full.cast = ((d.credits && d.credits.cast) || [])
+      .filter((c) => c && c.id && c.name)
+      .slice(0, 14)
+      .map((c) => ({ id: c.id, name: c.name, character: c.character || "", profile: c.profile_path ? img(c.profile_path, "w185") : "" }));
+    if (item.type === "tv" && !full.cast.length) {
+      // TMDB sometimes returns a short or empty cast list for TV; the aggregate cast is complete.
+      try {
+        const agg = await tmdb.aggregateCredits(item.id);
+        full.cast = ((agg && agg.cast) || [])
+          .filter((c) => c && c.id && c.name)
+          .slice(0, 14)
+          .map((c) => ({ id: c.id, name: c.name, character: (c.roles && c.roles[0] && c.roles[0].character) || "", profile: c.profile_path ? img(c.profile_path, "w185") : "" }));
+      } catch (_) {
+        /* keep the empty cast row hidden */
+      }
+      if (token !== state.detailToken) return;
+    }
+    full.recs = (((d.recommendations && d.recommendations.results) || []).map((r) => normalizeItem(r, item.type)).filter(Boolean)).slice(0, 14);
+    registerItems(full.recs);
     full.isAnime = !!item.isAnime || (Array.isArray(d.genres) && d.genres.some((g) => g.id === 16) && String(d.original_language || "").toLowerCase() === "ja");
     const seasons = d.seasons ? seasonsOf(d) : [];
     let season = seasons[0] ? seasons[0].number : 1;
@@ -825,6 +1084,22 @@ function renderDetail() {
     }
   }
 
+  const cast = Array.isArray(item.cast) ? item.cast : [];
+  const castHtml = cast.length
+    ? `<section class="detail-sec"><div class="detail-sec-head"><h2>Cast</h2><span>Tap a name for more titles</span></div><div class="cast-rail">` +
+      cast
+        .map(
+          (c) =>
+            `<button type="button" class="cast-card" data-act="person-open" data-person="${c.id}" data-name="${esc(c.name)}">` +
+            `<span class="cast-ava"><i>${esc(c.name.charAt(0).toUpperCase())}</i>${c.profile ? `<img loading="lazy" src="${esc(c.profile)}" alt="" onerror="this.style.display='none'">` : ""}</span>` +
+            `<span class="cast-name">${esc(c.name)}</span>${c.character ? `<span class="cast-role">${esc(c.character)}</span>` : ""}</button>`
+        )
+        .join("") +
+      `</div></section>`
+    : "";
+  const recs = Array.isArray(item.recs) ? item.recs : [];
+  const recsHtml = recs.length ? railHtml("detail-recs", recs.map((it) => cardHtml(it)).join(""), { title: "More like this", side: "Recommended by TMDB" }) : "";
+
   setView(
     `<section class="view detail-view">` +
       `<div class="detail-top"><button type="button" class="btn small" data-act="detail-back">${icon("back")} Back</button></div>` +
@@ -833,14 +1108,25 @@ function renderDetail() {
       `<div class="detail-main"><div class="detail-poster"><img src="${esc(item.poster || placeholderPoster(item.title))}" alt=""></div>` +
       `<div class="detail-info"><h1 class="detail-title">${esc(item.title)}</h1>` +
       `<div class="detail-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join("")}</div>` +
-      (item.genres && item.genres.length ? `<div class="chips genres">${item.genres.slice(0, 6).map((g) => `<span class="chip static">${esc(g)}</span>`).join("")}</div>` : "") +
+      (item.genres && item.genres.length
+        ? `<div class="chips genres">${item.genres
+            .slice(0, 6)
+            .map((g) => {
+              const gid = g && typeof g === "object" ? g.id : 0;
+              const gname = g && typeof g === "object" ? g.name : g;
+              return gid
+                ? `<button type="button" class="chip genre-link" data-act="genre-browse" data-genre-id="${gid}" data-genre-name="${esc(gname)}" aria-label="Browse ${esc(gname)} titles">${esc(gname)}</button>`
+                : `<span class="chip static">${esc(gname)}</span>`;
+            })
+            .join("")}</div>`
+        : "") +
       `<p class="detail-ov">${esc(item.overview || "No overview is available for this title.")}</p>` +
       `<div class="detail-actions"><button type="button" class="btn primary big" data-act="detail-play">${icon("play")} ${esc(target.label)}</button>` +
       `<button type="button" class="btn big${inList ? " is-on" : ""}" data-act="toggle-list" data-key="${esc(item.key)}">${icon("bookmark")} ${inList ? "In Bookmarks" : "Bookmark"}</button></div>` +
       heroMeta +
       `<div class="detail-note" id="detail-miruro">${item.isAnime ? `<span>Checking Miruro…</span>` : `<span>${esc(sourceLine(item))}</span>`}</div>` +
       `</div></div></div>` +
-      `<div class="detail-body">${seasonsHtml}${epsHtml}</div><div class="footer-space"></div></section>`
+      `<div class="detail-body">${seasonsHtml}${epsHtml}${castHtml}${recsHtml}</div><div class="footer-space"></div></section>`
   );
 }
 
@@ -1103,7 +1389,7 @@ const modal = {
 // ---------------------------------------------------------------------------
 
 function go(tab, opts = {}) {
-  const allowed = ["home", "anime", "live", "search", "mylist", "account", "settings"];
+  const allowed = ["home", "anime", "live", "search", "discover", "mylist", "account", "settings"];
   if (!allowed.includes(tab)) tab = "home";
   state.tab = tab;
   if (tab !== "detail") state.detail = null;
@@ -1120,6 +1406,7 @@ function go(tab, opts = {}) {
   } else if (tab === "mylist") renderMyList();
   else if (tab === "account") setView(renderAccount(app));
   else if (tab === "settings") setView(renderSettings(app));
+  else if (tab === "discover") renderDiscoverPage();
 }
 
 async function render(opts = {}) {
@@ -1131,6 +1418,7 @@ async function render(opts = {}) {
   else if (state.tab === "account") setView(renderAccount(app));
   else if (state.tab === "settings") setView(renderSettings(app));
   else if (state.tab === "live") setView(renderLive(app));
+  else if (state.tab === "discover") setView(discoverHtml());
   else if (state.tab === "search") {
     const hadFocus = document.activeElement && document.activeElement.id === "search-input";
     renderSearchView();
@@ -1383,6 +1671,63 @@ async function onViewClick(e) {
       startPlayback({ item: d.item, season: Number(el.dataset.season) || 1, episode: Number(el.dataset.episode) || 1, startAt: 0 });
       break;
     }
+    case "genre-browse": {
+      const item = state.detail && state.detail.item;
+      const type = item && item.isAnime ? "anime" : item && item.type === "tv" ? "tv" : "movie";
+      openDiscover({ type, genre: Number(el.dataset.genreId) || 0, reset: true });
+      break;
+    }
+    case "person-open": {
+      openPerson(el.dataset.person, el.dataset.name || "");
+      break;
+    }
+    // Discover
+    case "discover-type": {
+      const t = el.dataset.value || "movie";
+      const d = state.discover;
+      if (t !== d.type) {
+        d.type = DISCOVER_TYPES.some((x) => x.id === t) ? t : "movie";
+        d.genre = 0;
+        renderDiscoverPage();
+      }
+      break;
+    }
+    case "discover-sort": {
+      state.discover.sort = el.dataset.value || "popular";
+      loadDiscover({ focus: `[data-act="discover-sort"][data-value="${state.discover.sort}"]` });
+      break;
+    }
+    case "discover-genre": {
+      state.discover.genre = Number(el.dataset.value) || 0;
+      loadDiscover({ focus: `[data-act="discover-genre"][data-value="${state.discover.genre}"]` });
+      break;
+    }
+    case "discover-year": {
+      state.discover.year = el.dataset.value || "";
+      loadDiscover({ focus: `[data-act="discover-year"][data-value="${state.discover.year}"]` });
+      break;
+    }
+    case "discover-rating": {
+      state.discover.rating = el.dataset.value || "";
+      loadDiscover({ focus: `[data-act="discover-rating"][data-value="${state.discover.rating}"]` });
+      break;
+    }
+    case "discover-reset": {
+      const d = state.discover;
+      d.type = "movie";
+      d.genre = 0;
+      d.year = "";
+      d.rating = "";
+      d.sort = "popular";
+      renderDiscoverPage();
+      break;
+    }
+    case "discover-retry":
+      loadDiscover();
+      break;
+    case "discover-more":
+      if (!state.discover.loading) loadDiscover({ append: true, focus: '[data-act="discover-more"]' });
+      break;
     default:
       break;
   }
@@ -1397,6 +1742,7 @@ async function onModalClick(e) {
   if (!el || el.disabled) return;
   const act = el.dataset.act;
   if (await handleModalAction(act, el, app)) return;
+  if (await handleLiveAction(act, el, app)) return;
   if (act === "confirm-cancel") {
     modal.close();
   } else if (act === "confirm-ok") {
@@ -1411,6 +1757,23 @@ async function onModalClick(e) {
     const fn = finding.retry;
     modal.close();
     if (fn) fn();
+  } else if (act === "person-title") {
+    const type = el.dataset.personType === "tv" ? "tv" : "movie";
+    const year = el.dataset.year || "";
+    const raw = {
+      id: Number(el.dataset.creditId),
+      media_type: type,
+      title: el.dataset.title || "Untitled",
+      name: el.dataset.title || "Untitled",
+      poster_path: el.dataset.poster || "",
+      vote_average: Number(el.dataset.rating) || 0,
+      release_date: type === "movie" && year ? `${year}-01-01` : "",
+      first_air_date: type === "tv" && year ? `${year}-01-01` : "",
+    };
+    const item = normalizeItem(raw, type);
+    if (!item) return;
+    modal.close();
+    openDetail(item);
   }
 }
 

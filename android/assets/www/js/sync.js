@@ -156,7 +156,7 @@ function mergeBookmark(out, local, remote) {
   else {
     // Keep the richer local entry (artwork, rating) but refresh basic fields.
     const i = out.myList.findIndex((x) => x && x.key === key);
-    out.myList[i] = { ...remote, ...out.myList[i], title: out.myList[i].title || remote.title };
+    out.myList[i] = { ...remote, ...out.myList[i], mwStatus: remote.mwStatus || out.myList[i].mwStatus, title: out.myList[i].title || remote.title };
   }
 }
 
@@ -323,6 +323,9 @@ function meowtvApply(out, local, data) {
       backdropPath: w.backdrop_path || w.backdropPath || "",
       local: local.get(key),
     });
+    // MeowTV keeps three lists: Watchlist ("watching"), Planned and Completed.
+    // Keep the remote status so a later push does not move the title.
+    remote.mwStatus = String(w.status || "watching");
     mergeBookmark(out, local, remote);
   }
   for (const p of data.progress || []) {
@@ -640,7 +643,9 @@ export function handleStoreEvent(evt) {
             title: item.title || "Untitled",
             poster_path: posterPathOf(item) || null,
             backdrop_path: backdropPathOf(item) || null,
-            status: "planned",
+            // "watching" is the normal MeowTV Watchlist. "planned" put every
+            // bookmark under Planned on the website.
+            status: String(item.mwStatus || "watching"),
           },
         });
       }

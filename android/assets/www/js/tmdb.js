@@ -19,6 +19,10 @@ async function get(path, params = {}) {
 
 export const tmdb = {
   trending: (page = 1) => get("/trending/all/week", { page }),
+  trendingDay: (page = 1) => get("/trending/all/day", { page }),
+  genres: (type) => get(`/genre/${type === "tv" ? "tv" : "movie"}/list`),
+  /** Filtered catalog browse, like the Discover pages on Catflix and MeowTV. */
+  discover: (type, params = {}) => get(`/discover/${type === "tv" ? "tv" : "movie"}`, { include_adult: false, ...params }),
   nowPlaying: (page = 1) => get("/movie/now_playing", { page }),
   upcomingMovies: (page = 1) => get("/movie/upcoming", { page }),
   popularMovies: (page = 1) => get("/movie/popular", { page }),
@@ -51,8 +55,10 @@ export const tmdb = {
     }),
   search: (query) => get("/search/multi", { query, include_adult: false }),
   tv: (id) => get(`/tv/${id}`),
-  detail: (type, id) => get(`/${type}/${id}`, { append_to_response: "external_ids,credits" }),
+  detail: (type, id) => get(`/${type}/${id}`, { append_to_response: "external_ids,credits,recommendations" }),
+  person: (id) => get(`/person/${id}`, { append_to_response: "combined_credits,external_ids" }),
   season: (id, n) => get(`/tv/${id}/season/${n}`),
+  aggregateCredits: (id) => get(`/tv/${id}/aggregate_credits`),
   externalIds: (type, id) => get(`/${type}/${id}/external_ids`),
 };
 

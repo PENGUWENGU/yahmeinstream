@@ -785,6 +785,8 @@ function settingsAbout() {
     `<p class="panel-note">One streaming hub for three sites: Miruro (anime), MeowTV (movies, TV, anime and live TV) and Catflix (movies and TV). Catalog, posters and cast come from TMDB.</p></div>` +
     `<div class="panel"><div class="panel-title">${icon("check")}<span>What’s inside</span></div><ul class="about-list">` +
     [
+      "Browse page with filters: type (movies, TV, anime), genre, year, rating and order, with more titles on demand. Genre chips on every title open it.",
+      "Title pages with seasons and episodes, a cast row with actor profiles and filmography, and “More like this” suggestions.",
       "Classic bottom-sheet player: Sources, Quality, Audio, Subtitles, Episodes, Video settings, Watch Party and More.",
       "Continue Watching, Bookmarks and History that really load from and save to Catflix and MeowTV.",
       "Anime first: Miruro search, episode lists, SDH subtitles, intro/outro skip times and sub/dub choice.",
@@ -799,7 +801,9 @@ function settingsAbout() {
     `</ul></div>` +
     `<div class="panel"><div class="panel-title">${icon("info")}<span>Good to know</span></div><ul class="about-list limits">` +
     [
-      "Watch Party syncs YahStream windows on the same device (second window, split screen or another browser profile) with a private code or the public room. The old Catflix party relay is offline, so “legacy Watch Party” is not available.",
+      "Watch Party syncs YahStream windows on the same device (second window, split screen or another browser profile) with a private code or the public room. Catflix public parties use a separate online relay that the app cannot reach, so “legacy Watch Party” is not available.",
+      "Live TV reads the MeowTV server list for each channel, lets you pick a stream, and tries the other streams when one fails. When MeowTV’s live service itself is down, the page says so and offers Retry.",
+      "MeowTV comments and MeowTV live streams are broken on meowtv.ru at the time of this build (the site answers HTTP 500).",
       "Miruro sign-in is behind Cloudflare and is not linked in the app; Miruro streams still work.",
       "“Who’s this?” shows the title’s cast index while paused; it does not scan faces in the video.",
       "Native downloads, casting to a TV and Simkl/Trakt sync are not part of this build.",
@@ -1413,6 +1417,114 @@ function findStreamUrl(obj, depth = 0) {
   return "";
 }
 
+// MeowTV live TV, the same flow as the /live/:id page on meowtv.ru:
+//   GET /livetv/channels            -> channel list
+//   GET /livetv/channels/{name}     -> { streams: [{ index, quality, vip }] }
+//   GET /livetv/stream/{name}?stream={index} -> { quality, m3u8 }
+const LIVE_API = "https://api.meowtv.ru";
+
+function liveStreamsOf(data) {
+  const raw = data && (data.streams || (data.channel && data.channel.streams) || (data.data && data.data.streams));
+  const list = Array.isArray(raw) ? raw : [];
+  const seen = new Set();
+  const out = [];
+  for (const s of list) {
+    const index = Number(s && (s.index ?? s.id ?? s.stream));
+    if (!Number.isFinite(index) || index < 0 || seen.has(index)) continue;
+    seen.add(index);
+    const label = s && (s.quality || s.name || s.label);
+    out.push({ index, quality: String(label || `Stream ${index + 1}`), vip: !!(s && (s.vip || s.isVip)) });
+  }
+  out.sort((a, b) => a.index - b.index);
+  return out;
+}
+
+async function fetchLiveChannel(name) {
+  const data = await httpJson(`${LIVE_API}/livetv/channels/${encodeURIComponent(name)}`, { headers: { accept: "application/json" } });
+  return { streams: liveStreamsOf(data) };
+}
+
+async function fetchLiveStreamUrl(name, index) {
+  const data = await httpJson(`${LIVE_API}/livetv/stream/${encodeURIComponent(name)}?stream=${encodeURIComponent(index)}`, { headers: { accept: "application/json" } });
+  const url = findStreamUrl(data);
+  if (!url) throw new Error("MeowTV did not return a playable stream link.");
+  return { url, quality: (data && data.quality) || "" };
+}
+
+function liveTuneHtml(title, text) {
+  return `<div class="kicker">Live TV</div><h2 class="modal-title">Tuning ${esc(title)}…</h2><p class="modal-status" id="live-tune-status">${esc(text)}</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Cancel</button></div>`;
+}
+
+function liveFailModal(app, name, title, text) {
+  app.modal.open(
+    `<div class="kicker">Live TV</div><h2 class="modal-title">Could not open ${esc(title)}</h2><p class="modal-status">${esc(text)}</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="live-play-retry" data-name="${esc(name)}" data-title="${esc(title)}">${icon("refresh")} Try again</button></div>`,
+    { kind: "live", focus: '[data-act="live-play-retry"]' }
+  );
+}
+
+/** Ask the channel for its stream list, show a quality picker, or start the only stream. */
+async function liveResolveAndOpen(app, name, title) {
+  const lv = app.state.live || (app.state.live = {});
+  app.modal.open(liveTuneHtml(title, "Asking MeowTV for the live servers of this channel."), { kind: "live", focus: '[data-act="upd-close"]' });
+  let info;
+  try {
+    info = await fetchLiveChannel(name);
+  } catch (e) {
+    if (app.state.modal && app.state.modal.kind === "live") liveFailModal(app, name, title, `MeowTV’s channel details did not load (${(e && e.message) || "network error"}).`);
+    return;
+  }
+  const streams = info.streams.length ? info.streams : [{ index: 0, quality: "Auto", vip: false }];
+  lv.serverOrder = streams.map((s) => s.index);
+  if (streams.length > 1) {
+    app.modal.open(
+      `<div class="kicker">Live TV</div><h2 class="modal-title">${esc(title)}</h2><p class="modal-status">Pick a stream or server. If one does not play, the app tries the next one for you.</p>` +
+        `<div class="sheet-list live-servers">` +
+        streams
+          .map(
+            (s) =>
+              `<button type="button" class="sheet-item" data-act="live-stream" data-name="${esc(name)}" data-title="${esc(title)}" data-index="${s.index}">` +
+              `<span class="sheet-main"><b>${esc(s.quality)}</b><em>Stream ${s.index + 1}${s.vip ? " · VIP" : ""}</em></span><span class="sheet-side">${icon(s.vip ? "star" : "play")}</span></button>`
+          )
+          .join("") +
+        `</div><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Cancel</button></div>`,
+      { kind: "live", focus: '[data-act="live-stream"]' }
+    );
+    return;
+  }
+  await livePlayStream(app, { name, title, index: streams[0].index, order: lv.serverOrder });
+}
+
+/** Try one stream index, then the other servers of the channel, before giving up. */
+async function livePlayStream(app, { name, title, index, order }) {
+  const first = Number(index) || 0;
+  const list = Array.isArray(order) && order.length ? order.map(Number) : [first];
+  const candidates = [first, ...list.filter((x) => Number.isFinite(x) && x !== first)];
+  app.modal.open(liveTuneHtml(title, candidates.length > 1 ? `Trying stream ${first + 1} of ${candidates.length}.` : "Asking MeowTV for the stream link."), { kind: "live", focus: '[data-act="upd-close"]' });
+  const tried = [];
+  for (let i = 0; i < candidates.length; i++) {
+    if (!app.state.modal || app.state.modal.kind !== "live") return; // the user cancelled
+    const idx = candidates[i];
+    const st = document.getElementById("live-tune-status");
+    if (st) st.textContent = candidates.length > 1 ? `Trying stream ${idx + 1} (${i + 1} of ${candidates.length})…` : "Asking MeowTV for the stream link…";
+    try {
+      const res = await fetchLiveStreamUrl(name, idx);
+      app.modal.close();
+      app.openLive({ name, title, url: res.url });
+      return;
+    } catch (e) {
+      tried.push({ index: idx, error: (e && e.message) || "No stream link" });
+    }
+  }
+  if (!app.state.modal || app.state.modal.kind !== "live") return;
+  const rows = tried.map((t) => `<div class="find-row err"><span class="find-dot"></span><span class="find-name">Stream ${t.index + 1}</span><span class="find-state">${esc(t.error)}</span></div>`).join("");
+  app.modal.open(
+    `<div class="kicker">Live TV</div><h2 class="modal-title">Could not open ${esc(title)}</h2><p class="modal-status">MeowTV answered, but no stream link worked for this channel. It may be off air, or the upstream service is down.</p>` +
+      (rows ? `<div class="find-list">${rows}</div>` : "") +
+      `<div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="live-play-retry" data-name="${esc(name)}" data-title="${esc(title)}">${icon("refresh")} Try again</button></div>`,
+    { kind: "live", focus: '[data-act="live-play-retry"]' }
+  );
+}
+
 export async function handleLiveAction(act, el, app) {
   const lv = app.state.live;
   switch (act) {
@@ -1430,27 +1542,20 @@ export async function handleLiveAction(act, el, app) {
       const name = el.dataset.name;
       const title = el.dataset.title || name;
       if (!name) return true;
-      app.modal.open(
-        `<div class="kicker">Live TV</div><h2 class="modal-title">Tuning ${esc(title)}…</h2><p class="modal-status">Getting the live stream from MeowTV.</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Cancel</button></div>`,
-        { kind: "live", focus: '[data-act="upd-close"]' }
-      );
-      try {
-        const data = await httpJson(`https://api.meowtv.ru/livetv/stream/${encodeURIComponent(name)}?stream=0`, { headers: { accept: "application/json" } });
-        const url = findStreamUrl(data);
-        if (!url) throw new Error("MeowTV did not return a playable stream link for this channel.");
-        app.modal.close();
-        app.openLive({ name, title, url });
-      } catch (e) {
-        app.modal.open(
-          `<div class="kicker">Live TV</div><h2 class="modal-title">Could not open ${esc(title)}</h2><p class="modal-status">${esc((e && e.message) || "The channel did not answer.")}</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="live-play-retry" data-name="${esc(name)}" data-title="${esc(title)}">Try again</button></div>`,
-          { kind: "live", focus: '[data-act="live-play-retry"]' }
-        );
-      }
+      await liveResolveAndOpen(app, name, title);
+      return true;
+    }
+    case "live-stream": {
+      const name = el.dataset.name;
+      const title = el.dataset.title || name;
+      const index = Number(el.dataset.index) || 0;
+      const order = Array.isArray(lv.serverOrder) && lv.serverOrder.length ? [index, ...lv.serverOrder.filter((x) => x !== index)] : [index];
+      await livePlayStream(app, { name, title, index, order });
       return true;
     }
     case "live-play-retry": {
-      const fake = { dataset: { name: el.dataset.name, title: el.dataset.title } };
-      return handleLiveAction("live-play", fake, app);
+      await liveResolveAndOpen(app, el.dataset.name, el.dataset.title || el.dataset.name);
+      return true;
     }
     default:
       return false;

@@ -2,9 +2,18 @@
 
 One streaming hub for Android phones, tablets and Fire TV. It combines Miruro (anime), MeowTV (movies, TV, anime and live TV) and Catflix (movies and TV) in one app with the classic Cinecat / ZStream look and feature set.
 
-- Version 2.0.0 (`versionCode` 20), package `com.yahstream.app`.
+- Version 2.1.0 (`versionCode` 21), package `com.yahstream.app`.
 - New package name: this build installs next to ZStream, not over it. The signing key (`android/keystore/zstream.keystore`, alias `zstream`) is the same, so later YahStream builds update in place through the built-in updater.
 - Branding: black and white skull icons and banners (MeowTV style), YahStream name and wordmark.
+
+## What is new in 2.1
+
+- Browse page (compass button in the top bar and "Browse" on Home): filters for type (Movies, TV Shows, Anime), order (Popular, Newest, Oldest, Top rated), genre, year and rating, with "Show more titles" to load the next 20. Genre chips on every title page open Browse with that genre.
+- Title pages now show a cast row (tap a name for the actor's profile, biography and filmography; tap a title there to open it) and a "More like this" rail from TMDB recommendations.
+- Home rail "Trending Today" (Trending renamed "Trending This Week").
+- Live TV: after picking a channel the app asks MeowTV for the channel's servers, shows a stream picker (quality / VIP) when there is more than one, plays the chosen one, and falls back through the other servers when a stream fails; when MeowTV is down it shows the reason and Retry.
+- MeowTV Watchlist: bookmarks are pushed with status "watching" (before they could land under "Planned" on the website) and the status is kept when sync merges.
+- Checked on an Android 14 phone emulator and an Android 13 Android TV emulator (WebView 101): every page, D-pad focus, one movie (Dune), one TV show (Breaking Bad) and one anime (Frieren) played with real streams, plus player sheets, the actor sheet and the Live TV picker with mocked channel servers.
 
 ## What is in 2.0
 
@@ -52,9 +61,9 @@ One streaming hub for Android phones, tablets and Fire TV. It combines Miruro (a
 ## Known limits
 
 - Miruro account linking is blocked by Cloudflare. Miruro anime catalog and streams still work without a Miruro sign-in.
-- Watch Party works between YahStream windows on the same device (BroadcastChannel + localStorage ping: second window, split screen, another browser profile). The public relay used by "legacy Watch Party" was unreachable during development; that row shows an offline notice.
+- Watch Party works between YahStream windows on the same device (BroadcastChannel + localStorage ping: second window, split screen, another browser profile). Catflix public parties use a separate online relay that the app cannot reach; that row shows an offline notice.
 - "Who's this? (actor lookup)" shows the top cast of the title from TMDB while paused. It is not face recognition.
-- Live TV depends on MeowTV's channel service, which answered HTTP 500 during this build; the tab is ready and shows Retry.
+- Live TV depends on MeowTV's channel service, which answered HTTP 500 during this build; the tab shows the error and Retry. The server picker and fallback were verified with mock answers. MeowTV comments also answer HTTP 500 on the site itself.
 - Subtitles and audio are English only. No offline downloads, casting, Trakt or Simkl sync.
 - Fire TV: use Fire OS 7 or newer (WebView Chromium 84+). The JavaScript needs Chromium 80+.
 
@@ -80,8 +89,8 @@ Needs JDK 17, Android build-tools 35 and the Android 35 platform jar under `$ZS_
 ZS_TOOLS=/tmp/zs-tools PYTHON=python3 bash tools/build_apk.sh
 ```
 
-The script writes `dist/YahStream.apk` and `dist/update.json`. Defaults: `VERSION_CODE=20`, `VERSION_NAME=2.0.0`. The signing key is `android/keystore/zstream.keystore` (alias `zstream`); the password comes from `ZS_KS_PASS` or `android/keystore/keystore.pass` (not committed).
+The script writes `dist/YahStream.apk` and `dist/update.json`. Defaults: `VERSION_CODE=21`, `VERSION_NAME=2.1.0`. The signing key is `android/keystore/zstream.keystore` (alias `zstream`); the password comes from `ZS_KS_PASS` or `android/keystore/keystore.pass` (not committed).
 
 Dev server: `bun tools/dev_server.mjs` and open `http://127.0.0.1:8787/`. For a TV on the same network use `ZS_HOST=0.0.0.0`.
 
-Publish: push `main`, create a GitHub Release tagged with the version (for example `v2.0.0`), upload `dist/YahStream.apk` and `dist/update.json`, and mark it latest. Installed copies read `https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/update.json`.
+Publish: push `main`, create a GitHub Release tagged with the version (for example `v2.1.0`), upload `dist/YahStream.apk` and `dist/update.json`, and mark it latest. Installed copies read `https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/update.json`.

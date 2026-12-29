@@ -1,8 +1,8 @@
 {
-  "versionCode": 20,
-  "versionName": "2.0.0",
+  "versionCode": 21,
+  "versionName": "2.1.0",
   "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/YahStream.apk",
-  "sha256": "553cbc366a964ba41efacc50d78423a7e44caf6729d0cf4b792adb698c31bfae",
-  "size": 822466,
-  "notes": "YahStream 2.0.0: a full rebuild in the classic Cinecat style. One streaming hub for Miruro, MeowTV and Catflix. Real account sync for Continue Watching, bookmarks and history. New skull icon, phones and Fire TV support, player sheets for sources, quality, subtitles, audio, video and watch party, and deep customization."
+  "sha256": "ef76302db95cec3027fb6bdf6598d1cd59d5022c8624cbc7d79b95d01acfef0b",
+  "size": 830658,
+  "notes": "YahStream 2.1.0: Browse page with filters (type, genre, year, rating, order), clickable genre chips, cast row with actor filmography, More like this, Trending Today row, MeowTV Watchlist status fix, and Live TV server picker with fallback. Checked on an Android 14 phone emulator and an Android 13 Android TV emulator."
 }
