@@ -47,7 +47,7 @@ export const DEFAULT_UPDATE_URL =
 // Classic Cinecat palette: deep indigo surfaces, soft white text, purple accent.
 // Each theme also sets its own --accent in css/app.css ([data-theme="..."]).
 export const THEMES = [
-  { id: "midnight", name: "Midnight Indigo", accent: "#a877ff", bg: "#0c0a1a", surface: "#171430", surface2: "#262246", text: "#f6f4ff" },
+  { id: "midnight", name: "Midnight Indigo", accent: "#bf80ff", bg: "#090910", surface: "#141428", surface2: "#282843", text: "#fcfcfc" },
   { id: "violet", name: "Violet Dusk", accent: "#c084fc", bg: "#0f0717", surface: "#1c102b", surface2: "#2d1a42", text: "#f8f3ff" },
   { id: "ocean", name: "Deep Sea", accent: "#4cc9f0", bg: "#050b16", surface: "#0d1828", surface2: "#152a42", text: "#f2f8ff" },
   { id: "emerald", name: "Emerald", accent: "#34d399", bg: "#04120d", surface: "#0c2119", surface2: "#143227", text: "#f1fbf6" },
@@ -60,7 +60,7 @@ export const THEMES = [
 // Accent colors that can override the theme accent. "" = keep the theme color.
 export const ACCENTS = [
   { id: "", name: "Theme default" },
-  { id: "#a877ff", name: "Purple" },
+  { id: "#bf80ff", name: "Purple" },
   { id: "#ff8a2a", name: "Orange" },
   { id: "#38bdf8", name: "Sky blue" },
   { id: "#34d399", name: "Emerald" },
@@ -82,13 +82,14 @@ export const HOME_SECTION_DEFS = [
   { id: "popularTv", name: "Popular TV" },
   { id: "nowPlaying", name: "In Cinemas" },
   { id: "topRated", name: "Top Rated" },
+  { id: "topRatedTv", name: "Top Rated TV" },
   { id: "upcoming", name: "Coming Soon" },
   { id: "anime", name: "Anime Spotlight" },
   { id: "history", name: "Watch History" },
 ];
 // Full home order (including hidden rails). Rail "popularMovies" starts hidden.
-export const DEFAULT_HOME_SECTIONS = ["continue", "bookmarks", "trending", "trendingToday", "popularTv", "nowPlaying", "anime", "topRated", "upcoming", "history", "popularMovies"];
-export const DEFAULT_HOME_HIDDEN = ["popularMovies"];
+export const DEFAULT_HOME_SECTIONS = ["continue", "bookmarks", "popularMovies", "popularTv", "nowPlaying", "topRated", "topRatedTv", "trending", "trendingToday", "anime", "upcoming", "history"];
+export const DEFAULT_HOME_HIDDEN = [];
 
 export const FILL_MODES = [
   { id: "fit", name: "Fit", desc: "Whole picture, black bars where needed." },
@@ -243,6 +244,10 @@ export const DEFAULT_SETTINGS = {
   homeSections: DEFAULT_HOME_SECTIONS.slice(),
   homeHidden: DEFAULT_HOME_HIDDEN.slice(),
   viewMode: "rails", // rails | grid
+  appLanguage: "system", // system | en (UI is English today)
+  featured: true, // show the featured hero on home
+  imageLogos: true, // show title logo images on the hero
+  carouselLimit: 20, // max items per home carousel
   appFont: "default", // default | rounded | serif | condensed
   compactEpisodes: false,
   lowPerf: false, // lighter UI and no heavy effects
@@ -345,12 +350,19 @@ function sanitizeSettings(raw) {
   s.volumeBoost = Math.round(clamp(s.volumeBoost, 100, 300, d.volumeBoost));
   s.hoverThumbs = s.hoverThumbs !== false;
   s.actorLookup = !!s.actorLookup;
+  const oldHomeDefaults = !Array.isArray(s.homeSections) || !s.homeSections.includes("topRatedTv");
   if (!Array.isArray(s.homeSections)) s.homeSections = d.homeSections.slice();
   s.homeSections = s.homeSections.filter((id, i, arr) => HOME_SECTION_DEFS.some((x) => x.id === id) && arr.indexOf(id) === i);
+  if (oldHomeDefaults) s.homeSections = d.homeSections.slice();
   for (const def of HOME_SECTION_DEFS) if (!s.homeSections.includes(def.id)) s.homeSections.push(def.id);
   if (!Array.isArray(s.homeHidden)) s.homeHidden = d.homeHidden.slice();
+  else if (oldHomeDefaults) s.homeHidden = d.homeHidden.slice();
   s.homeHidden = s.homeHidden.filter((id, i, arr) => HOME_SECTION_DEFS.some((x) => x.id === id) && arr.indexOf(id) === i);
   if (s.viewMode !== "grid") s.viewMode = "rails";
+  if (s.appLanguage !== "en") s.appLanguage = "system";
+  s.featured = s.featured !== false;
+  s.imageLogos = s.imageLogos !== false;
+  s.carouselLimit = Math.round(clamp(s.carouselLimit, 5, 40, d.carouselLimit));
   if (!APP_FONTS.some((x) => x.id === s.appFont)) s.appFont = d.appFont;
   s.compactEpisodes = !!s.compactEpisodes;
   s.lowPerf = !!s.lowPerf;
@@ -800,6 +812,7 @@ const P = {
   square: '<rect x="4" y="5" width="16" height="14" rx="3"/>',
   logout: '<path d="M10 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h4"/><path d="M15.8 8l4 4-4 4M19.8 12H9"/>',
   bookmark: '<path d="M6 4h12v16l-6-4-6 4z"/>',
+  share: '<circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><path d="M8.7 10.6l6.6-4.1M8.7 13.4l6.6 4.1"/>',
   download: '<path d="M12 4v11M7.5 11 12 15.5 16.5 11M5 19.5h14"/>',
   link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1.2 1.2"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1.2-1.2"/>',
   volume: '<path d="M4 9.5h3.5L12 5.5v13l-4.5-4H4z"/><path d="M15.5 9c1.2 1.6 1.2 4.4 0 6"/>',

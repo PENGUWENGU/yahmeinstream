@@ -2,7 +2,7 @@
   "versionCode": 22,
   "versionName": "2.1.1",
   "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/YahStream.apk",
-  "sha256": "66f486ec1e33a0c7d0a2818d47e8ae5f5283dbb11f53a30d9131f2d3ec3e4170",
-  "size": 834754,
+  "sha256": "20dc86a34d06424c7bd144e94b739c3deccbad4ea28a63432712192a5831f6b4",
+  "size": 1294288,
   "notes": "YahStream 2.1.1: TV layout with a safe frame and larger text and controls, clear focus on launch and title pages, scroll and focus return from titles and dialogs, Bookmark in the player More sheet, a clearer Home error with Try again, sign-in fields kept after an error, readable screen-reader labels and toggle states, dialog focus trap, buffering overlay behind open sheets, and a saved write queue so changes are not lost or reported as synced when a save fails."
 }

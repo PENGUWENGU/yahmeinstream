@@ -30,6 +30,7 @@ import {
 import { account, PROFILE_ICONS, PROFILE_COLORS, profileIconMarkup } from "./account.js";
 import { sync } from "./sync.js";
 import { httpJson } from "./api.js";
+import { endpoint } from "./endpoints.js";
 import { updaterInfo, fetchUpdateManifest, startUpdateInstall, normalizeUpdateSource, formatBytes, setUpdateProgressHandler } from "./updater.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
@@ -90,13 +91,16 @@ function syncStateText(svcState) {
 
 function boolValue(key) {
   const s = store.settings;
-  const defTrue = ["autoplayNext", "autoQuality", "subSdhOnly", "subAutoSync", "subBgBlur", "useMiruro", "useMeowTV", "useCatflix", "hoverThumbs"];
+  const defTrue = ["autoplayNext", "autoQuality", "subSdhOnly", "subAutoSync", "subBgBlur", "useMiruro", "useMeowTV", "useCatflix", "hoverThumbs", "featured", "imageLogos"];
   if (key === "subLang") return s.subLang !== "off";
+  if (key === "carouselView") return s.viewMode !== "grid";
+  if (key === "minimalCards") return s.cardStyle === "minimal";
   if (defTrue.includes(key)) return s[key] !== false;
   return !!s[key];
 }
 
 const CYCLE_KEYS = {
+  appLanguage: { list: ["system", "en"], fmt: (v) => (v === "en" ? "English" : "System default"), label: "Application Language" },
   switchWhen: { list: SWITCH_WHEN_STEPS, fmt: (v) => `${v} s before the end`, label: "Next episode prompt" },
   speed: { list: SPEED_STEPS, fmt: (v) => (Number(v) === 1 ? "1× (Normal)" : `${v}×`), label: "Default playback speed" },
   qualityPref: { list: ["auto", "2160", "1080", "720", "480", "360"], fmt: (v) => (v === "auto" ? "Auto" : v === "2160" ? "4K" : `${v}p`), label: "Preferred quality" },
@@ -546,19 +550,18 @@ export async function handleAccountAction(act, el, app) {
 // ---------------------------------------------------------------------------
 
 const SETTINGS_TABS = [
-  { id: "appearance", name: "Appearance", icon: "palette" },
-  { id: "home", name: "Home", icon: "home" },
-  { id: "playback", name: "Playback", icon: "play" },
-  { id: "subtitles", name: "Subtitles", icon: "cc" },
-  { id: "sources", name: "Sources & picture", icon: "layers" },
-  { id: "data", name: "Library & data", icon: "download" },
-  { id: "updates", name: "Updates", icon: "refresh" },
-  { id: "about", name: "About", icon: "info" },
+  { id: "account", name: "Account" },
+  { id: "preferences", name: "Preferences" },
+  { id: "appearance", name: "Appearance" },
+  { id: "player", name: "Player" },
+  { id: "subtitles", name: "Subtitles" },
+  { id: "connections", name: "Connections" },
+  { id: "data", name: "Data" },
 ];
 
 function toggleRow(key, label, desc) {
   return (
-    `<button type="button" class="set-row" data-act="set-toggle" data-key="${esc(key)}" role="switch" aria-checked="${boolValue(key)}">` +
+    `<button type="button" class="set-row${key === "autoSkip" ? " is-sub" : ""}" data-act="set-toggle" data-key="${esc(key)}" role="switch" aria-checked="${boolValue(key)}">` +
     `<span class="set-text"><span class="set-label">${esc(label)}</span>${desc ? `<span class="set-desc">${esc(desc)}</span>` : ""}</span>` +
     `<span class="switch${boolValue(key) ? " on" : ""}" aria-hidden="true"><i></i></span></button>`
   );
@@ -635,6 +638,9 @@ export function handleSettingRange(key, raw, done, app) {
     case "subLineSp":
       s.subLineSp = Math.round(v * 100) / 100;
       break;
+    case "carouselLimit":
+      s.carouselLimit = Math.max(5, Math.min(40, Math.round(v)));
+      break;
     case "subVPos":
       s.subVPos = Math.round(v);
       break;
@@ -657,6 +663,15 @@ export function handleSettingRange(key, raw, done, app) {
 function settingsAppearance() {
   const s = store.settings;
   return (
+    `<div class="set-sec-label">Home page</div>` +
+    `<div class="panel">` +
+    toggleRow("featured", "Featured", "Show featured content in discover") +
+    toggleRow("imageLogos", "Image Logos", "Show logo images for media") +
+    toggleRow("carouselView", "Carousel View", "Switch between a carousel and grid view for continue watching and bookmarks") +
+    toggleRow("minimalCards", "Minimal Cards", "Compact card display") +
+    rangeRow("carouselLimit", "Carousel item limit", 5, 40, 1, (v) => String(v)) +
+    `<button type="button" class="set-row" data-act="edit-home-sections"><span class="set-text"><span class="set-label">Edit home sections</span></span><span class="set-val set-chev" aria-hidden="true">›</span></button>` +
+    `</div>` +
     `<div class="panel"><div class="panel-title">${icon("palette")}<span>Theme</span></div><div class="theme-grid">` +
     THEMES.map(
       (t) =>
@@ -675,8 +690,24 @@ function settingsAppearance() {
     segRow("cardSize", "Poster size", CARD_SIZES.map((c) => ({ id: c.id, name: c.name }))) +
     segRow("viewMode", "Home layout", [{ id: "rails", name: "Rows" }, { id: "grid", name: "Grid" }], "Rows scroll sideways; Grid wraps cards like a poster wall.") +
     `</div>` +
+    settingsHome()
+  );
+}
+
+function settingsPreferences() {
+  const s = store.settings;
+  const lang = s.appLanguage === "en" ? "English" : "System default";
+  return (
+    `<div class="set-sec-label">Language</div>` +
+    `<div class="panel"><button type="button" class="set-row" data-act="set-cycle" data-key="appLanguage">` +
+    `<span class="set-text"><span class="set-label">Application Language</span></span>` +
+    `<span class="set-val">${esc(lang)} <span class="set-caret" aria-hidden="true">▾</span></span></button></div>` +
+    `<div class="set-sec-label">Playback</div>` +
     `<div class="panel">` +
-    toggleRow("lowPerf", "Low performance mode", "Turns off blur, shadows and extra animation. Helpful on older Fire TV sticks and phones.") +
+    toggleRow("autoplayNext", "Autoplay", "Automatically play the next episode") +
+    toggleRow("autoSkip", "Skip Credits", "Auto-skip opening credits") +
+    toggleRow("lowPerf", "Low Performance Mode", "Disable animations and visual effects") +
+    toggleRow("subNative", "Native Subtitles", "Use native subtitle renderer") +
     `</div>`
   );
 }
@@ -702,7 +733,7 @@ function settingsHome() {
     })
     .join("");
   return (
-    `<div class="panel"><div class="panel-title">${icon("home")}<span>Home layout</span></div>` +
+    `<div class="panel home-layout-panel"><div class="panel-title">${icon("home")}<span>Home layout</span></div>` +
     `<p class="panel-note">Turn home rows on or off and change their order. Continue Watching, Bookmarks and History show real account data for the active profile.</p>` +
     `<div class="home-list">${rows}</div></div>`
   );
@@ -711,8 +742,6 @@ function settingsHome() {
 function settingsPlayback() {
   return (
     `<div class="panel"><div class="panel-title">${icon("play")}<span>Playback</span></div>` +
-    toggleRow("autoplayNext", "Autoplay next episode", "Play the next episode when one finishes.") +
-    toggleRow("autoSkip", "Auto-skip intros and outros", "Jump past intro and outro marks without asking. Miruro and TheIntroDB provide the times.") +
     cycleRow("switchWhen", "When the Next episode card appears near the end.") +
     cycleRow("speed", "Speed for new videos. You can still change it in the player.") +
     cycleRow("qualityPref", "Preferred quality. Automatic quality adapts up to this level.") +
@@ -804,11 +833,11 @@ function settingsUpdates(app) {
   const source = store.update.url || "";
   return (
     `<div class="panel"><div class="panel-title">${icon("refresh")}<span>Updates</span></div>` +
-    `<div class="set-row static"><span class="set-text"><span class="set-label">Installed version</span><span class="set-desc">YahStream ${esc(info.versionName || APP_VERSION)}${info.versionCode ? ` · build ${info.versionCode}` : " · browser preview"}</span></span></div>` +
+    `<div class="set-row static"><span class="set-text"><span class="set-label">Installed version</span><span class="set-desc">Cinecat ${esc(info.versionName || APP_VERSION)}${info.versionCode ? ` · build ${info.versionCode}` : " · browser preview"}</span></span></div>` +
     `<div class="set-row static"><span class="set-text"><span class="set-label">Last checked</span><span class="set-desc">${store.update.lastCheck ? esc(timeAgo(store.update.lastCheck)) : "Not checked yet"}</span></span></div>` +
     `<div class="set-row static"><span class="set-text"><span class="set-label">Update source</span><span class="set-desc">${esc(source || DEFAULT_UPDATE_URL)}</span></span></div>` +
     (avail
-      ? `<div class="update-banner"><div><b>YahStream ${esc(avail.versionName)} is ready</b><span>${avail.size ? `${esc(formatBytes(avail.size))} · ` : ""}You have ${esc(info.versionName || APP_VERSION)}.</span></div><button type="button" class="btn primary" data-act="install-update">Install update</button></div>`
+      ? `<div class="update-banner"><div><b>Cinecat ${esc(avail.versionName)} is ready</b><span>${avail.size ? `${esc(formatBytes(avail.size))} · ` : ""}You have ${esc(info.versionName || APP_VERSION)}.</span></div><button type="button" class="btn primary" data-act="install-update">Install update</button></div>`
       : "") +
     `<div class="row-actions"><button type="button" class="btn primary" data-act="check-updates"${u.checking ? " disabled" : ""}>${u.checking ? "Checking…" : "Check for updates"}</button><button type="button" class="btn" data-act="edit-update-source">Change source</button>${source ? `<button type="button" class="btn" data-act="reset-update-source">Use default</button>` : ""}</div>` +
     `<p class="panel-note">New versions come from GitHub releases (PENGUWENGU/yahmeinstream). The app downloads the APK, checks its signature and checksum, then opens the Android installer. Your profiles and synced accounts stay the same.</p>` +
@@ -818,7 +847,7 @@ function settingsUpdates(app) {
 
 function settingsAbout() {
   return (
-    `<div class="panel about-panel"><div class="about-brand"><img class="about-logo" src="img/icon.png" alt=""><div><div class="about-name">YahStream</div><div class="about-ver">Version ${esc(APP_VERSION)} · classic Cinecat style</div></div></div>` +
+    `<div class="panel about-panel"><div class="about-brand"><img class="about-logo" src="img/cinecat-round.png" alt=""><div><div class="about-name">Cinecat</div><div class="about-ver">Version ${esc(APP_VERSION)}</div></div></div>` +
     `<p class="panel-note">One streaming hub for three sites: Miruro (anime), MeowTV (movies, TV, anime and live TV) and Catflix (movies and TV). Catalog, posters and cast come from TMDB.</p></div>` +
     `<div class="panel"><div class="panel-title">${icon("check")}<span>What’s inside</span></div><ul class="about-list">` +
     [
@@ -838,7 +867,7 @@ function settingsAbout() {
     `</ul></div>` +
     `<div class="panel"><div class="panel-title">${icon("info")}<span>Good to know</span></div><ul class="about-list limits">` +
     [
-      "Watch Party syncs YahStream windows on the same device (second window, split screen or another browser profile) with a private code or the public room. Catflix public parties use a separate online relay that the app cannot reach, so “legacy Watch Party” is not available.",
+      "Watch Party syncs Cinecat windows on the same device (second window, split screen or another browser profile) with a private code or the public room. Catflix public parties use a separate online relay that the app cannot reach, so “legacy Watch Party” is not available.",
       "Live TV reads the MeowTV server list for each channel, lets you pick a stream, and tries the other streams when one fails. When MeowTV’s live service itself is down, the page says so and offers Retry.",
       "MeowTV comments and MeowTV live streams are broken on meowtv.ru at the time of this build (the site answers HTTP 500).",
       "Miruro sign-in is behind Cloudflare and is not linked in the app; Miruro streams still work.",
@@ -851,22 +880,46 @@ function settingsAbout() {
   );
 }
 
-export function renderSettings(app) {
-  const tab = SETTINGS_TABS.some((t) => t.id === app.state.settingsTab) ? app.state.settingsTab : "appearance";
-  let body = "";
-  if (tab === "appearance") body = settingsAppearance();
-  else if (tab === "home") body = settingsHome();
-  else if (tab === "playback") body = settingsPlayback();
-  else if (tab === "subtitles") body = settingsSubtitles();
-  else if (tab === "sources") body = settingsSources();
-  else if (tab === "data") body = settingsData();
-  else if (tab === "updates") body = settingsUpdates(app);
-  else body = settingsAbout();
+function backendHost(url) {
+  return String(url || "").replace(/^https?:\/\//i, "").replace(/\/+$/, "");
+}
+
+function settingsAccount(app) {
+  const active = account.active();
+  const st = sync.status || { services: {} };
   return (
-    `<section class="view page settings-view">` +
-    `<div class="page-head"><h1 class="page-title">Settings</h1><p class="page-lead">Make YahStream yours: how it looks, what plays, how subtitles read and where your data lives.</p></div>` +
+    `<div class="set-sec-label">Account</div>` +
+    `<div class="native-btn-stack">` +
+    `<button type="button" class="native-btn-block" data-act="nav" data-tab="account">Log in / Register</button>` +
+    `<button type="button" class="native-btn-block" data-act="export-backup">Export Data</button>` +
+    `<button type="button" class="native-btn-block" data-act="import-backup">Import Data</button>` +
+    `</div>` +
+    `<div class="set-sec-label">App info</div>` +
+    `<div class="panel info-card">` +
+    `<div class="info-row"><span>Backend URL</span><b>${esc(backendHost(endpoint("catflix")))}</b></div>` +
+    `<div class="info-row"><span>MeowTV API</span><b>${esc(backendHost(endpoint("meowtv")))}</b></div>` +
+    `<div class="info-row"><span>App Version</span><b>v${esc(APP_VERSION)}</b></div>` +
+    `<div class="info-row"><span>Account sync</span><b>${esc(account.loggedIn ? (st.state === "syncing" ? "Syncing…" : st.lastSync ? `Synced ${timeAgo(st.lastSync)}` : "Connected") : "Not connected")}</b></div>` +
+    `<button type="button" class="info-link" data-act="check-updates">Check for Updates</button>` +
+    `</div>` +
+    settingsUpdates(app)
+  );
+}
+
+export function renderSettings(app) {
+  const tab = SETTINGS_TABS.some((t) => t.id === app.state.settingsTab) ? app.state.settingsTab : "account";
+  let body = "";
+  if (tab === "account") body = settingsAccount(app);
+  else if (tab === "preferences") body = settingsPreferences();
+  else if (tab === "appearance") body = settingsAppearance();
+  else if (tab === "player") body = settingsPlayback();
+  else if (tab === "subtitles") body = settingsSubtitles();
+  else if (tab === "connections") body = settingsSources();
+  else body = settingsData();
+  return (
+    `<section class="view page settings-view settings-native">` +
     `<div class="set-tabs" role="tablist">` +
-    SETTINGS_TABS.map((t) => `<button type="button" class="set-tab${tab === t.id ? " active" : ""}" data-act="set-tab" data-tab="${t.id}" role="tab" aria-selected="${tab === t.id}">${icon(t.icon)}<span>${esc(t.name)}</span></button>`).join("") +
+    SETTINGS_TABS.map((t) => `<button type="button" class="set-tab${tab === t.id ? " active" : ""}" data-act="set-tab" data-tab="${t.id}" role="tab" aria-selected="${tab === t.id}">${esc(t.name)}</button>`).join("") +
     `</div>` +
     body +
     `<div class="footer-space"></div></section>`
@@ -915,7 +968,7 @@ function importBackup(text) {
     return { ok: false, error: "The backup is not valid JSON." };
   }
   if (!data || typeof data !== "object" || (data.app !== "YahStream" && !data.settings && !data.myList)) {
-    return { ok: false, error: "This does not look like a YahStream backup." };
+    return { ok: false, error: "This does not look like a Cinecat backup." };
   }
   const list = Array.isArray(data.myList) ? data.myList.filter((x) => x && x.key) : [];
   const progress = data.progress && typeof data.progress === "object" && !Array.isArray(data.progress) ? data.progress : {};
@@ -987,10 +1040,23 @@ export async function handleSettingsAction(act, el, app) {
     case "set-toggle": {
       const key = el.dataset.key;
       if (key === "subLang") s.subLang = s.subLang === "off" ? "en" : "off";
+      else if (key === "carouselView") s.viewMode = s.viewMode === "grid" ? "rails" : "grid";
+      else if (key === "minimalCards") s.cardStyle = s.cardStyle === "minimal" ? "full" : "minimal";
       else s[key] = !boolValue(key);
       store.saveSettings();
+      if (key === "minimalCards") document.documentElement.dataset.cards = s.cardStyle === "minimal" ? "minimal" : "full";
       if (key === "lowPerf") toast(s.lowPerf ? "Low performance mode on" : "Low performance mode off");
+      if (key === "imageLogos" || key === "featured") toast(s[key] ? "On" : "Off", 1200);
       app.render({ focus: `[data-act="set-toggle"][data-key="${key}"]` });
+      return true;
+    }
+    case "edit-home-sections": {
+      const panel = document.querySelector(".home-layout-panel");
+      if (panel) {
+        panel.scrollIntoView({ behavior: "smooth", block: "start" });
+        const first = panel.querySelector(".home-toggle");
+        if (first) first.focus({ preventScroll: true });
+      }
       return true;
     }
     case "set-cycle": {
@@ -1090,7 +1156,7 @@ export async function handleSettingsAction(act, el, app) {
         onOk: () => {
           store.clearAll();
           app.render();
-          toast("YahStream reset to defaults");
+          toast("Cinecat reset to defaults");
         },
       });
       return true;
@@ -1128,7 +1194,7 @@ export async function handleSettingsAction(act, el, app) {
     case "import-backup": {
       app.modal.open(
         `<div class="kicker">Backup</div><h2 class="modal-title">Import backup</h2>` +
-          `<p class="modal-status">Paste the text of a YahStream backup. Entries that are missing here are added; newer local entries are kept.</p>` +
+          `<p class="modal-status">Paste the text of a Cinecat backup. Entries that are missing here are added; newer local entries are kept.</p>` +
           `<textarea id="import-text" class="modal-textarea" rows="9" placeholder="{ &quot;app&quot;: &quot;YahStream&quot;, ... }"></textarea>` +
           `<p class="form-error" id="import-error" role="alert" hidden></p>` +
           `<div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Cancel</button><button type="button" class="btn primary" data-act="do-import">Import</button></div>`,
@@ -1229,7 +1295,7 @@ export async function checkUpdates(app, { quiet = false } = {}) {
   u.checking = true;
   if (!quiet) {
     app.modal.open(
-      `<div class="kicker">Updates</div><h2 class="modal-title">Checking for updates</h2><p class="modal-status">Looking for a newer version of YahStream…</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Cancel</button></div>`,
+      `<div class="kicker">Updates</div><h2 class="modal-title">Checking for updates</h2><p class="modal-status">Looking for a newer version of Cinecat…</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Cancel</button></div>`,
       {
         kind: "update",
         focus: '[data-act="upd-close"]',
@@ -1270,7 +1336,7 @@ export async function checkUpdates(app, { quiet = false } = {}) {
       return;
     }
     app.modal.open(
-      `<div class="kicker">Updates</div><h2 class="modal-title">YahStream is up to date</h2><p class="modal-status">You have the newest version: YahStream ${esc(info.versionName || APP_VERSION)}.</p><div class="modal-actions"><button type="button" class="btn primary" data-act="upd-close">Close</button></div>`,
+      `<div class="kicker">Updates</div><h2 class="modal-title">Cinecat is up to date</h2><p class="modal-status">You have the newest version: Cinecat ${esc(info.versionName || APP_VERSION)}.</p><div class="modal-actions"><button type="button" class="btn primary" data-act="upd-close">Close</button></div>`,
       { kind: "update", focus: '[data-act="upd-close"]' }
     );
     return;
@@ -1281,15 +1347,15 @@ export async function checkUpdates(app, { quiet = false } = {}) {
   if (quiet) {
     if (u.notifiedCode !== m.versionCode) {
       u.notifiedCode = m.versionCode;
-      toast(`YahStream ${m.versionName} is ready. Open Settings › Updates to install it.`, 6000);
+      toast(`Cinecat ${m.versionName} is ready. Open Settings › Account to install it.`, 6000);
     }
     if (app.state.tab === "settings") app.render();
     return;
   }
   const sizeText = m.size > 0 ? `${formatBytes(m.size)} · ` : "";
   app.modal.open(
-    `<div class="kicker">Update available</div><h2 class="modal-title">YahStream ${esc(m.versionName)}</h2>` +
-      `<p class="modal-status">${esc(sizeText)}You have YahStream ${esc(info.versionName || APP_VERSION)}. Install the new version here. Your profiles load their bookmarks, Continue Watching and history from your connected accounts after the update.</p>` +
+    `<div class="kicker">Update available</div><h2 class="modal-title">Cinecat ${esc(m.versionName)}</h2>` +
+      `<p class="modal-status">${esc(sizeText)}You have Cinecat ${esc(info.versionName || APP_VERSION)}. Install the new version here. Your profiles load their bookmarks, Continue Watching and history from your connected accounts after the update.</p>` +
       `<p class="modal-status">${esc(m.notes || "The app will download the update, check it, and open the system installer.")}</p>` +
       `<div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Later</button><button type="button" class="btn primary" data-act="upd-install">Install update</button></div>`,
     { kind: "update", focus: '[data-act="upd-install"]' }
@@ -1302,9 +1368,9 @@ export function showUpdateProgress(ev = {}, app = updateApp) {
   const u = app.state.updates || {};
   const act = u.available || {};
   const stage = String(ev.state || "downloading");
-  const name = act.versionName ? `YahStream ${act.versionName}` : "the update";
+  const name = act.versionName ? `Cinecat ${act.versionName}` : "the update";
   const pct = Math.max(0, Math.min(100, Number(ev.progress) || 0));
-  let title = "Updating YahStream";
+  let title = "Updating Cinecat";
   let status = ev.message || "Downloading the update…";
   let bar = "";
   let actions = "";
@@ -1319,7 +1385,7 @@ export function showUpdateProgress(ev = {}, app = updateApp) {
     actions = `<button type="button" class="btn" data-act="upd-close">Cancel</button>`;
   } else if (stage === "permission") {
     title = "Allow installs";
-    status = ev.message || "Allow YahStream to install apps in the settings that opened. Then come back and press Try again.";
+    status = ev.message || "Allow Cinecat to install apps in the settings that opened. Then come back and press Try again.";
     actions = `<button type="button" class="btn" data-act="upd-close">Cancel</button><button type="button" class="btn primary" data-act="upd-install">Try again</button>`;
     focus = '[data-act="upd-install"]';
   } else if (stage === "installing") {
@@ -1329,8 +1395,8 @@ export function showUpdateProgress(ev = {}, app = updateApp) {
     actions = `<button type="button" class="btn" data-act="upd-close">Close</button>`;
   } else if (stage === "success") {
     title = "Update installed";
-    status = ev.message || "Update installed. Open YahStream again to use the new version.";
-    actions = `<button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="upd-restart">Restart YahStream</button>`;
+    status = ev.message || "Update installed. Open Cinecat again to use the new version.";
+    actions = `<button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="upd-restart">Restart Cinecat</button>`;
     focus = '[data-act="upd-restart"]';
   } else if (stage === "cancelled") {
     title = "Update cancelled";
@@ -1658,7 +1724,7 @@ export async function handleModalAction(act, el, app) {
         }
       } catch {}
       app.modal.close();
-      toast("Close and open YahStream again to use the new version.");
+      toast("Close and open Cinecat again to use the new version.");
       return true;
     }
     case "upd-retry": {

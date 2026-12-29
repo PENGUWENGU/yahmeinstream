@@ -38,6 +38,7 @@ const viewsEl = document.getElementById("views");
 const mainEl = document.getElementById("main");
 const topbarEl = document.getElementById("topbar");
 const bottomnavEl = document.getElementById("bottomnav");
+const menuRoot = document.getElementById("menu-root");
 const modalRoot = document.getElementById("modal-root");
 
 const NAV = [
@@ -51,7 +52,11 @@ const NAV = [
 const state = {
   tab: "home",
   prevTab: "home",
-  settingsTab: "appearance",
+  settingsTab: "account",
+  menuOpen: false,
+  backTo: "home",
+  homeCat: "movies",
+  collection: null,
   detail: null,
   detailToken: 0,
   modal: null,
@@ -153,11 +158,12 @@ function cardHtml(item, opts = {}) {
   const poster = item.poster || placeholderPoster(item.title);
   const rate = item.rating ? `★ ${Number(item.rating).toFixed(1)}` : "";
   const meta = store.settings.cardStyle === "minimal" ? "" : `<span class="card-badge">${mediaTypeLabel(item)}</span>${rate ? `<span class="card-rate">${rate}</span>` : ""}`;
+  const sub = opts.sub === undefined ? "" : opts.sub;
   return (
     `<div class="card-wrap">` +
     `<button type="button" class="card" data-act="${opts.act || "open"}" data-key="${esc(item.key)}" aria-label="${esc(item.title)}">` +
     `<span class="poster"><img loading="lazy" src="${esc(poster)}" alt="" onerror="this.style.visibility='hidden'">${meta}</span>` +
-    `<span class="card-name">${esc(item.title)}</span></button>` +
+    `<span class="card-name">${esc(item.title)}</span>${sub ? `<span class="card-sub">${esc(sub)}</span>` : ""}</button>` +
     (opts.chip
       ? `<button type="button" class="chip-btn" data-act="${opts.chip.act}" data-key="${esc(item.key)}" aria-label="${esc(opts.chip.label)}" title="${esc(opts.chip.label)}">${opts.chip.icon || icon("close")}</button>`
       : "") +
@@ -185,7 +191,7 @@ function wideCard({ item, act, key, hkey = "", sub = "", pct = null, tag = "", c
 
 function railHtml(id, innerHtml, opts = {}) {
   return (
-    `<section class="rail-section" data-rail-section="${esc(id)}">` +
+    `<section class="rail-section${opts.cls ? ` ${esc(opts.cls)}` : ""}" data-rail-section="${esc(id)}">` +
     `<div class="rail-head"><h2>${esc(opts.title || id)}</h2>${opts.side ? `<span class="rail-side">${esc(opts.side)}</span>` : ""}` +
     (opts.action ? `<button type="button" class="rail-action" data-act="${esc(opts.action.act)}" ${opts.action.attrs || ""}>${esc(opts.action.label)}</button>` : "") +
     `</div>` +
@@ -232,31 +238,132 @@ function visibleHomeIds() {
 }
 
 // ---------------------------------------------------------------------------
-// Chrome (top bar + bottom nav)
+// Chrome: old ZStream native top bar + dropdown menu drawer
 // ---------------------------------------------------------------------------
 
-function renderChrome() {
+const MENU_ITEMS = [
+  { id: "account", name: "Sync to Cloud", icon: "star", accent: true },
+  { divider: true },
+  { id: "settings", name: "Settings", icon: "settings" },
+  { id: "mylist-history", name: "Watch History", icon: "clock" },
+  { id: "discover", name: "Browse", icon: "compass" },
+  { id: "anime", name: "Anime", icon: "play" },
+  { id: "mylist", name: "My List", icon: "bookmark" },
+];
+
+const PAGE_META = {
+  settings: { title: "Settings" },
+  search: { title: "Search" },
+  anime: { title: "Anime" },
+  discover: { title: "Browse" },
+  live: { title: "Live TV" },
+  mylist: { title: () => (state.mylistTab === "history" ? "Watch History" : "My List") },
+  account: { title: "Sync to Cloud", sub: "Log in, sync and manage your profiles" },
+};
+
+const MENU_ICON = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M4 7h16M4 12h16M4 17h11"/></svg>`;
+const MENU_CHEV = `<svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5.5 9.5 12 16l6.5-6.5"/></svg>`;
+const MENU_COLLAPSE = `<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9.5 7 4.5 12l5 5M14.5 7l5 5-5 5"/></svg>`;
+const BACK_ARROW = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M19.5 12H5"/><path d="M11 5.5 4.5 12l6.5 6.5"/></svg>`;
+
+let heroTimer = 0;
+const heroLogoCache = new Map();
+
+async function loadHeroLogos(items) {
+  if (!items || !items.length || store.settings.imageLogos === false) return;
+  await Promise.all(
+    items.map(async (it) => {
+      if (!it || !it.id || !it.type || heroLogoCache.has(it.key)) return;
+      heroLogoCache.set(it.key, null);
+      try {
+        const res = await tmdb.images(it.type, it.id);
+        const logos = (res && res.logos) || [];
+        const pick = logos.find((l) => l && l.iso_639_1 === "en") || logos.find((l) => l && !l.iso_639_1) || logos[0];
+        const url = pick && pick.file_path ? img(pick.file_path, "w500") : "";
+        heroLogoCache.set(it.key, url || null);
+        if (!url) return;
+        viewsEl.querySelectorAll(`.hero-slide[data-key="${String(it.key).replace(/"/g, '\\"')}"] .hero-title`).forEach((titleEl) => {
+          titleEl.classList.add("has-logo");
+          titleEl.innerHTML = `<img class="hero-logo" src="${esc(url)}" alt="${esc(it.title)}">`;
+        });
+      } catch {
+        heroLogoCache.set(it.key, null);
+      }
+    })
+  );
+}
+
+function clearHeroTimer() {
+  if (heroTimer) clearInterval(heroTimer);
+  heroTimer = 0;
+}
+
+function renderMenu() {
+  if (!menuRoot) return;
+  if (!state.menuOpen) {
+    menuRoot.innerHTML = "";
+    document.body.classList.remove("menu-open");
+    return;
+  }
   const activeTab = state.tab === "detail" ? state.prevTab || "home" : state.tab;
-  const active = account.active();
-  const hasUpdate = !!(state.updates && state.updates.available);
-  topbarEl.innerHTML =
-    `<button type="button" class="brand" data-act="nav" data-tab="home" aria-label="YahStream home">` +
-    `<img class="brand-logo" src="img/icon.png" alt=""><span class="brand-name">Yah<em>Stream</em></span></button>` +
-    `<div class="topnav" role="tablist">` +
-    NAV.map((n) => `<button type="button" class="tn-item${activeTab === n.id ? " active" : ""}" data-act="nav" data-tab="${n.id}" role="tab" aria-selected="${activeTab === n.id}">${icon(n.icon)}<span>${esc(n.name)}</span></button>`).join("") +
-    `</div>` +
-    `<div class="top-actions">` +
-    `<button type="button" class="icon-btn${state.tab === "discover" ? " active" : ""}" data-act="nav" data-tab="discover" aria-label="Browse">${icon("compass")}</button>` +
-    `<button type="button" class="icon-btn${state.tab === "search" ? " active" : ""}" data-act="nav" data-tab="search" aria-label="Search">${icon("search")}</button>` +
-    `<button type="button" class="icon-btn${state.tab === "settings" ? " active" : ""}" data-act="nav" data-tab="settings" aria-label="Settings">${icon("settings")}${hasUpdate ? `<span class="gear-dot" aria-label="Update ready"></span>` : ""}</button>` +
-    `<button type="button" class="avatar-btn${activeTab === "account" ? " active" : ""}" data-act="nav" data-tab="account" aria-label="Account">` +
-    (active
-      ? `<span class="avatar" style="width:34px;height:34px;background:linear-gradient(135deg, ${esc(active.colorA)}, ${esc(active.colorB)})">${profileAvatarSvg(active)}</span>`
-      : `<span class="avatar guest">${icon("user")}</span>`) +
-    `</button></div>`;
-  bottomnavEl.innerHTML = NAV.map(
-    (n) => `<button type="button" class="bn-item${activeTab === n.id ? " active" : ""}" data-act="nav" data-tab="${n.id}"${activeTab === n.id ? ' aria-current="page"' : ""}>${icon(n.icon)}<span>${esc(n.name)}</span></button>`
-  ).join("");
+  menuRoot.innerHTML =
+    `<div class="menu-scrim" data-act="menu-close" aria-hidden="true"></div>` +
+    `<nav class="native-menu" role="menu" aria-label="Menu">` +
+    MENU_ITEMS.map((m) => {
+      if (m.divider) return `<div class="nm-divider" role="separator"></div>`;
+      const active = m.id === activeTab || (m.id === "mylist-history" && state.tab === "mylist" && state.mylistTab === "history");
+      return (
+        `<button type="button" class="nm-item${m.accent ? " nm-accent" : ""}${active ? " is-current" : ""}" role="menuitem" data-act="menu-go" data-menu="${esc(m.id)}">` +
+        `<span class="nm-ico">${icon(m.icon)}</span><span class="nm-label">${esc(m.name)}</span></button>`
+      );
+    }).join("") +
+    `<div class="nm-divider" role="separator"></div>` +
+    `<button type="button" class="nm-collapse" data-act="menu-close" aria-label="Close menu">${MENU_COLLAPSE}</button>` +
+    `</nav>`;
+  document.body.classList.add("menu-open");
+}
+
+function renderChrome() {
+  const isHome = state.tab === "home";
+  const isDetail = state.tab === "detail" || state.tab === "collection";
+  const isDetailSheet = state.tab === "detail";
+  const appEl = document.getElementById("app");
+  if (appEl) {
+    appEl.classList.toggle("inner-page", !isHome);
+    appEl.classList.toggle("detail-page", isDetail);
+  }
+  document.body.classList.toggle("home-page", isHome);
+  if (!isHome) clearHeroTimer();
+  if (isHome) {
+    topbarEl.className = "native-home-bar";
+    topbarEl.innerHTML =
+      `<button type="button" class="brand-pill" data-act="nav" data-tab="home" aria-label="Cinecat home">` +
+      `<img class="brand-logo" src="img/cinecat-round.png" alt=""><span class="brand-name">Cinecat</span></button>` +
+      `<div class="home-pills">` +
+      `<button type="button" class="glass-btn menu-btn${state.menuOpen ? " active" : ""}" data-act="menu-toggle" aria-label="Menu" aria-expanded="${state.menuOpen ? "true" : "false"}">${MENU_ICON}${MENU_CHEV}</button>` +
+      `</div>` +
+      `<button type="button" class="search-fab" data-act="nav" data-tab="search" aria-label="Search" title="Search">${icon("search")}</button>`;
+  } else if (isDetailSheet) {
+    topbarEl.className = "native-home-bar detail-home-bar";
+    topbarEl.innerHTML =
+      `<button type="button" class="brand-pill" data-act="nav" data-tab="home" aria-label="Cinecat home">` +
+      `<img class="brand-logo" src="img/cinecat-round.png" alt=""><span class="brand-name">Cinecat</span></button>` +
+      `<div class="home-pills">` +
+      `<button type="button" class="glass-btn menu-btn${state.menuOpen ? " active" : ""}" data-act="menu-toggle" aria-label="Menu" aria-expanded="${state.menuOpen ? "true" : "false"}">${MENU_ICON}${MENU_CHEV}</button>` +
+      `</div>`;
+  } else if (isDetail) {
+    topbarEl.className = "native-detail-bar";
+    topbarEl.innerHTML = "";
+  } else {
+    const meta = PAGE_META[state.tab] || { title: "Cinecat" };
+    const title = typeof meta.title === "function" ? meta.title() : meta.title;
+    topbarEl.className = "native-inner-bar";
+    topbarEl.innerHTML =
+      `<button type="button" class="native-back" data-act="page-back" aria-label="Back">${BACK_ARROW}</button>` +
+      `<div class="native-title-wrap"><h1 class="native-title">${esc(title)}</h1>${meta.sub ? `<p class="native-sub">${esc(meta.sub)}</p>` : ""}</div>`;
+  }
+  renderMenu();
+  if (bottomnavEl) bottomnavEl.innerHTML = "";
 }
 
 function profileAvatarSvg(profile) {
@@ -286,6 +393,7 @@ const RAIL_FETCH = {
   popularTv: () => tmdb.popularTv(1),
   nowPlaying: () => tmdb.nowPlaying(1),
   topRated: () => tmdb.topRatedMovies(1),
+  topRatedTv: () => tmdb.topRatedTv(1),
   upcoming: () => tmdb.upcomingMovies(1),
   anime: () => tmdb.animeTv(1),
 };
@@ -308,14 +416,49 @@ const RAIL_TITLES = {
   bookmarks: "Bookmarks",
   trending: "Trending This Week",
   trendingToday: "Trending Today",
-  popularMovies: "Popular Movies",
-  popularTv: "Popular TV",
+  popularMovies: "Most Popular",
+  popularTv: "Most Popular",
   nowPlaying: "In Cinemas",
   topRated: "Top Rated",
+  topRatedTv: "Top Rated",
   upcoming: "Coming Soon",
   anime: "Anime Spotlight",
   history: "Watch History",
 };
+
+// Old ZStream home: "Dive Into Entire Universes" collection rail, then category
+// tabs (Movies / TV Shows / Editor Picks) with 3-up poster rails.
+const HOME_COLLECTIONS = [86311, 726871, 1241, 119, 10, 645];
+const collectionCache = new Map();
+const HOME_CATS = [
+  { id: "movies", name: "Movies", rails: ["popularMovies", "nowPlaying", "topRated"] },
+  { id: "tv", name: "TV Shows", rails: ["popularTv", "topRatedTv", "trendingToday"] },
+  { id: "editor", name: "Editor Picks", rails: ["trending", "anime", "upcoming"] },
+];
+const HOME_RAIL_TITLES = {
+  popularMovies: "Most Popular",
+  popularTv: "Most Popular",
+  nowPlaying: "In Cinemas",
+  topRated: "Top Rated",
+  topRatedTv: "Top Rated",
+  trendingToday: "Trending Today",
+  trending: "Trending This Week",
+  anime: "Anime Picks",
+  upcoming: "Coming Soon",
+};
+
+async function loadCollections() {
+  await Promise.all(
+    HOME_COLLECTIONS.map(async (id) => {
+      const cached = collectionCache.get(id);
+      if (cached && Date.now() - cached.ts < 30 * 60 * 1000) return;
+      try {
+        const data = await tmdb.collection(id);
+        if (data && data.id) collectionCache.set(id, { ts: Date.now(), data });
+      } catch {}
+    })
+  );
+}
 
 function greetingLine() {
   const p = account.active();
@@ -335,105 +478,214 @@ function greetingLine() {
   return { hi: `${hi}, ${who}`, sub, warn: !!st.error, needsAccount: !p || !connected.length };
 }
 
+function homeHeroItems() {
+  const seen = new Set();
+  const out = [];
+  for (const rid of ["trending", "popularTv", "nowPlaying", "popularMovies", "topRated", "topRatedTv", "trendingToday", "anime"]) {
+    const c = railCache.get(rid);
+    for (const it of (c && c.items) || []) {
+      if (!it || !it.key || !it.backdrop || seen.has(it.key)) continue;
+      seen.add(it.key);
+      out.push(it);
+      if (out.length >= 10) return out;
+    }
+  }
+  return out;
+}
+
+function heroTypeLabel(item) {
+  if (item.isAnime) return "Anime";
+  return item.type === "tv" ? "TV Show" : "Movie";
+}
+
+function homeHeroHtml() {
+  if (store.settings.featured === false) return "";
+  const items = homeHeroItems();
+  if (!items.length) return "";
+  registerItems(items);
+  return (
+    `<section class="hero-carousel" aria-roledescription="carousel" aria-label="Featured titles">` +
+    `<div class="hero-track" id="hero-track">` +
+    items.map((it, i) => {
+      const metaBits = [];
+      if (it.rating) metaBits.push(`<span class="tmdb-tag">TMDB</span><b class="hero-rate">${esc(Number(it.rating).toFixed(1))}</b>`);
+      if (it.year) metaBits.push(`<span>${esc(it.year)}</span>`);
+      metaBits.push(`<span>${esc(heroTypeLabel(it))}</span>`);
+      const logoUrl = store.settings.imageLogos === false ? null : heroLogoCache.get(it.key);
+      return (
+        `<article class="hero-slide" data-key="${esc(it.key)}" style="--hero-img:url('${esc(it.backdrop)}')" aria-label="${esc(it.title)}" aria-hidden="${i === 0 ? "false" : "true"}">` +
+        `<div class="hero-bg" aria-hidden="true"></div><div class="hero-shade" aria-hidden="true"></div>` +
+        `<div class="hero-body">` +
+        (logoUrl
+          ? `<h2 class="hero-title has-logo"><img class="hero-logo" src="${esc(logoUrl)}" alt="${esc(it.title)}"></h2>`
+          : `<h2 class="hero-title">${esc(it.title)}</h2>`) +
+        `<div class="hero-meta">${metaBits.join(`<i aria-hidden="true">•</i>`)}</div>` +
+        `<p class="hero-ov">${esc(it.overview || "")}</p>` +
+        `<div class="hero-actions">` +
+        `<button type="button" class="hero-btn play" data-act="hero-play" data-key="${esc(it.key)}">${icon("play")}<span>Play Now</span></button>` +
+        `<button type="button" class="hero-btn more" data-act="open" data-key="${esc(it.key)}"><span class="hero-i">i</span><span>More Info</span></button>` +
+        `</div></div></article>`
+      );
+    }).join("") +
+    `</div>` +
+    (items.length > 1
+      ? `<div class="hero-dots" role="tablist" aria-label="Choose featured title">${items
+          .map((it, i) => `<button type="button" class="hero-dot${i === 0 ? " active" : ""}" data-hero-dot="${i}" role="tab" aria-label="${esc(it.title)}" aria-selected="${i === 0 ? "true" : "false"}"></button>`)
+          .join("")}</div>`
+      : "") +
+    `</section>`
+  );
+}
+
+function initHeroCarousel() {
+  clearHeroTimer();
+  if (state.tab !== "home") return;
+  const carousel = viewsEl.querySelector(".hero-carousel");
+  if (!carousel) return;
+  const track = carousel.querySelector(".hero-track");
+  const dots = Array.from(carousel.querySelectorAll(".hero-dot"));
+  if (!track || dots.length < 2) return;
+  let idx = 0;
+  const setActive = (i) => {
+    idx = Math.max(0, Math.min(dots.length - 1, i));
+    dots.forEach((d, j) => {
+      d.classList.toggle("active", j === idx);
+      d.setAttribute("aria-selected", j === idx ? "true" : "false");
+    });
+    Array.from(track.children).forEach((s, j) => s.setAttribute("aria-hidden", j === idx ? "false" : "true"));
+  };
+  let scrollTimer = 0;
+  track.addEventListener(
+    "scroll",
+    () => {
+      clearTimeout(scrollTimer);
+      scrollTimer = setTimeout(() => {
+        const i = Math.round(track.scrollLeft / Math.max(1, track.clientWidth));
+        if (i !== idx) setActive(i);
+      }, 90);
+    },
+    { passive: true }
+  );
+  const goTo = (i, smooth = true) => {
+    setActive(i);
+    try {
+      track.scrollTo({ left: idx * track.clientWidth, behavior: smooth ? "smooth" : "auto" });
+    } catch {
+      track.scrollLeft = idx * track.clientWidth;
+    }
+  };
+  const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const restart = () => {
+    clearHeroTimer();
+    if (reduce) return;
+    heroTimer = setInterval(() => {
+      if (state.tab !== "home" || state.menuOpen || (player && player.isOpen) || document.body.classList.contains("modal-open") || document.hidden) return;
+      goTo((idx + 1) % dots.length);
+    }, 8000);
+  };
+  dots.forEach((d, i) =>
+    d.addEventListener("click", () => {
+      goTo(i);
+      restart();
+    })
+  );
+  restart();
+  loadHeroLogos(homeHeroItems());
+}
+
+function homeSub(item) {
+  return `${heroTypeLabel(item)}${item.year ? ` • ${item.year}` : ""}`;
+}
+
+function collectionCardHtml(c) {
+  const src = img(c.backdrop_path, "w780") || img(c.poster_path, "w500");
+  return (
+    `<div class="wcard-wrap"><button type="button" class="wcard collection-card" data-act="open-collection" data-id="${esc(c.id)}" aria-label="${esc(c.name)}">` +
+    `<span class="wthumb"><img loading="lazy" src="${esc(src)}" alt="" onerror="this.style.visibility='hidden'"></span>` +
+    `<span class="wmeta"><span class="wtitle">${esc(c.name)}</span></span></button></div>`
+  );
+}
+
+function homeCategoryHtml(shownIds, grid) {
+  const cat = HOME_CATS.find((c) => c.id === state.homeCat) || HOME_CATS[0];
+  let html =
+    `<div class="home-cats" role="tablist" aria-label="Home categories">` +
+    HOME_CATS.map(
+      (c) =>
+        `<button type="button" role="tab" aria-selected="${c.id === cat.id ? "true" : "false"}" class="home-cat${c.id === cat.id ? " active" : ""}" data-act="home-cat" data-cat="${c.id}">${esc(c.name)}<i class="home-cat-dot" aria-hidden="true"></i></button>`
+    ).join("") +
+    `</div>`;
+  const limit = Math.round(Number(store.settings.carouselLimit) || 20);
+  for (const id of cat.rails) {
+    if (shownIds && !shownIds.has(id)) continue;
+    const c = railCache.get(id);
+    const items = ((c && c.items) || []).slice(0, limit);
+    if (!items.length) continue;
+    html += railHtml(id, items.map((it) => cardHtml(it, { sub: homeSub(it) })).join(""), { title: HOME_RAIL_TITLES[id] || RAIL_TITLES[id] || id, grid, cls: "home-poster-rail" });
+  }
+  return html;
+}
+
 function homeRailsHtml() {
   const s = store.settings;
   const grid = s.viewMode === "grid";
+  const shownIds = new Set(visibleHomeIds());
   const cont = store.continueList();
   const list = store.myList || [];
   const hist = store.historyList();
   const histTop = dedupeHistory(hist);
   const greeting = greetingLine();
+  const limit = Math.max(5, Math.min(40, Math.round(Number(s.carouselLimit) || 20)));
 
   const errorHtml = state.home.error
     ? `<div class="home-error" role="alert"><div class="home-error-text"><b>Some home rows could not load</b><span>${esc(state.home.error)} Check your connection, then try again.</span></div><button type="button" class="btn small primary" data-act="retry-home">${icon("refresh")} Try again</button></div>`
     : "";
-  let html = `<section class="home-head"><div><h1 class="home-hi">${esc(greeting.hi)}</h1><p class="home-sub${greeting.warn ? " warn" : ""}">${esc(greeting.sub)}</p></div>` +
-    `<div class="home-head-actions">${greeting.needsAccount ? `<button type="button" class="btn small primary" data-act="nav" data-tab="account">Connect account</button>` : `<button type="button" class="btn small" data-act="sync-now">${icon("refresh")} Sync now</button>`}<button type="button" class="btn small" data-act="nav" data-tab="discover">${icon("compass")} Browse</button><button type="button" class="btn small" data-act="nav" data-tab="settings">${icon("settings")} Customize</button></div></section>` +
-    errorHtml;
+  let html = homeHeroHtml() + errorHtml;
 
-  // Hero from trending (or the first rail with backdrops).
-  let hero = null;
-  for (const rid of ["trending", "popularTv", "anime", "nowPlaying"]) {
-    const c = railCache.get(rid);
-    const hit = c && (c.items || []).find((i) => i.backdrop);
-    if (hit) {
-      hero = hit;
-      break;
-    }
-  }
-  if (hero) {
-    registerItems([hero]);
-    const rate = hero.rating ? `★ ${hero.rating}` : "";
-    html +=
-      `<section class="hero" style="--hero-img:url('${esc(hero.backdrop)}')">` +
-      `<div class="hero-bg" aria-hidden="true"></div><div class="hero-shade" aria-hidden="true"></div>` +
-      `<div class="hero-body"><div class="hero-kicker">Featured today · ${mediaTypeLabel(hero)}</div><h2 class="hero-title">${esc(hero.title)}</h2>` +
-      `<div class="hero-meta">${[hero.year, rate, hero.isAnime ? "Anime" : hero.type === "tv" ? "TV Series" : "Movie"].filter(Boolean).map((x) => `<span>${esc(x)}</span>`).join("")}</div>` +
-      `<p class="hero-ov">${esc(hero.overview || "")}</p>` +
-      `<div class="hero-actions"><button type="button" class="btn primary big" data-act="hero-play" data-key="${esc(hero.key)}">${icon("play")} Play</button><button type="button" class="btn big" data-act="open" data-key="${esc(hero.key)}">${icon("info")} More info</button><button type="button" class="btn big" data-act="toggle-list" data-key="${esc(hero.key)}">${icon("bookmark")} ${store.inMyList(hero.key) ? "In Bookmarks" : "Bookmark"}</button></div></div></section>`;
+  if (cont.length) {
+    html += railHtml(
+      "continue",
+      cont
+        .slice(0, limit)
+        .map((rec) => {
+          const pct = !rec.nextUp && rec.d > 0 ? Math.round((Number(rec.t) / Number(rec.d)) * 100) : 0;
+          return wideCard({ item: rec.item, act: "resume", key: rec.key, sub: continueSub(rec), pct: rec.nextUp ? 0 : pct, tag: rec.item.type === "tv" ? "TV" : "Movie", chip: { act: "remove-progress", label: "Remove from Continue Watching" } });
+        })
+        .join(""),
+      { title: RAIL_TITLES.continue, grid }
+    );
   }
 
-  const ids = visibleHomeIds();
-  for (const id of ids) {
-    if (id === "continue") {
-      html += cont.length
-        ? railHtml(
-            "continue",
-            cont
-              .map((rec) => {
-                const pct = !rec.nextUp && rec.d > 0 ? Math.round((Number(rec.t) / Number(rec.d)) * 100) : 0;
-                return wideCard({ item: rec.item, act: "resume", key: rec.key, sub: continueSub(rec), pct: rec.nextUp ? 0 : pct, tag: rec.item.type === "tv" ? "TV" : "Movie", chip: { act: "remove-progress", label: "Remove from Continue Watching" } });
-              })
-              .join(""),
-            { title: RAIL_TITLES.continue, side: `${cont.length} title${cont.length === 1 ? "" : "s"}`, grid }
-          )
-        : railHtml(
-            "continue",
-            emptyRailCard(
-              "Nothing in progress yet",
-              greeting.needsAccount ? "Connect Catflix or MeowTV and your unfinished titles appear here from your account." : "Start a movie or episode; your position is saved here and to your connected accounts.",
-              greeting.needsAccount ? "Connect account" : "Open home",
-              greeting.needsAccount ? "nav-account" : "nav-home",
-              "play"
-            ),
-            { title: RAIL_TITLES.continue }
-          );
-      continue;
-    }
-    if (id === "bookmarks") {
-      html += list.length
-        ? railHtml(
-            "bookmarks",
-            list.map((it) => cardHtml(it, { chip: { act: "remove-bookmark", label: "Remove bookmark", icon: icon("bookmark") } })).join(""),
-            { title: RAIL_TITLES.bookmarks, side: `${list.length} title${list.length === 1 ? "" : "s"}`, action: { act: "nav-mylist", label: "See all" }, grid }
-          )
-        : railHtml(
-            "bookmarks",
-            emptyRailCard("No bookmarks yet", greeting.needsAccount ? "Sign in to Catflix or MeowTV to load your bookmarks, or tap Bookmark on any title." : "Tap Bookmark on any movie or show; it is saved here and to your accounts.", "Browse anime", "nav-anime", "bookmark"),
-            { title: RAIL_TITLES.bookmarks }
-          );
-      continue;
-    }
-    if (id === "history") {
-      if (!histTop.length) continue;
-      html += railHtml(
-        "history",
-        histTop
-          .slice(0, 20)
-          .map((h) => {
-            const pct = !h.finished && h.d > 0 ? Math.round((Number(h.t) / Number(h.d)) * 100) : null;
-            const sub = [h.item.type === "tv" ? `S${h.season || 1} E${h.episode || 1}` : "Movie", h.finished ? "Finished" : pct != null ? `${pct}% watched` : "", h.updatedAt ? timeAgo(h.updatedAt) : ""].filter(Boolean).join(" · ");
-            return wideCard({ item: h.item, act: "open", key: h.key || h.item.key, sub, pct, tag: h.finished ? "Finished" : "", chip: { act: "remove-history", label: "Remove from history" }, hkey: h.hkey });
-          })
-          .join(""),
-        { title: RAIL_TITLES.history, side: `${hist.length} entr${hist.length === 1 ? "y" : "ies"}`, action: { act: "nav-mylist-history", label: "See all" }, grid }
-      );
-      continue;
-    }
-    const c = railCache.get(id);
-    const items = (c && c.items) || [];
-    if (!items.length) continue;
-    html += railHtml(id, items.map((it) => cardHtml(it)).join(""), { title: RAIL_TITLES[id] || id, grid });
+  const cols = HOME_COLLECTIONS.map((id) => collectionCache.get(id)).filter(Boolean).map((c) => c.data).slice(0, limit);
+  if (cols.length) {
+    html += railHtml("collections", cols.map(collectionCardHtml).join(""), { title: "Dive Into Entire Universes", grid: false });
+  }
+
+  html += homeCategoryHtml(shownIds, grid);
+
+  if (list.length) {
+    html += railHtml(
+      "bookmarks",
+      list.slice(0, limit).map((it) => cardHtml(it, { chip: { act: "remove-bookmark", label: "Remove bookmark", icon: icon("bookmark") } })).join(""),
+      { title: RAIL_TITLES.bookmarks, grid }
+    );
+  }
+  if (histTop.length) {
+    html += railHtml(
+      "history",
+      histTop
+        .slice(0, limit)
+        .map((h) => {
+          const pct = !h.finished && h.d > 0 ? Math.round((Number(h.t) / Number(h.d)) * 100) : null;
+          const sub = [h.item.type === "tv" ? `S${h.season || 1} E${h.episode || 1}` : "Movie", h.finished ? "Finished" : pct != null ? `${pct}% watched` : "", h.updatedAt ? timeAgo(h.updatedAt) : ""].filter(Boolean).join(" · ");
+          return wideCard({ item: h.item, act: "open", key: h.key || h.item.key, sub, pct, tag: h.finished ? "Finished" : "", chip: { act: "remove-history", label: "Remove from history" }, hkey: h.hkey });
+        })
+        .join(""),
+      { title: RAIL_TITLES.history, grid }
+    );
+  }
+  if (!html.trim()) {
+    html = `<section class="home-blank"><div class="state-card"><div class="state-ico">${icon("tv")}</div><h3>Nothing to show yet</h3><p>${esc(greeting.sub)}</p><div class="row-actions"><button type="button" class="btn primary" data-act="retry-home">Try again</button></div></div></section>`;
   }
   return html;
 }
@@ -441,29 +693,96 @@ function homeRailsHtml() {
 async function renderHome(opts = {}) {
   const token = ++state.home.token;
   renderChrome();
-  const visible = visibleHomeIds();
-  const need = visible.filter((id) => RAIL_FETCH[id]);
-  if (!need.every((id) => railCache.has(id))) {
-    setView(`<section class="view home-view"><div class="state-card"><div class="spinner"></div><p>Loading your home…</p></div></section>`);
+  const need = Object.keys(RAIL_FETCH);
+  if (!need.every((id) => railCache.has(id)) || !HOME_COLLECTIONS.every((id) => collectionCache.has(id))) {
+    setView(`<section class="view home-view home-loading"><div class="spinner"></div></section>`);
   }
   const errors = [];
-  await Promise.all(
-    need.map(async (id) => {
+  await Promise.all([
+    ...need.map(async (id) => {
       try {
         await loadRailItems(id);
       } catch (e) {
         errors.push((e && e.message) || "Network error");
       }
-    })
-  );
+    }),
+    loadCollections(),
+  ]);
   if (token !== state.home.token || state.tab !== "home") return;
   state.home.error = errors.length ? String(errors[0]) : "";
   setView(`<section class="view home-view">${homeRailsHtml()}<div class="footer-space"></div></section>`);
+  initHeroCarousel();
   if (opts.focus) {
-    const el = viewsEl.querySelector(opts.focus) || viewsEl.querySelector('.home-head .btn, [data-act="hero-play"], .card');
+    const el = viewsEl.querySelector(opts.focus) || viewsEl.querySelector('[data-act="hero-play"], .card, .brand-pill');
     if (el) spatial.focus(el, { scroll: false, instant: true });
   }
   if (!opts.focus) applyPendingRestore();
+}
+
+// ---------------------------------------------------------------------------
+// Collections (old ZStream sheet: title, sort pills, overview, 3-up poster grid)
+// ---------------------------------------------------------------------------
+
+function collectionParts() {
+  const c = state.collection;
+  const parts = ((c && c.data && c.data.parts) || []).slice();
+  if (c && c.sort === "rating") parts.sort((a, b) => (b.vote_average || 0) - (a.vote_average || 0));
+  else parts.sort((a, b) => String(a.release_date || "9999").localeCompare(String(b.release_date || "9999")));
+  return parts;
+}
+
+function collectionSheetHtml() {
+  const c = state.collection;
+  const close = `<button type="button" class="collection-close" data-act="close-collection" aria-label="Close">${icon("close")}</button>`;
+  if (!c) return `<section class="view page collection-view"><div class="collection-sheet">${close}</div></section>`;
+  if (c.error && !c.data)
+    return (
+      `<section class="view page collection-view"><div class="collection-sheet">${close}<h1 class="collection-title">Collection</h1>` +
+      `<div class="state-card"><div class="state-ico">${icon("bookmark")}</div><h3>Could not load this collection</h3><p>${esc(c.error)}</p><div class="row-actions"><button type="button" class="btn primary" data-act="collection-retry">${icon("refresh")} Try again</button></div></div></div></section>`
+    );
+  if (!c.data)
+    return `<section class="view page collection-view"><div class="collection-sheet">${close}<div class="collection-loading"><div class="spinner"></div></div></div></section>`;
+  const data = c.data;
+  const parts = collectionParts();
+  const items = parts.map((p) => normalizeItem({ ...p, media_type: "movie" }, "movie")).filter(Boolean);
+  registerItems(items);
+  const cards = items.map((it) => cardHtml(it, { sub: it.year ? String(it.year) : "" })).join("");
+  const sort = c.sort === "rating" ? "rating" : "release";
+  return (
+    `<section class="view page collection-view"><div class="collection-sheet">${close}` +
+    `<h1 class="collection-title">${esc(data.name || "Collection")}</h1>` +
+    `<div class="collection-meta"><span>${parts.length} movie${parts.length === 1 ? "" : "s"}</span>` +
+    `<button type="button" class="collection-bookmark" data-act="collection-bookmark">${icon("bookmark")}<span>Bookmark all</span></button></div>` +
+    `<div class="collection-sort"><span>Sort by:</span>` +
+    `<button type="button" class="collection-sort-btn${sort === "release" ? " active" : ""}" data-act="collection-sort" data-sort="release">Release</button>` +
+    `<button type="button" class="collection-sort-btn${sort === "rating" ? " active" : ""}" data-act="collection-sort" data-sort="rating">Rating</button></div>` +
+    (data.overview ? `<p class="collection-ov">${esc(data.overview)}</p>` : "") +
+    `<div class="poster-grid collection-grid">${cards}</div>` +
+    `</div></section>`
+  );
+}
+
+function renderCollection() {
+  setView(collectionSheetHtml());
+  applyPendingRestore();
+}
+
+async function loadCollection() {
+  const c = state.collection;
+  if (!c) return;
+  const token = c.token;
+  if (!c.data) {
+    try {
+      const data = await tmdb.collection(c.id);
+      if (!state.collection || state.collection.token !== token) return;
+      c.data = data;
+      if (data && data.id) collectionCache.set(c.id, { ts: Date.now(), data });
+    } catch (e) {
+      if (!state.collection || state.collection.token !== token) return;
+      c.error = (e && e.message) || "Network error";
+    }
+  }
+  if (state.tab === "collection" && state.collection && state.collection.token === token) renderCollection();
 }
 
 // ---------------------------------------------------------------------------
@@ -976,8 +1295,10 @@ async function openDetail(item) {
   }
   const token = ++state.detailToken;
   state.tab = "detail";
+  state.menuOpen = false;
   state.detail = { item, loading: true, token, season: 1, seasons: [], episodes: [], epShown: 24, loadingEpisodes: false, episodesError: "", data: null, error: "", miruro: null, focusPending: true };
   mainEl.scrollTop = 0;
+  window.scrollTo(0, 0);
   renderChrome();
   renderDetail();
   try {
@@ -1009,6 +1330,23 @@ async function openDetail(item) {
         /* keep the empty cast row hidden */
       }
       if (token !== state.detailToken) return;
+    }
+    full.releaseDate = dateStr;
+    full.language = String(d.original_language || "").toUpperCase();
+    full.cert = detailCert(item.type, d);
+    full.seasonTotal = Array.isArray(d.seasons) ? d.seasons.length : Number(d.number_of_seasons) || 0;
+    full.collection = item.type === "movie" && d.belongs_to_collection && d.belongs_to_collection.id ? { id: d.belongs_to_collection.id, name: d.belongs_to_collection.name || "Collection" } : null;
+    full.logoUrl = "";
+    if (store.settings.imageLogos !== false) {
+      try {
+        const imgs = await tmdb.images(item.type, item.id);
+        if (token !== state.detailToken) return;
+        const logos = (imgs && imgs.logos) || [];
+        const pick = logos.find((l) => l && l.iso_639_1 === "en") || logos.find((l) => l && !l.iso_639_1) || logos[0];
+        full.logoUrl = pick && pick.file_path ? img(pick.file_path, "w500") : "";
+      } catch (_) {
+        full.logoUrl = "";
+      }
     }
     full.recs = (((d.recommendations && d.recommendations.results) || []).map((r) => normalizeItem(r, item.type)).filter(Boolean)).slice(0, 14);
     registerItems(full.recs);
@@ -1071,17 +1409,55 @@ function detailPlayTarget(d) {
   return { season: 0, episode: 0, startAt: 0, label: "Play movie" };
 }
 
+function detailCert(type, d) {
+  try {
+    if (type === "movie") {
+      const list = (d && d.release_dates && d.release_dates.results) || [];
+      const us = list.find((x) => x && x.iso_3166_1 === "US") || list[0];
+      const cert = us && (us.release_dates || []).map((r) => r && r.certification).find((c) => c && String(c).trim());
+      return cert ? String(cert).trim() : "—";
+    }
+    const list = (d && d.content_ratings && d.content_ratings.results) || [];
+    const us = list.find((x) => x && x.iso_3166_1 === "US") || list[0];
+    return us && us.rating ? String(us.rating) : "—";
+  } catch {
+    return "—";
+  }
+}
+
+function detailHistoryItem(item) {
+  const out = {};
+  for (const k of ["key", "source", "id", "type", "title", "poster", "backdrop", "year", "rating", "isAnime", "overview", "genres", "runtime"]) {
+    if (item[k] !== undefined) out[k] = item[k];
+  }
+  return out;
+}
+
+function detailWatched(item, d) {
+  if (!item || !d) return false;
+  if (item.type === "tv") {
+    const eps = d.episodes || [];
+    return eps.length > 0 && eps.every((e) => store.isWatched(item.key, d.season, e.number));
+  }
+  const h = store.getHistory(`${item.key}|s0e0`);
+  return !!(h && h.finished);
+}
+
+function detailCloseBtn() {
+  return `<button type="button" class="od-close" data-act="detail-back" aria-label="Close">${icon("close")}</button>`;
+}
+
 function renderDetail() {
   const d = state.detail;
   if (!d || state.tab !== "detail") return;
   if (d.loading) {
-    setView(`<section class="view detail-view"><div class="state-card"><div class="spinner"></div><p>Loading title…</p></div></section>`);
+    setView(`<section class="view detail-view od-view"><div class="od-sheet od-sheet-plain">${detailCloseBtn()}<div class="state-card"><div class="spinner"></div><p>Loading title…</p></div></div></section>`);
     return;
   }
   if (d.error) {
     setView(
-      `<section class="view detail-view"><div class="detail-top"><button type="button" class="btn small" data-act="detail-back">${icon("back")} Back</button></div>` +
-        `<div class="state-card"><div class="state-ico">${icon("info")}</div><h3>Could not open this title</h3><p>${esc(d.error)}</p><div class="row-actions"><button type="button" class="btn" data-act="detail-back">Back</button><button type="button" class="btn primary" data-act="detail-retry">${icon("refresh")} Try again</button></div></div></section>`
+      `<section class="view detail-view od-view"><div class="od-sheet od-sheet-plain">${detailCloseBtn()}` +
+        `<div class="state-card"><div class="state-ico">${icon("info")}</div><h3>Could not open this title</h3><p>${esc(d.error)}</p><div class="row-actions"><button type="button" class="btn" data-act="detail-back">Back</button><button type="button" class="btn primary" data-act="detail-retry">${icon("refresh")} Try again</button></div></div></div></section>`
     );
     if (d.focusPending) {
       d.focusPending = false;
@@ -1091,107 +1467,107 @@ function renderDetail() {
     return;
   }
   const item = d.item;
-  const saved = store.getProgress(item.key);
-  const target = detailPlayTarget(d);
   const inList = store.inMyList(item.key);
-  const meta = [item.year, item.type === "tv" ? "TV Series" : "Movie", item.rating ? `★ ${item.rating}` : "", item.isAnime ? "Anime" : "", runtimeText(item.runtime), item.type === "tv" && d.seasons.length ? `${d.seasons.length} season${d.seasons.length === 1 ? "" : "s"}` : ""].filter(Boolean);
+  const watched = detailWatched(item, d);
+  const genres = Array.isArray(item.genres) ? item.genres : [];
+  const genresHtml = genres.length
+    ? `<div class="od-chips">${genres
+        .slice(0, 8)
+        .map((g) => {
+          const gid = g && typeof g === "object" ? g.id : 0;
+          const gname = g && typeof g === "object" ? g.name : g;
+          return gid
+            ? `<button type="button" class="od-chip genre-link" data-act="genre-browse" data-genre-id="${gid}" data-genre-name="${esc(gname)}" aria-label="Browse ${esc(gname)} titles">${esc(gname)}</button>`
+            : `<span class="od-chip">${esc(gname)}</span>`;
+        })
+        .join("")}</div>`
+    : "";
 
-  let heroMeta = "";
-  if (saved && (saved.t > 10 || saved.nextUp)) {
-    heroMeta = `<div class="detail-resume">${icon("clock")} <span>${esc(saved.nextUp ? `Next up: S${saved.season || 1} E${saved.episode || 1}` : item.type === "tv" ? `You stopped at S${saved.season || 1} E${saved.episode || 1} · ${fmtTime(saved.t)}${saved.d > 0 ? ` of ${fmtTime(saved.d)}` : ""}` : `${fmtTime(saved.t)}${saved.d > 0 ? ` of ${fmtTime(saved.d)}` : ""} watched`)}</span></div>`;
-  }
+  const metaBits = [];
+  metaBits.push(`<span class="tmdb-tag">TMDB</span>` + (item.rating ? `<b>${esc(Number(item.rating).toFixed(1))}</b>` : ""));
+  if (item.year) metaBits.push(`<span>${esc(item.year)}</span>`);
+  const metaHtml = `<div class="od-meta">${metaBits.join(`<span class="od-dot" aria-hidden="true">•</span>`)}</div>`;
+
+  const dateStr = item.releaseDate || (item.year ? String(item.year) : "");
+  const facts =
+    item.type === "tv"
+      ? [["Seasons", String(item.seasonTotal || (d.seasons && d.seasons.length) || "—")], ["Release date", dateStr || "—"], ["Language", item.language || "—"], ["Rating", item.cert || "—"]]
+      : [["Runtime", item.runtime ? `${Number(item.runtime)} min` : "—"], ["Release date", dateStr || "—"], ["Language", item.language || "—"], ["Rating", item.cert || "—"]];
+  const factsHtml = `<div class="od-facts">${facts.map(([k, v]) => `<div class="od-fact"><span class="od-fact-label">${esc(k)}</span><span class="od-fact-value">${esc(v)}</span></div>`).join("")}</div>`;
+
+  const collHtml = item.collection
+    ? `<button type="button" class="od-collection" data-act="open-collection" data-id="${esc(item.collection.id)}"><span class="od-coll-ico">${icon("film")}</span><span class="od-coll-text"><span class="od-coll-label">Collection</span><span class="od-coll-name">${esc(item.collection.name)}</span></span><span class="od-coll-chev" aria-hidden="true">›</span></button>`
+    : "";
 
   let seasonsHtml = "";
-  if (item.type === "tv" && d.seasons.length > 1) {
-    seasonsHtml = `<div class="season-bar"><span class="season-label">Season</span><div class="chips">${d.seasons
-      .map((s) => `<button type="button" class="chip${Number(s.number) === Number(d.season) ? " active" : ""}" data-act="season" data-season="${s.number}">${esc(s.name)}</button>`)
-      .join("")}</div></div>`;
-  } else if (item.type === "tv" && d.seasons.length === 1) {
-    seasonsHtml = `<div class="season-bar"><span class="season-label">${esc(d.seasons[0].name)}</span><span class="season-count">${d.seasons[0].episodeCount} episodes</span></div>`;
-  }
-
-  let epsHtml = "";
   if (item.type === "tv") {
-    if (d.loadingEpisodes) epsHtml = `<div class="ep-loading"><div class="spinner"></div><span>Loading episodes…</span></div>`;
-    else if (d.episodesError) epsHtml = `<div class="ep-loading"><span>${esc(d.episodesError)}</span><button type="button" class="btn small" data-act="season-retry">Try again</button></div>`;
-    else if (!d.episodes.length) epsHtml = `<div class="ep-loading"><span>No episodes listed for this season.</span></div>`;
+    const chips = d.seasons.length
+      ? `<div class="od-season-chips">${d.seasons.map((s) => `<button type="button" class="od-season-chip${Number(s.number) === Number(d.season) ? " active" : ""}" data-act="season" data-season="${s.number}">S${esc(s.number)}</button>`).join("")}</div>`
+      : "";
+    let epsBody = "";
+    if (d.loadingEpisodes) epsBody = `<div class="od-empty">Loading episodes…</div>`;
+    else if (d.episodesError) epsBody = `<div class="od-empty">${esc(d.episodesError)}</div><button type="button" class="od-more" data-act="season-retry">Try again</button>`;
+    else if (!d.episodes.length) epsBody = `<div class="od-empty">No episodes listed for this season.</div>`;
     else {
-      const compact = !!store.settings.compactEpisodes;
       const list = d.episodes.slice(0, d.epShown);
-      if (compact) {
-        epsHtml =
-          `<div class="ep-grid">` +
-          list
-            .map((e) => {
-              const watched = store.isWatched(item.key, d.season, e.number);
-              const cur = saved && Number(saved.season) === Number(d.season) && Number(saved.episode) === e.number && !saved.nextUp;
-              return `<button type="button" class="ep-cell${watched ? " watched" : ""}${cur ? " active" : ""}" data-act="episode" data-season="${d.season}" data-episode="${e.number}" aria-label="Episode ${e.number}${e.title ? `: ${esc(e.title)}` : ""}">${e.number}${watched ? `<i>✓</i>` : ""}</button>`;
-            })
-            .join("") +
-          `</div>`;
-      } else {
-        epsHtml =
-          `<div class="ep-list">` +
-          list
-            .map((e) => {
-              const watched = store.isWatched(item.key, d.season, e.number);
-              const cur = saved && Number(saved.season) === Number(d.season) && Number(saved.episode) === e.number && !saved.nextUp;
-              return (
-                `<button type="button" class="ep-row${cur ? " active" : ""}" data-act="episode" data-season="${d.season}" data-episode="${e.number}">` +
-                `<span class="ep-thumb">${e.still ? `<img loading="lazy" src="${esc(e.still)}" alt="">` : `<span class="ep-thumb-ph">${e.number}</span>`}${cur ? `<span class="ep-now">Now</span>` : watched ? `<span class="ep-seen">✓</span>` : ""}<span class="ep-play">${icon("play")}</span></span>` +
-                `<span class="ep-info"><span class="ep-title"><b>Episode ${e.number}</b>${e.title ? ` · ${esc(e.title)}` : ""}</span><span class="ep-sub">${[e.air_date, runtimeText(e.runtime), watched ? "Watched" : ""].filter(Boolean).map((x) => esc(x)).join(" · ")}</span>${e.overview ? `<span class="ep-ov">${esc(e.overview)}</span>` : ""}</span></button>`
-              );
-            })
-            .join("") +
-          `</div>` +
-          (d.episodes.length > d.epShown ? `<div class="row-actions"><button type="button" class="btn" data-act="more-episodes">Show more episodes (${d.episodes.length - d.epShown} left)</button></div>` : "");
-      }
+      epsBody =
+        `<div class="od-ep-list">` +
+        list
+          .map((e) => {
+            const seen = store.isWatched(item.key, d.season, e.number);
+            return (
+              `<button type="button" class="od-ep${seen ? " is-watched" : ""}" data-act="episode" data-season="${d.season}" data-episode="${e.number}" aria-label="Episode ${e.number}${e.title ? `: ${esc(e.title)}` : ""}">` +
+              `<span class="od-ep-thumb">${e.still ? `<img loading="lazy" src="${esc(e.still)}" alt="">` : ""}<b>E${esc(e.number)}</b></span>` +
+              `<span class="od-ep-info"><span class="od-ep-title">Episode ${esc(e.number)}</span>${e.title ? `<span class="od-ep-sub">${esc(e.title)}</span>` : ""}</span></button>`
+            );
+          })
+          .join("") +
+        `</div>` +
+        (d.episodes.length > d.epShown ? `<button type="button" class="od-more" data-act="more-episodes">Show more episodes</button>` : "");
     }
+    seasonsHtml = `<h2 class="od-sec-title od-seasons-first">Seasons</h2>${chips}<h2 class="od-sec-title">Episodes</h2>${epsBody}`;
   }
 
   const cast = Array.isArray(item.cast) ? item.cast : [];
   const castHtml = cast.length
-    ? `<section class="detail-sec"><div class="detail-sec-head"><h2>Cast</h2><span>Tap a name for more titles</span></div><div class="cast-rail">` +
+    ? `<h2 class="od-sec-title">Cast</h2><div class="od-cast">` +
       cast
         .map(
           (c) =>
-            `<button type="button" class="cast-card" data-act="person-open" data-person="${c.id}" data-name="${esc(c.name)}">` +
-            `<span class="cast-ava"><i>${esc(c.name.charAt(0).toUpperCase())}</i>${c.profile ? `<img loading="lazy" src="${esc(c.profile)}" alt="" onerror="this.style.display='none'">` : ""}</span>` +
-            `<span class="cast-name">${esc(c.name)}</span>${c.character ? `<span class="cast-role">${esc(c.character)}</span>` : ""}</button>`
+            `<button type="button" class="od-cast-item" data-act="person-open" data-person="${esc(c.id)}" data-name="${esc(c.name)}">` +
+            `<span class="od-cast-ava"><i>${esc(String(c.name || "?").charAt(0).toUpperCase())}</i>${c.profile ? `<img loading="lazy" src="${esc(c.profile)}" alt="" onerror="this.style.display='none'">` : ""}</span>` +
+            `<span class="od-cast-name">${esc(c.name)}</span>${c.character ? `<span class="od-cast-role">${esc(c.character)}</span>` : ""}</button>`
         )
         .join("") +
-      `</div></section>`
+      `</div>`
     : "";
   const recs = Array.isArray(item.recs) ? item.recs : [];
-  const recsHtml = recs.length ? railHtml("detail-recs", recs.map((it) => cardHtml(it)).join(""), { title: "More like this", side: "Recommended by TMDB" }) : "";
+  const recsHtml = recs.length ? `<h2 class="od-sec-title">Similar</h2><div class="od-similar-rail">${recs.map((it) => cardHtml(it)).join("")}</div>` : "";
 
   setView(
-    `<section class="view detail-view">` +
-      `<div class="detail-top"><button type="button" class="btn small" data-act="detail-back">${icon("back")} Back</button></div>` +
-      `<div class="detail-hero" style="--detail-img:url('${esc(item.backdrop || item.poster || "")}')">` +
-      `<div class="detail-bg" aria-hidden="true"></div><div class="detail-shade" aria-hidden="true"></div>` +
-      `<div class="detail-main"><div class="detail-poster"><img src="${esc(item.poster || placeholderPoster(item.title))}" alt=""></div>` +
-      `<div class="detail-info"><h1 class="detail-title">${esc(item.title)}</h1>` +
-      `<div class="detail-meta">${meta.map((m) => `<span>${esc(m)}</span>`).join("")}</div>` +
-      (item.genres && item.genres.length
-        ? `<div class="chips genres">${item.genres
-            .slice(0, 6)
-            .map((g) => {
-              const gid = g && typeof g === "object" ? g.id : 0;
-              const gname = g && typeof g === "object" ? g.name : g;
-              return gid
-                ? `<button type="button" class="chip genre-link" data-act="genre-browse" data-genre-id="${gid}" data-genre-name="${esc(gname)}" aria-label="Browse ${esc(gname)} titles">${esc(gname)}</button>`
-                : `<span class="chip static">${esc(gname)}</span>`;
-            })
-            .join("")}</div>`
-        : "") +
-      `<p class="detail-ov">${esc(item.overview || "No overview is available for this title.")}</p>` +
-      `<div class="detail-actions"><button type="button" class="btn primary big" data-act="detail-play">${icon("play")} ${esc(target.label)}</button>` +
-      `<button type="button" class="btn big${inList ? " is-on" : ""}" data-act="toggle-list" data-key="${esc(item.key)}">${icon("bookmark")} ${inList ? "In Bookmarks" : "Bookmark"}</button></div>` +
-      heroMeta +
-      `<div class="detail-note" id="detail-miruro">${item.isAnime ? `<span>Checking Miruro…</span>` : `<span>${esc(sourceLine(item))}</span>`}</div>` +
+    `<section class="view detail-view od-view" style="--detail-img:url('${esc(item.backdrop || item.poster || "")}')">` +
+      `<div class="od-backdrop" aria-hidden="true"></div>` +
+      `<div class="od-sheet">` +
+      `<div class="od-hero"><div class="od-hero-bg" aria-hidden="true"></div><div class="od-hero-shade" aria-hidden="true"></div>${detailCloseBtn()}` +
+      `<div class="od-hero-body">` +
+      (item.logoUrl ? `<h1 class="od-title has-logo"><img class="od-logo" src="${esc(item.logoUrl)}" alt="${esc(item.title)}"></h1>` : `<h1 class="od-title">${esc(item.title)}</h1>`) +
+      metaHtml +
+      `<div class="od-actions">` +
+      `<button type="button" class="od-play" data-act="detail-play">${icon("play")}<span>Play</span></button>` +
+      `<button type="button" class="od-round" data-act="detail-share" aria-label="Share" title="Share">${icon("share")}</button>` +
+      `<button type="button" class="od-round${inList ? " is-on" : ""}" data-act="toggle-list" data-key="${esc(item.key)}" aria-label="${inList ? "Remove from Bookmarks" : "Add to Bookmarks"}" title="${inList ? "Remove from Bookmarks" : "Add to Bookmarks"}">${icon("bookmark")}</button>` +
+      `<button type="button" class="od-round${watched ? " is-on" : ""}" data-act="detail-watched" aria-label="${watched ? "Mark as not watched" : "Mark as watched"}" title="${watched ? "Mark as not watched" : "Mark as watched"}">${icon("eye")}</button>` +
       `</div></div></div>` +
-      `<div class="detail-body">${seasonsHtml}${epsHtml}${castHtml}${recsHtml}</div><div class="footer-space"></div></section>`
+      `<div class="od-content">` +
+      (item.overview ? `<p class="od-ov">${esc(item.overview)}</p>` : "") +
+      genresHtml +
+      factsHtml +
+      collHtml +
+      seasonsHtml +
+      castHtml +
+      recsHtml +
+      `<div class="footer-space"></div>` +
+      `</div></div></section>`
   );
   if (d.focusPending) {
     d.focusPending = false;
@@ -1203,7 +1579,7 @@ function renderDetail() {
 function sourceLine(item) {
   const ids = sourcePlan({ ...item, source: "tmdb" });
   const names = { miruro: "Miruro", meowtv: "MeowTV", catflix: "Catflix" };
-  if (!ids.length) return "No sites are turned on in Settings › Sources & picture.";
+  if (!ids.length) return "No sites are turned on in Settings › Connections.";
   return `Sources checked in order: ${ids.map((id) => names[id]).join(" → ")}`;
 }
 
@@ -1232,7 +1608,7 @@ function openFinding(item, season, episode) {
   modal.open(
     `<div class="kicker">Finding sources</div><h2 class="modal-title">${esc(item.title)}${item.type === "tv" ? ` · S${season} E${episode}` : ""}</h2>` +
       (rows ? `<div class="find-list" id="find-list">${rows}</div>` : "") +
-      `<p class="modal-status" id="find-note">${sched.length ? "Asking the sites for a working stream." : "No sources are turned on for this title. Turn a site on in Settings › Sources & picture."}</p>` +
+      `<p class="modal-status" id="find-note">${sched.length ? "Asking the sites for a working stream." : "No sources are turned on for this title. Turn a site on in Settings › Connections."}</p>` +
       `<div class="modal-actions"><button type="button" class="btn" data-act="find-cancel">Cancel</button></div>`,
     { kind: "finding", focus: '[data-act="find-cancel"]' }
   );
@@ -1268,7 +1644,7 @@ function failFinding(result) {
       (result && (result.sections || []).length
         ? `<div class="find-list">${result.sections.map((s) => `<div class="find-row ${s.streams && s.streams.length ? "ok" : "err"}"><span class="find-dot"></span><span class="find-name">${esc(s.name || s.id)}</span><span class="find-state">${esc(s.streams && s.streams.length ? `${s.streams.length} streams` : s.error || "No streams")}</span></div>`).join("")}</div>`
         : "") +
-      `<p class="modal-status">Tips: try again in a moment, switch the first site in Settings › Sources & picture, or pick another title.</p>` +
+      `<p class="modal-status">Tips: try again in a moment, switch the first site in Settings › Connections, or pick another title.</p>` +
       `<div class="modal-actions"><button type="button" class="btn" data-act="find-cancel">Close</button><button type="button" class="btn primary" data-act="find-retry">${icon("refresh")} Try again</button></div>`,
     { kind: "finding", focus: '[data-act="find-retry"]' }
   );
@@ -1508,12 +1884,14 @@ const modal = {
 // ---------------------------------------------------------------------------
 
 function go(tab, opts = {}) {
-  const allowed = ["home", "anime", "live", "search", "discover", "mylist", "account", "settings"];
+  const allowed = ["home", "anime", "live", "search", "discover", "mylist", "account", "settings", "collection"];
   if (!allowed.includes(tab)) tab = "home";
   state.tab = tab;
+  state.menuOpen = false;
   if (tab !== "detail") state.detail = null;
   if (tab !== "search") state.search.token++;
   mainEl.scrollTop = 0;
+  window.scrollTo(0, 0);
   spatial.setScope(null);
   renderChrome();
   if (tab === "home") renderHome();
@@ -1526,6 +1904,10 @@ function go(tab, opts = {}) {
   else if (tab === "account") setView(renderAccount(app));
   else if (tab === "settings") setView(renderSettings(app));
   else if (tab === "discover") renderDiscoverPage();
+  else if (tab === "collection") {
+    renderCollection();
+    loadCollection();
+  }
   // Home and Anime render asynchronously and apply the saved scroll/focus after their own render.
   if (tab !== "home" && tab !== "anime") applyPendingRestore();
 }
@@ -1598,6 +1980,7 @@ async function onViewClick(e) {
   switch (act) {
     case "nav": {
       const tab = el.dataset.tab;
+      state.backTo = state.tab === "settings" && tab === "account" ? "settings" : "home";
       if (tab === "search") {
         state.tab = "search";
         go("search");
@@ -1607,6 +1990,53 @@ async function onViewClick(e) {
     case "nav-home":
       go("home");
       break;
+    case "home-cat": {
+      const cat = el.dataset.cat || "movies";
+      if (state.homeCat === cat) break;
+      state.homeCat = cat;
+      renderHome({ focus: `[data-act="home-cat"][data-cat="${cat}"]` });
+      break;
+    }
+    case "open-collection": {
+      const id = Number(el.dataset.id) || 0;
+      if (!id) break;
+      const cached = collectionCache.get(id);
+      state.collection = { id, data: (cached && cached.data) || null, sort: "release", error: "", token: ((state.collection && state.collection.token) || 0) + 1 };
+      state.menuOpen = false;
+      go("collection");
+      break;
+    }
+    case "close-collection":
+      if (state.tab === "collection") go("home");
+      break;
+    case "collection-retry":
+      if (state.collection) {
+        state.collection.error = "";
+        renderCollection();
+        loadCollection();
+      }
+      break;
+    case "collection-sort":
+      if (state.collection) {
+        state.collection.sort = el.dataset.sort === "rating" ? "rating" : "release";
+        renderCollection();
+        const btn = viewsEl.querySelector(`[data-act="collection-sort"][data-sort="${state.collection.sort}"]`);
+        if (btn) spatial.focus(btn, { instant: true });
+      }
+      break;
+    case "collection-bookmark": {
+      const parts = collectionParts();
+      let added = 0;
+      for (const p of parts) {
+        const it = normalizeItem({ ...p, media_type: "movie" }, "movie");
+        if (!it || store.myList.some((x) => x.key === it.key)) continue;
+        store.toggleMyList(it);
+        added++;
+      }
+      toast(added ? `Added ${added} title${added === 1 ? "" : "s"} to Bookmarks` : "All titles are already in Bookmarks");
+      renderCollection();
+      break;
+    }
     case "nav-anime":
       go("anime");
       break;
@@ -1753,6 +2183,7 @@ async function onViewClick(e) {
       break;
     case "retry-home":
       railCache.clear();
+      collectionCache.clear();
       state.home.error = "";
       renderHome({ focus: '[data-act="hero-play"], [data-act="retry-home"], .home-head .btn, .card' });
       break;
@@ -1772,6 +2203,54 @@ async function onViewClick(e) {
       startPlayback({ item: d.item, season: t.season, episode: t.episode, startAt: t.startAt });
       break;
     }
+    case "detail-share": {
+      const d = state.detail;
+      if (!d || !d.item) break;
+      const text = `${d.item.title}${d.item.year ? ` (${d.item.year})` : ""}`;
+      try {
+        if (navigator.share) await navigator.share({ title: text, text });
+        else if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          toast("Copied title name");
+        } else toast(text);
+      } catch (err) {
+        if (!err || err.name !== "AbortError") toast(text);
+      }
+      break;
+    }
+    case "detail-watched": {
+      const d = state.detail;
+      if (!d || !d.item) break;
+      const item = d.item;
+      if (item.type === "tv") {
+        const eps = d.episodes || [];
+        if (!eps.length) {
+          toast("Episodes are still loading");
+          break;
+        }
+        const allSeen = eps.every((e) => store.isWatched(item.key, d.season, e.number));
+        for (const e of eps) {
+          const hkey = `${item.key}|s${d.season}e${e.number}`;
+          if (allSeen) store.removeHistory(hkey);
+          else store.recordHistory({ hkey, key: item.key, item: detailHistoryItem(item), season: Number(d.season) || 1, episode: Number(e.number) || 1, episodeTitle: e.title || "", t: 0, d: 0, finished: true });
+        }
+        toast(allSeen ? "Marked this season as not watched" : "Marked this season as watched");
+        renderDetail();
+      } else {
+        const hkey = `${item.key}|s0e0`;
+        const cur = store.getHistory(hkey);
+        if (cur && cur.finished) {
+          store.removeHistory(hkey);
+          toast("Marked as not watched");
+        } else {
+          store.recordHistory({ hkey, key: item.key, item: detailHistoryItem(item), season: 0, episode: 0, episodeTitle: "", t: 0, d: 0, finished: true });
+          store.setProgress(item.key, { done: true });
+          toast("Marked as watched");
+        }
+        renderDetail();
+      }
+      break;
+    }
     case "season": {
       const d = state.detail;
       if (!d) break;
@@ -1788,7 +2267,7 @@ async function onViewClick(e) {
       if (!d) break;
       d.epShown = (d.epShown || 24) + 24;
       renderDetail();
-      const rows = $$(".detail-view .ep-row");
+      const rows = $$(".detail-view .od-ep");
       const target = rows[Math.max(0, d.epShown - 24)] || viewsEl.querySelector('[data-act="more-episodes"]');
       if (target) spatial.focus(target, { instant: true });
       break;
@@ -1913,12 +2392,45 @@ function bindEvents() {
   topbarEl.addEventListener("click", (e) => {
     const el = e.target.closest("[data-act]");
     if (!el) return;
-    if (el.dataset.act === "nav") go(el.dataset.tab);
+    const act = el.dataset.act;
+    if (act === "nav") go(el.dataset.tab);
+    else if (act === "menu-toggle") {
+      state.menuOpen = !state.menuOpen;
+      renderChrome();
+    } else if (act === "page-back") {
+      state.menuOpen = false;
+      const target = state.tab === "account" && state.backTo === "settings" ? "settings" : "home";
+      state.backTo = "home";
+      go(target);
+    }
   });
-  bottomnavEl.addEventListener("click", (e) => {
-    const el = e.target.closest("[data-act]");
-    if (!el) return;
-    if (el.dataset.act === "nav") go(el.dataset.tab);
+  if (menuRoot) {
+    menuRoot.addEventListener("click", (e) => {
+      const el = e.target.closest("[data-act]");
+      if (!el) return;
+      const act = el.dataset.act;
+      if (act === "menu-close") {
+        state.menuOpen = false;
+        renderChrome();
+      } else if (act === "menu-go") {
+        const id = el.dataset.menu;
+        state.menuOpen = false;
+        state.backTo = "home";
+        if (id === "mylist-history") {
+          state.mylistTab = "history";
+          go("mylist");
+        } else if (id === "mylist") {
+          state.mylistTab = "bookmarks";
+          go("mylist");
+        } else go(id);
+      }
+    });
+  }
+  window.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && state.menuOpen) {
+      state.menuOpen = false;
+      renderChrome();
+    }
   });
   viewsEl.addEventListener("click", onViewClick);
   viewsEl.addEventListener(
@@ -2064,16 +2576,52 @@ function bindEvents() {
   });
 }
 
+const PHONE_VIEWPORT = "width=device-width, initial-scale=1, viewport-fit=cover";
+// TV keeps the normal device-width viewport; css/tv.css scales every size with
+// --u = 100vw / 960, so the 960-unit canvas always fills the whole panel (720p, 1080p, 4K).
+const TV_VIEWPORT = "width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no";
+
 function detectTv() {
   try {
+    const q = new URLSearchParams(location.search);
+    if (q.get("tv") === "1") return true;
+    if (q.get("tv") === "0") return false;
+  } catch {}
+  try {
+    const forced = localStorage.getItem("ys.tv");
+    if (forced === "1") return true;
+    if (forced === "0") return false;
+  } catch {}
+  try {
     const bridge = window.YahStreamDevice || window.ZStreamDevice;
-    if (bridge && typeof bridge.isTelevision === "function") return !!bridge.isTelevision();
+    if (bridge && typeof bridge.isTelevision === "function" && bridge.isTelevision()) return true;
+  } catch {}
+  try {
+    const ua = navigator.userAgent || "";
+    if (/Android ?TV|Google ?TV|GoogleTV|BRAVIA|AFT[A-Z]|SmartTV|Smart-TV|Tizen|Web0S|HbbTV|Large Screen/i.test(ua)) return true;
+  } catch {}
+  // TV boxes and TV browsers with no leanback flag and no touch: a big, wide, hover-less screen.
+  try {
+    const mq = (s) => !!(window.matchMedia && window.matchMedia(s).matches);
+    const noTouch = (navigator.maxTouchPoints || 0) === 0 && !("ontouchstart" in window);
+    const wide = Math.max(window.innerWidth || 0, screen.width || 0) >= 640;
+    const ratio = (window.innerWidth || 1) / Math.max(1, window.innerHeight || 1);
+    if (noTouch && mq("(hover: none)") && !mq("(pointer: fine)") && wide && ratio >= 1.4) return true;
   } catch {}
   return false;
 }
 
+function applyTvViewport(isTv) {
+  const meta = document.querySelector('meta[name="viewport"]');
+  if (!meta) return;
+  const want = isTv ? TV_VIEWPORT : PHONE_VIEWPORT;
+  if (meta.getAttribute("content") !== want) meta.setAttribute("content", want);
+}
+
 function boot() {
-  document.documentElement.classList.toggle("tv", detectTv());
+  const isTv = detectTv();
+  document.documentElement.classList.toggle("tv", isTv);
+  applyTvViewport(isTv);
   applyTheme();
   applySubtitleStyle();
   spatial.init();
@@ -2130,7 +2678,9 @@ window.__ys = {
   openDetail,
   startPlayback,
   version: APP_VERSION,
-  isTv: detectTv(),
+  get isTv() {
+    return document.documentElement.classList.contains("tv");
+  },
 };
 
 if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", boot);

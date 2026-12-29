@@ -96,7 +96,7 @@ export async function fetchUpdateManifest() {
 
 export function startUpdateInstall(u) {
   const bridge = updaterBridge();
-  if (!bridge) return { ok: false, error: "Installing works only in the YahStream Android app. This page can check for updates." };
+  if (!bridge) return { ok: false, error: "Installing works only in the Cinecat Android app. This page can check for updates." };
   if (!u || !u.apkUrl) return { ok: false, error: "No update file is ready." };
   try {
     bridge.downloadAndInstall(String(u.apkUrl), String(u.sha256 || ""), Number(u.versionCode) || 0, Number(u.size) || 0);
