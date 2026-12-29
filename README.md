@@ -139,7 +139,7 @@ The script writes `dist/YahStream.apk` and `dist/update.json`. Defaults are `VER
 
 For browser development, `bun tools/dev_server.mjs` serves the UI with the same local API on `http://127.0.0.1:8787/` (set `ZS_HOST=0.0.0.0` to open it from a TV on the same network).
 
-**Publishing:** push `main`, create a GitHub Release tagged `v2.1.1` with `dist/YahStream.apk` and `dist/update.json` attached, and mark it latest. Installed copies read `https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/update.json`.
+**Publishing:** push `main`, create a GitHub Release tagged `v2.1.1` and mark it latest, then run the **Publish release assets** workflow from the Actions tab (enter the tag) to attach `dist/YahStream.apk` and `dist/update.json` to that release. Installed copies read `https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/update.json`.
 
 ## Project layout
 
