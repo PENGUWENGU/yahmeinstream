@@ -4,3 +4,13 @@ android/keystore/
 # Build intermediates and v4 signature sidecar
 /build/
 *.idsig
+
+# Mobile Agent Testers local runs, decryption keys and temporary files
+/results/
+/results.enc/
+/runs/
+.test_account.md
+test_account.md
+*.enc
+.mat-secrets/
+*_private.pem
