@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-24}"
-VERSION_NAME="${VERSION_NAME:-2.2.0-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.0: TV scaling fixes, old player UI with D-pad top bar and touch seek, JoJo named seasons, theme and accent colors, and automatic update prompts with a stable or experimental choice.}"
+VERSION_CODE="${VERSION_CODE:-25}"
+VERSION_NAME="${VERSION_NAME:-2.2.1-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.1: new YahStream look, Who’s watching screen with Guest, centered search and Browse, Anime rail on Home, colored selection states, fixed poster size, saved anime Sub/Dub choice, correct episode and audio sources, better TV and gamepad controls, progress-bar preview without hover pause, and working upscaler.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.0-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.1-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

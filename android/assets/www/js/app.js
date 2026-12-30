@@ -1,4 +1,4 @@
-// YahStream 2.0: classic Cinecat-style hub for Miruro, MeowTV and Catflix.
+// YahStream 2.0: classic YahStream-style hub for Miruro, MeowTV and Catflix.
 import {
   store,
   esc,
@@ -22,6 +22,7 @@ import { spatial } from "./spatial.js";
 import { Player } from "./player.js";
 import {
   renderAccount,
+  renderProfileGate,
   handleAccountAction,
   renderSettings,
   handleSettingsAction,
@@ -83,6 +84,8 @@ const state = {
   accountUi: null,
   updates: null,
   modalFocus: "",
+  gateOpen: true,
+  gateUi: { edit: null },
 };
 let player = null;
 let renderToken = 0;
@@ -130,10 +133,14 @@ function applyPendingRestore() {
 
 function setView(html) {
   const keep = focusSignature(document.activeElement);
+  const winY = window.scrollY || 0;
+  const mainY = mainEl.scrollTop || 0;
   viewsEl.innerHTML = html;
   requestAnimationFrame(updateRailNavs);
-  // Re-renders (sync merges, settings toggles, season loads) should not drop focus.
+  // Re-renders (sync merges, settings toggles, season loads) should not drop focus or scroll.
   if (keep) restoreFocus(keep);
+  if (Math.abs((window.scrollY || 0) - winY) > 2) window.scrollTo(0, winY);
+  if (mainY && Math.abs((mainEl.scrollTop || 0) - mainY) > 2) mainEl.scrollTop = mainY;
 }
 
 function updateRailNav(wrap) {
@@ -257,11 +264,9 @@ function visibleHomeIds() {
 const MENU_ITEMS = [
   { id: "account", name: "Sync to Cloud", icon: "star", accent: true },
   { divider: true },
-  { id: "settings", name: "Settings", icon: "settings" },
   { id: "mylist-history", name: "Watch History", icon: "clock" },
-  { id: "discover", name: "Browse", icon: "compass" },
-  { id: "anime", name: "Anime", icon: "play" },
   { id: "mylist", name: "My List", icon: "bookmark" },
+  { id: "live", name: "Live TV", icon: "tv" },
 ];
 
 const PAGE_META = {
@@ -337,7 +342,7 @@ function renderMenu() {
 }
 
 function renderChrome() {
-  const isHome = state.tab === "home";
+  const isHome = state.tab === "home" && !state.gateOpen;
   const isDetail = state.tab === "detail" || state.tab === "collection";
   const isDetailSheet = state.tab === "detail";
   const appEl = document.getElementById("app");
@@ -346,21 +351,30 @@ function renderChrome() {
     appEl.classList.toggle("detail-page", isDetail);
   }
   document.body.classList.toggle("home-page", isHome);
+  document.body.classList.toggle("gate-open", !!state.gateOpen);
   if (!isHome) clearHeroTimer();
-  if (isHome) {
+  if (state.gateOpen) {
+    topbarEl.className = "native-gate-bar";
+    topbarEl.innerHTML = "";
+    state.menuOpen = false;
+  } else if (isHome) {
     topbarEl.className = "native-home-bar";
     topbarEl.innerHTML =
-      `<button type="button" class="brand-pill" data-act="nav" data-tab="home" aria-label="Cinecat home">` +
-      `<img class="brand-logo" src="img/cinecat-round.png" alt=""><span class="brand-name">Cinecat</span></button>` +
-      `<div class="home-pills">` +
-      `<button type="button" class="glass-btn menu-btn${state.menuOpen ? " active" : ""}" data-act="menu-toggle" aria-label="Menu" aria-expanded="${state.menuOpen ? "true" : "false"}">${MENU_ICON}${MENU_CHEV}</button>` +
+      `<button type="button" class="brand-pill" data-act="nav" data-tab="home" aria-label="YahStream home">` +
+      `<img class="brand-logo" src="img/skull.svg" alt=""><span class="brand-name">YahStream</span></button>` +
+      `<div class="top-center">` +
+      `<button type="button" class="top-search" data-act="nav" data-tab="search" aria-label="Search movies, TV shows and anime" title="Search">${icon("search")}<span>Search movies, TV shows, anime…</span></button>` +
+      `<button type="button" class="top-browse-btn" data-act="nav" data-tab="discover" aria-label="Browse" title="Browse">${icon("compass")}<span>Browse</span></button>` +
       `</div>` +
-      `<button type="button" class="search-fab" data-act="nav" data-tab="search" aria-label="Search" title="Search">${icon("search")}</button>`;
+      `<div class="home-pills">` +
+      `<button type="button" class="glass-btn top-settings-btn" data-act="nav" data-tab="settings" aria-label="Settings" title="Settings">${icon("settings")}<span class="btn-label">Settings</span></button>` +
+      `<button type="button" class="glass-btn top-menu-btn menu-btn${state.menuOpen ? " active" : ""}" data-act="menu-toggle" aria-label="Account and menu" aria-expanded="${state.menuOpen ? "true" : "false"}" title="Account and menu">${MENU_ICON}<span class="btn-label">Menu</span></button>` +
+      `</div>`;
   } else if (isDetailSheet) {
     topbarEl.className = "native-home-bar detail-home-bar";
     topbarEl.innerHTML =
-      `<button type="button" class="brand-pill" data-act="nav" data-tab="home" aria-label="Cinecat home">` +
-      `<img class="brand-logo" src="img/cinecat-round.png" alt=""><span class="brand-name">Cinecat</span></button>` +
+      `<button type="button" class="brand-pill" data-act="nav" data-tab="home" aria-label="YahStream home">` +
+      `<img class="brand-logo" src="img/skull.svg" alt=""><span class="brand-name">YahStream</span></button>` +
       `<div class="home-pills">` +
       `<button type="button" class="glass-btn menu-btn${state.menuOpen ? " active" : ""}" data-act="menu-toggle" aria-label="Menu" aria-expanded="${state.menuOpen ? "true" : "false"}">${MENU_ICON}${MENU_CHEV}</button>` +
       `</div>`;
@@ -368,7 +382,7 @@ function renderChrome() {
     topbarEl.className = "native-detail-bar";
     topbarEl.innerHTML = "";
   } else {
-    const meta = PAGE_META[state.tab] || { title: "Cinecat" };
+    const meta = PAGE_META[state.tab] || { title: "YahStream" };
     const title = typeof meta.title === "function" ? meta.title() : meta.title;
     topbarEl.className = "native-inner-bar";
     topbarEl.innerHTML =
@@ -446,7 +460,7 @@ const collectionCache = new Map();
 const HOME_CATS = [
   { id: "movies", name: "Movies", rails: ["popularMovies", "nowPlaying", "topRated"] },
   { id: "tv", name: "TV Shows", rails: ["popularTv", "topRatedTv", "trendingToday"] },
-  { id: "editor", name: "Editor Picks", rails: ["trending", "anime", "upcoming"] },
+  { id: "editor", name: "Editor Picks", rails: ["trending", "upcoming"] },
 ];
 const HOME_RAIL_TITLES = {
   popularMovies: "Most Popular",
@@ -675,6 +689,16 @@ function homeRailsHtml() {
   }
 
   html += homeCategoryHtml(shownIds, grid);
+
+  // Anime lives on the home page itself, below the category rows, with no separate tab.
+  const animeRail = ((railCache.get("anime") || {}).items || []).slice(0, limit);
+  if (shownIds.has("anime") && animeRail.length) {
+    html += railHtml(
+      "anime",
+      animeRail.map((it) => cardHtml(it, { sub: homeSub(it) })).join(""),
+      { title: "Anime", grid, cls: "home-poster-rail anime-rail" }
+    );
+  }
 
   if (list.length) {
     html += railHtml(
@@ -1562,6 +1586,13 @@ function renderDetail() {
     : "";
   const recs = Array.isArray(item.recs) ? item.recs : [];
   const recsHtml = recs.length ? `<h2 class="od-sec-title">Similar</h2><div class="od-similar-rail">${recs.map((it) => cardHtml(it)).join("")}</div>` : "";
+  const audioPref = store.settings.miruroAudio === "dub" ? "dub" : "sub";
+  const audioHtml = item.isAnime
+    ? `<div class="od-audio-row"><span class="od-audio-label">${icon("audio")}<span>Audio</span></span><div class="od-audio-seg" role="group" aria-label="Anime audio">` +
+      `<button type="button" class="od-audio-btn${audioPref === "sub" ? " active" : ""}" data-act="anime-audio" data-value="sub" aria-pressed="${audioPref === "sub"}">Sub</button>` +
+      `<button type="button" class="od-audio-btn${audioPref === "dub" ? " active" : ""}" data-act="anime-audio" data-value="dub" aria-pressed="${audioPref === "dub"}">Dub</button>` +
+      `</div><span class="od-audio-note">${audioPref === "dub" ? "English dub" : "Subtitles"} · saved for all anime</span></div>`
+    : "";
 
   setView(
     `<section class="view detail-view od-view" style="--detail-img:url('${esc(item.backdrop || item.poster || "")}')">` +
@@ -1582,6 +1613,7 @@ function renderDetail() {
       genresHtml +
       factsHtml +
       collHtml +
+      audioHtml +
       seasonsHtml +
       castHtml +
       recsHtml +
@@ -1627,7 +1659,7 @@ function openFinding(item, season, episode, seasonName = "") {
   modal.open(
     `<div class="kicker">Finding sources</div><h2 class="modal-title">${esc(item.title)}${item.type === "tv" ? ` · S${season} E${episode}${seasonName ? ` · ${esc(seasonName)}` : ""}` : ""}</h2>` +
       (rows ? `<div class="find-list" id="find-list">${rows}</div>` : "") +
-      `<p class="modal-status" id="find-note">${sched.length ? "Asking the sites for a working stream." : "No sources are turned on for this title. Turn a site on in Settings › Connections."}</p>` +
+      `<p class="modal-status" id="find-note">${sched.length ? (item.isAnime ? `Asking the sites for a working ${store.settings.miruroAudio === "dub" ? "English dub" : "Sub"} stream.` : "Asking the sites for a working stream.") : "No sources are turned on for this title. Turn a site on in Settings › Connections."}</p>` +
       `<div class="modal-actions"><button type="button" class="btn" data-act="find-cancel">Cancel</button></div>`,
     { kind: "finding", focus: '[data-act="find-cancel"]' }
   );
@@ -1909,8 +1941,50 @@ const modal = {
 };
 
 // ---------------------------------------------------------------------------
-// Router + app object
+// Startup profile gate ("Who's watching?") + router + app object
 // ---------------------------------------------------------------------------
+
+function openProfileGate() {
+  state.gateOpen = true;
+  state.gateUi = { edit: null };
+  state.menuOpen = false;
+  document.body.classList.add("gate-open");
+  spatial.setScope(null);
+  renderChrome();
+  viewsEl.innerHTML = renderProfileGate(app);
+  requestAnimationFrame(() => {
+    const first = viewsEl.querySelector(".gate-profile-card, .gate-add-card");
+    if (first) spatial.focus(first, { scroll: false, instant: true });
+  });
+}
+
+/** Verify saved sign-ins and load the active profile's account data. */
+function resumeProfileSession() {
+  const active = account.active();
+  if (!active || !(active.services.catflix || active.services.meowtv)) {
+    sync.reset();
+    return;
+  }
+  account
+    .restore()
+    .then((r) => {
+      if (r && r.expired) {
+        toast("A sign-in expired. Connect that account again.", 4500);
+        renderChrome();
+        if (state.tab === "account") render();
+      }
+      if (account.loggedIn) {
+        sync
+          .syncNow({ silent: true })
+          .then(() => {
+            if (state.tab === "home" || state.tab === "mylist") render();
+            else renderChrome();
+          })
+          .catch(() => {});
+      } else sync.reset();
+    })
+    .catch(() => {});
+}
 
 function go(tab, opts = {}) {
   const allowed = ["home", "anime", "live", "search", "discover", "mylist", "account", "settings", "collection"];
@@ -1976,6 +2050,23 @@ const app = {
   findItem,
   registerItems,
   playerOpen: () => !!(player && player.isOpen),
+  renderGate(focus = "") {
+    if (!state.gateOpen) return;
+    viewsEl.innerHTML = renderProfileGate(app);
+    const el = focus ? viewsEl.querySelector(focus) : viewsEl.querySelector(".gate-profile-card, .gate-add-card");
+    if (el) spatial.focus(el, { scroll: false, instant: true });
+  },
+  enterProfile(profileId) {
+    if (profileId) account.selectProfile(profileId);
+    store.switchScope(account.scopeId());
+    sync.reset();
+    state.gateOpen = false;
+    state.gateUi.edit = null;
+    document.body.classList.remove("gate-open");
+    go("home");
+    resumeProfileSession();
+  },
+  openProfileGate,
   async syncNow(opts = {}) {
     const silent = opts.silent !== false;
     let res = null;
@@ -2104,6 +2195,15 @@ async function onViewClick(e) {
       if (state.tab === "detail" && state.detail) renderDetail();
       else if (state.tab === "home") render({ focus: `[data-act="toggle-list"][data-key="${item.key}"]` });
       else if (state.tab === "mylist") refreshMyList();
+      break;
+    }
+    case "anime-audio": {
+      const want = el.dataset.value === "dub" ? "dub" : "sub";
+      store.settings.miruroAudio = want;
+      store.saveSettings();
+      toast(`Anime audio: ${want === "dub" ? "Dub" : "Sub"} (saved)`);
+      if (state.tab === "detail" && state.detail) renderDetail();
+      else render({ focus: `[data-act="anime-audio"][data-value="${want}"]` });
       break;
     }
     case "resume": {
@@ -2462,6 +2562,11 @@ function bindEvents() {
       renderChrome();
     }
   });
+  window.addEventListener("ys-gamepad-start", () => {
+    if (state.gateOpen || (player && player.isOpen)) return;
+    state.menuOpen = !state.menuOpen;
+    renderChrome();
+  });
   viewsEl.addEventListener("click", onViewClick);
   viewsEl.addEventListener(
     "scroll",
@@ -2538,19 +2643,22 @@ function bindEvents() {
 
   window.addEventListener("keydown", (e) => {
     if (e.key === "Escape" || e.key === "BrowserBack") {
-      if (player && player.isOpen) return;
-      if (state.modal) {
+      // Use the same back stack as the Android TV remote Back button, so
+      // Escape closes an open player sheet or the dock before the player.
+      if (typeof window.__onBack === "function") {
         e.preventDefault();
-        cancelBusyModal();
-        modal.close();
-      } else if (state.tab === "detail") {
-        e.preventDefault();
-        detailBack();
+        window.__onBack();
       }
     }
   });
 
   window.__onBack = () => {
+    if (state.gateOpen) return true;
+    if (state.menuOpen) {
+      state.menuOpen = false;
+      renderChrome();
+      return true;
+    }
     if (player && player.isOpen) return player.handleBack();
     if (state.modal) {
       if (state.modal.kind === "finding") finding.cancelled = true;
@@ -2662,7 +2770,7 @@ function boot() {
   syncAppLayers();
   initUpdates(app);
   bindEvents();
-  go("home");
+  openProfileGate();
 
   // Check for updates by itself (native app only). A new build opens a prompt
   // with Later and Install choices, so the user does not have to visit Settings.
@@ -2678,29 +2786,6 @@ function boot() {
     if (!last || Date.now() - last > 30 * 60 * 1000) setTimeout(autoUpdateCheck, 1000);
   });
 
-  // Verify saved sign-ins and load the active profile's account data.
-  const active = account.active();
-  if (active && (active.services.catflix || active.services.meowtv)) {
-    account
-      .restore()
-      .then((r) => {
-        if (r && r.expired) {
-          toast("A sign-in expired. Connect that account again.", 4500);
-          renderChrome();
-          if (state.tab === "account") render();
-        }
-        if (account.loggedIn) {
-          sync
-            .syncNow({ silent: true })
-            .then(() => {
-              if (state.tab === "home" || state.tab === "mylist") render();
-              else renderChrome();
-            })
-            .catch(() => {});
-        } else sync.reset();
-      })
-      .catch(() => {});
-  }
 }
 
 // Expose a small debug surface for tests.

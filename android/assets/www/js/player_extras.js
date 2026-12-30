@@ -230,6 +230,12 @@ export function installPlayerExtras(Player) {
     v.style.objectFit = fill === "crop" ? "cover" : fill === "stretch" ? "fill" : "contain";
     const br = Number(this._eff("brightness")) || 100;
     v.style.filter = br === 100 ? "" : `brightness(${(br / 100).toFixed(2)})`;
+    // The upscaler canvas sits over the video, so it takes the same look.
+    if (this.upscaler) {
+      if (typeof this.upscaler.setFillMode === "function") this.upscaler.setFillMode(fill);
+      const cv = this.upscaler.canvas;
+      if (cv) cv.style.filter = v.style.filter;
+    }
     const boost = Number(this._eff("volumeBoost")) || 100;
     try {
       if (this.fx && this.fx.setBoost) this.fx.setBoost(boost);
@@ -632,7 +638,7 @@ export function installPlayerExtras(Player) {
   p._partyStatusText = function (st) {
     const party = this._party;
     if (!party) return "";
-    if (party.host) return st && st.guests ? "A guest is connected. Playback follows this window." : "Waiting for guests. Open Cinecat in a second window and join with the code.";
+    if (party.host) return st && st.guests ? "A guest is connected. Playback follows this window." : "Waiting for guests. Open YahStream in a second window and join with the code.";
     return st && st.connected ? "Connected to the host. Playback follows the host." : "Looking for the host…";
   };
 
@@ -701,7 +707,7 @@ export function installPlayerExtras(Player) {
     toast(`Joining Watch Party ${code}…`, 3000);
     setTimeout(() => {
       if (this._party === party && !party.connected) {
-        toast(`No host found for code ${code}. Open Cinecat in a second window on this device and host the party there, or check the code.`, 6000);
+        toast(`No host found for code ${code}. Open YahStream in a second window on this device and host the party there, or check the code.`, 6000);
       }
     }, 3200);
   };

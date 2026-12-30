@@ -69,7 +69,8 @@ export function autoUpscalerMode() {
   if (!mobile && (cores <= 2 || mem <= 2)) tier = "low";
   if (tier === "high") return "detail";
   if (tier === "mid") return "crisp";
-  return mobile ? "smooth" : "sharp";
+  // Low tier still uses a real shader (CAS sharpening). Never map Auto to "off".
+  return "sharp";
 }
 
 export class Upscaler {
@@ -88,6 +89,7 @@ export class Upscaler {
     this.uStrength = null;
     this.mode = "off";
     this.effectiveMode = "off";
+    this.fillMode = "fit";
     this.running = false;
     this._raf = 0;
     this._vfc = 0;
@@ -123,17 +125,7 @@ export class Upscaler {
       this.mode = "off";
       return false;
     }
-    if (mode === "auto") {
-      this.effectiveMode = autoUpscalerMode();
-      // "smooth" in auto mode is plain bilinear: the browser already does that.
-      if (this.effectiveMode === "smooth") {
-        this.mode = "off";
-        this._stopLoop();
-        this.canvas.style.display = "none";
-        this.video.style.opacity = "";
-        return true;
-      }
-    }
+    if (mode === "auto") this.effectiveMode = autoUpscalerMode();
     this.mode = mode;
     this.canvas.style.display = "block";
     this.video.style.opacity = "0";
@@ -141,6 +133,12 @@ export class Upscaler {
     this._draw();
     this._startLoop();
     return true;
+  }
+
+  /** Match the player fill mode (fit, crop, stretch) in the upscaled output. */
+  setFillMode(fill) {
+    this.fillMode = fill === "crop" || fill === "stretch" ? fill : "fit";
+    if (this.active) this._draw();
   }
 
   /** Match the canvas backing store to its CSS box (called on resize/rotate). */
@@ -292,14 +290,25 @@ export class Upscaler {
     gl.uniform1f(this.uStrength, 0.6);
     gl.clearColor(0, 0, 0, 1);
     gl.clear(gl.COLOR_BUFFER_BIT);
-    // Letterbox the frame inside the canvas (object-fit: contain).
+    // Fit, crop (cover) or stretch the frame inside the canvas like the video element.
     const cw = gl.drawingBufferWidth;
     const ch = gl.drawingBufferHeight;
     const va = v.videoWidth / v.videoHeight;
     const ca = cw / Math.max(ch, 1);
     let w;
     let h;
-    if (ca > va) {
+    if (this.fillMode === "stretch") {
+      w = cw;
+      h = ch;
+    } else if (this.fillMode === "crop") {
+      if (ca > va) {
+        w = cw;
+        h = Math.round(cw / va);
+      } else {
+        h = ch;
+        w = Math.round(ch * va);
+      }
+    } else if (ca > va) {
       h = ch;
       w = Math.round(ch * va);
     } else {

@@ -145,6 +145,60 @@ function switchRow(iconName, title, desc, on) {
   );
 }
 
+// Startup "Who's watching?" screen. It shows every profile, an Add profile
+// card for a new local viewer, and a Guest card for watching without an account.
+export function renderProfileGate(app) {
+  const state = app.state || {};
+  const gu = state.gateUi || (state.gateUi = { edit: null });
+  const profiles = account.profiles || [];
+  const activeId = account.activeId;
+  const guest = profiles.find((p) => String(p.name || "").trim().toLowerCase() === "guest");
+  const cards = profiles
+    .map((p) => {
+      const sub = guest && p.id === guest.id ? "Guest · no account needed" : p.services.catflix || p.services.meowtv ? "Connected profile" : "Local profile";
+      return (
+        `<button type="button" class="gate-profile-card${p.id === activeId ? " is-last" : ""}" data-act="gate-pick" data-id="${esc(p.id)}" aria-label="${esc(p.name)}">` +
+        `${avatarHtml(p, 92)}<span class="gp-name">${esc(p.name)}</span><span class="gp-sub">${esc(sub)}</span></button>`
+      );
+    })
+    .join("");
+  const guestCard = guest
+    ? ""
+    : `<button type="button" class="gate-profile-card gate-guest-card" data-act="gate-guest" aria-label="Continue as Guest">` +
+      `<span class="avatar gate-avatar" style="background:linear-gradient(135deg,#7c5cff,#3b82f6)">${icon("user")}</span>` +
+      `<span class="gp-name">Guest</span><span class="gp-sub">Continue without an account</span></button>`;
+  const addCard =
+    `<button type="button" class="gate-profile-card gate-add-card" data-act="gate-add" aria-label="Add profile">` +
+    `<span class="avatar gate-avatar add-art">${icon("plus")}</span><span class="gp-name">Add profile</span><span class="gp-sub">New viewer on this device</span></button>`;
+
+  let body;
+  const ed = gu.edit;
+  if (ed) {
+    body =
+      `<div class="gate-editor" role="dialog" aria-label="New profile">` +
+      `<div class="pe-head">New profile</div>` +
+      `<label class="field"><span class="field-label">Profile name</span><input id="gate-name" class="field-input" type="text" maxlength="24" value="${esc(ed.name || "")}" autocomplete="off" placeholder="Name"></label>` +
+      `<div class="pe-row"><span class="field-label">Color</span><div class="swatches">` +
+      PROFILE_COLORS.map((c) => `<button type="button" class="swatch${ed.colorA === c.id ? " active" : ""}" data-act="gate-color" data-color="${esc(c.id)}" style="--sw:${esc(c.id)}" aria-label="${esc(c.name)}"></button>`).join("") +
+      `</div></div>` +
+      `<div class="pe-row"><span class="field-label">Icon</span><div class="icon-picks">` +
+      PROFILE_ICONS.map((ic) => `<button type="button" class="icon-pick${ed.icon === ic.id ? " active" : ""}" data-act="gate-icon" data-icon="${esc(ic.id)}" aria-label="${esc(ic.name)}"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${profileIconMarkup(ic.id)}</svg></button>`).join("") +
+      `</div></div>` +
+      `<div class="row-actions"><button type="button" class="btn" data-act="gate-cancel">Cancel</button><button type="button" class="btn primary" data-act="gate-save">Save &amp; Continue</button></div></div>`;
+  } else {
+    body = `<div class="gate-grid">${cards}${guestCard}${addCard}</div>`;
+  }
+
+  return (
+    `<section class="view profile-gate">` +
+    `<div class="gate-brand">` +
+    `<img class="gate-logo" src="img/skull.svg" alt=""><div><span class="gate-kicker">YahStream</span><h1 class="page-title gate-title">Who’s watching?</h1>` +
+    `<p class="page-lead gate-lead">Pick a profile, add a new one, or continue as Guest.</p></div></div>` +
+    body +
+    `<div class="footer-space"></div></section>`
+  );
+}
+
 export function renderAccount(app) {
   const state = app.state;
   const u = ui(state);
@@ -263,6 +317,70 @@ export async function handleAccountAction(act, el, app) {
   const u = ui(app.state);
   const active = account.active();
   switch (act) {
+    // ---- Startup profile gate -------------------------------------------------
+    case "gate-pick": {
+      if (el.dataset.id) app.enterProfile(el.dataset.id);
+      return true;
+    }
+    case "gate-guest": {
+      let p = account.profiles.find((x) => String(x.name || "").trim().toLowerCase() === "guest");
+      if (!p) p = account.addProfile({ name: "Guest", colorA: "#7c5cff", colorB: "#3b82f6", icon: "ghost" });
+      app.enterProfile(p.id);
+      return true;
+    }
+    case "gate-add": {
+      const n = account.profiles.length;
+      app.state.gateUi = {
+        edit: {
+          name: "",
+          colorA: PROFILE_COLORS[n % PROFILE_COLORS.length].id,
+          colorB: PROFILE_COLORS[(n + 2) % PROFILE_COLORS.length].id,
+          icon: PROFILE_ICONS[n % PROFILE_ICONS.length].id,
+        },
+      };
+      app.renderGate("#gate-name");
+      return true;
+    }
+    case "gate-color": {
+      const ed = app.state.gateUi && app.state.gateUi.edit;
+      if (!ed) return true;
+      const nameEl = $("#gate-name");
+      if (nameEl) ed.name = nameEl.value;
+      ed.colorA = el.dataset.color || ed.colorA;
+      const idx = PROFILE_COLORS.findIndex((c) => c.id === ed.colorA);
+      ed.colorB = PROFILE_COLORS[(idx + 2) % PROFILE_COLORS.length].id;
+      app.renderGate(`[data-act="gate-color"][data-color="${ed.colorA}"]`);
+      return true;
+    }
+    case "gate-icon": {
+      const ed = app.state.gateUi && app.state.gateUi.edit;
+      if (!ed) return true;
+      const nameEl = $("#gate-name");
+      if (nameEl) ed.name = nameEl.value;
+      ed.icon = el.dataset.icon || ed.icon;
+      app.renderGate(`[data-act="gate-icon"][data-icon="${ed.icon}"]`);
+      return true;
+    }
+    case "gate-cancel": {
+      app.state.gateUi = { edit: null };
+      app.renderGate();
+      return true;
+    }
+    case "gate-save": {
+      const ed = app.state.gateUi && app.state.gateUi.edit;
+      if (!ed) return true;
+      const nameEl = $("#gate-name");
+      const name = String((nameEl && nameEl.value) || ed.name || "").trim().slice(0, 24);
+      if (!name) {
+        toast("Type a profile name");
+        app.renderGate("#gate-name");
+        return true;
+      }
+      const p = account.addProfile({ name, colorA: ed.colorA, colorB: ed.colorB, icon: ed.icon });
+      app.state.gateUi = { edit: null };
+      app.enterProfile(p.id);
+      return true;
+    }
     case "switch-profile": {
       if (u.busy || !el.dataset.id || el.dataset.id === account.activeId) return true;
       account.selectProfile(el.dataset.id);
@@ -751,7 +869,7 @@ function settingsSubtitles() {
   return (
     `<div class="panel"><div class="panel-title">${icon("cc")}<span>Subtitles</span></div>` +
     toggleRow("subLang", "English subtitles by default", "Load the best English subtitle automatically when a stream has one.") +
-    toggleRow("subSdhOnly", "Anime SDH subtitles only", "Prefer hearing-impaired tracks for anime, the way Cinecat did.") +
+    toggleRow("subSdhOnly", "Anime SDH subtitles only", "Prefer hearing-impaired tracks for anime, the way YahStream did.") +
     toggleRow("subAutoSync", "Auto-sync subtitles", "Listen to the audio and line up the subtitles (ElevenLabs word timing, or on-device audio analysis).") +
     toggleRow("subNative", "Native video subtitles", "Use subtitles built into the stream instead of the overlay.") +
     `</div>` +
@@ -785,7 +903,7 @@ function settingsSources() {
     toggleRow("useCatflix", "Catflix", "catflix.mov · movies and TV streams.") +
     cycleRow("animeSourceFirst", "Which site is asked first for anime.") +
     cycleRow("tvSourceFirst", "Which site is asked first for movies and TV.") +
-    cycleRow("miruroAudio", "Miruro audio track to look for first.") +
+    segRow("miruroAudio", "Anime audio", [{ id: "sub", name: "Sub" }, { id: "dub", name: "Dub" }], "Used for every anime. You can also change it on an anime title page; the app remembers it.") +
     `</div>` +
     `<div class="panel"><div class="panel-title">${icon("wand")}<span>Picture and sound</span></div>` +
     cycleRow("upscaler", "Real-time upscaling and sharpening in the player.") +
@@ -835,14 +953,14 @@ function settingsUpdates(app) {
     `<button type="button" class="seg-btn${channel === "stable" ? " active" : ""}" data-act="set-update-channel" data-channel="stable" aria-pressed="${channel === "stable"}">Stable</button>` +
     `<button type="button" class="seg-btn${channel === "experimental" ? " active" : ""}" data-act="set-update-channel" data-channel="experimental" aria-pressed="${channel === "experimental"}">Experimental</button>` +
     `</div></div>` +
-    `<div class="set-row static"><span class="set-text"><span class="set-label">Installed version</span><span class="set-desc">Cinecat ${esc(info.versionName || APP_VERSION)}${info.versionCode ? ` · build ${info.versionCode}` : " · browser preview"}</span></span></div>` +
+    `<div class="set-row static"><span class="set-text"><span class="set-label">Installed version</span><span class="set-desc">YahStream ${esc(info.versionName || APP_VERSION)}${info.versionCode ? ` · build ${info.versionCode}` : " · browser preview"}</span></span></div>` +
     `<div class="set-row static"><span class="set-text"><span class="set-label">Last checked</span><span class="set-desc">${store.update.lastCheck ? esc(timeAgo(store.update.lastCheck)) : "Not checked yet"}</span></span></div>` +
     `<div class="set-row static"><span class="set-text"><span class="set-label">Update source</span><span class="set-desc">${esc(source || DEFAULT_UPDATE_URL)}</span></span></div>` +
     offers
       .map((o) => {
         const m = o.manifest || {};
         const exp = o.channel === "experimental";
-        return `<div class="update-banner"><div><b>Cinecat ${esc(m.versionName || "new version")}${exp ? " · Experimental" : ""} is ready</b><span>${m.size ? `${esc(formatBytes(m.size))} · ` : ""}You have ${esc(info.versionName || APP_VERSION)}.</span></div><button type="button" class="btn primary" data-act="install-update" data-channel="${exp ? "experimental" : "stable"}">${exp ? "Install experimental" : "Install update"}</button></div>`;
+        return `<div class="update-banner"><div><b>YahStream ${esc(m.versionName || "new version")}${exp ? " · Experimental" : ""} is ready</b><span>${m.size ? `${esc(formatBytes(m.size))} · ` : ""}You have ${esc(info.versionName || APP_VERSION)}.</span></div><button type="button" class="btn primary" data-act="install-update" data-channel="${exp ? "experimental" : "stable"}">${exp ? "Install experimental" : "Install update"}</button></div>`;
       })
       .join("") +
     `<div class="row-actions"><button type="button" class="btn primary" data-act="check-updates"${u.checking ? " disabled" : ""}>${u.checking ? "Checking…" : "Check for updates"}</button>` +
@@ -857,13 +975,13 @@ function settingsUpdates(app) {
 
 function settingsAbout() {
   return (
-    `<div class="panel about-panel"><div class="about-brand"><img class="about-logo" src="img/cinecat-round.png" alt=""><div><div class="about-name">Cinecat</div><div class="about-ver">Version ${esc(APP_VERSION)}</div></div></div>` +
+    `<div class="panel about-panel"><div class="about-brand"><img class="about-logo" src="img/skull.svg" alt=""><div><div class="about-name">YahStream</div><div class="about-ver">Version ${esc(APP_VERSION)}</div></div></div>` +
     `<p class="panel-note">One streaming hub for three sites: Miruro (anime), MeowTV (movies, TV, anime and live TV) and Catflix (movies and TV). Catalog, posters and cast come from TMDB.</p></div>` +
     `<div class="panel"><div class="panel-title">${icon("check")}<span>What’s inside</span></div><ul class="about-list">` +
     [
       "Browse page with filters: type (movies, TV, anime), genre, year, rating and order, with more titles on demand. Genre chips on every title open it.",
       "Title pages with seasons and episodes, a cast row with actor profiles and filmography, and “More like this” suggestions.",
-      "Classic Cinecat player with top bar, seek bar, floating dock, right-side sheets on TV and bottom sheets on phones.",
+      "Classic YahStream player with top bar, seek bar, floating dock, right-side sheets on TV and bottom sheets on phones.",
       "Continue Watching, Bookmarks and History that really load from and save to Catflix and MeowTV.",
       "Anime first: Miruro search, episode lists, SDH subtitles, intro/outro skip times and sub/dub choice.",
       "Custom subtitles: delay, capitalization fix, exact size up to 1000%, opacity, blur, font, spacing, position and colours.",
@@ -877,7 +995,7 @@ function settingsAbout() {
     `</ul></div>` +
     `<div class="panel"><div class="panel-title">${icon("info")}<span>Good to know</span></div><ul class="about-list limits">` +
     [
-      "Watch Party syncs Cinecat windows on the same device (second window, split screen or another browser profile) with a private code or the public room. Catflix public parties use a separate online relay that the app cannot reach, so “legacy Watch Party” is not available.",
+      "Watch Party syncs YahStream windows on the same device (second window, split screen or another browser profile) with a private code or the public room. Catflix public parties use a separate online relay that the app cannot reach, so “legacy Watch Party” is not available.",
       "Live TV reads the MeowTV server list for each channel, lets you pick a stream, and tries the other streams when one fails. When MeowTV’s live service itself is down, the page says so and offers Retry.",
       "MeowTV comments and MeowTV live streams are broken on meowtv.ru at the time of this build (the site answers HTTP 500).",
       "Miruro sign-in is behind Cloudflare and is not linked in the app; Miruro streams still work.",
@@ -978,7 +1096,7 @@ function importBackup(text) {
     return { ok: false, error: "The backup is not valid JSON." };
   }
   if (!data || typeof data !== "object" || (data.app !== "YahStream" && !data.settings && !data.myList)) {
-    return { ok: false, error: "This does not look like a Cinecat backup." };
+    return { ok: false, error: "This does not look like a YahStream backup." };
   }
   const list = Array.isArray(data.myList) ? data.myList.filter((x) => x && x.key) : [];
   const progress = data.progress && typeof data.progress === "object" && !Array.isArray(data.progress) ? data.progress : {};
@@ -1163,7 +1281,7 @@ export async function handleSettingsAction(act, el, app) {
         onOk: () => {
           store.clearAll();
           app.render();
-          toast("Cinecat reset to defaults");
+          toast("YahStream reset to defaults");
         },
       });
       return true;
@@ -1201,7 +1319,7 @@ export async function handleSettingsAction(act, el, app) {
     case "import-backup": {
       app.modal.open(
         `<div class="kicker">Backup</div><h2 class="modal-title">Import backup</h2>` +
-          `<p class="modal-status">Paste the text of a Cinecat backup. Entries that are missing here are added; newer local entries are kept.</p>` +
+          `<p class="modal-status">Paste the text of a YahStream backup. Entries that are missing here are added; newer local entries are kept.</p>` +
           `<textarea id="import-text" class="modal-textarea" rows="9" placeholder="{ &quot;app&quot;: &quot;YahStream&quot;, ... }"></textarea>` +
           `<p class="form-error" id="import-error" role="alert" hidden></p>` +
           `<div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Cancel</button><button type="button" class="btn primary" data-act="do-import">Import</button></div>`,
@@ -1370,7 +1488,7 @@ function showUpdatePrompt(app, offers, { auto = false } = {}) {
   const expM = exp && exp !== main ? exp.manifest : (main.channel === "experimental" ? m : null);
   const isExperimentalMain = main.channel === "experimental";
   const sizeText = m.size > 0 ? `${formatBytes(m.size)} · ` : "";
-  const title = isExperimentalMain ? `Cinecat ${esc(m.versionName)}` : `Cinecat ${esc(m.versionName)} is ready`;
+  const title = isExperimentalMain ? `YahStream ${esc(m.versionName)}` : `YahStream ${esc(m.versionName)} is ready`;
   const kicker = isExperimentalMain ? "Experimental update available" : "Update available";
   const notes = esc(m.notes || "The app will download the update, check it, and open the system installer.");
   const expNote = isExperimentalMain
@@ -1378,7 +1496,7 @@ function showUpdatePrompt(app, offers, { auto = false } = {}) {
     : "";
   const expLine =
     !isExperimentalMain && expM
-      ? `<div class="update-banner"><div><b>Experimental build: Cinecat ${esc(expM.versionName)}</b><span>${expM.size > 0 ? `${esc(formatBytes(expM.size))} · ` : ""}${esc(expM.notes || "Test new changes before they reach the stable release.")}</span></div><button type="button" class="btn" data-act="upd-install" data-channel="experimental">Install experimental</button></div>`
+      ? `<div class="update-banner"><div><b>Experimental build: YahStream ${esc(expM.versionName)}</b><span>${expM.size > 0 ? `${esc(formatBytes(expM.size))} · ` : ""}${esc(expM.notes || "Test new changes before they reach the stable release.")}</span></div><button type="button" class="btn" data-act="upd-install" data-channel="experimental">Install experimental</button></div>`
       : "";
   const primaryLabel = isExperimentalMain ? "Install experimental" : "Install update";
   const laterLabel = isExperimentalMain ? "Not now" : "Later";
@@ -1390,7 +1508,7 @@ function showUpdatePrompt(app, offers, { auto = false } = {}) {
   u.notifiedKey = updateOfferKey(list);
   app.modal.open(
     `<div class="kicker">${esc(kicker)}</div><h2 class="modal-title">${title}</h2>` +
-      `<p class="modal-status">${esc(sizeText)}You have Cinecat ${esc(installed)}. Install the new version here. Your profiles load their bookmarks, Continue Watching and history from your connected accounts after the update.</p>` +
+      `<p class="modal-status">${esc(sizeText)}You have YahStream ${esc(installed)}. Install the new version here. Your profiles load their bookmarks, Continue Watching and history from your connected accounts after the update.</p>` +
       `<p class="modal-status">${notes}</p>${expNote}${expLine}` +
       `<div class="modal-actions"><button type="button" class="btn" data-act="upd-close">${esc(laterLabel)}</button><button type="button" class="btn primary" data-act="upd-install" data-channel="${primaryChannel}">${esc(primaryLabel)}</button></div>`,
     { kind: "update", focus: `[data-act="upd-install"][data-channel="${primaryChannel}"]` }
@@ -1480,7 +1598,7 @@ export async function checkUpdates(app, { quiet = false, auto = false } = {}) {
       return;
     }
     app.modal.open(
-      `<div class="kicker">Updates</div><h2 class="modal-title">Cinecat is up to date</h2><p class="modal-status">You have the newest version on the ${channel === "experimental" ? "Experimental" : "Stable"} channel: Cinecat ${esc(info.versionName || APP_VERSION)}.</p><div class="modal-actions"><button type="button" class="btn primary" data-act="upd-close">Close</button></div>`,
+      `<div class="kicker">Updates</div><h2 class="modal-title">YahStream is up to date</h2><p class="modal-status">You have the newest version on the ${channel === "experimental" ? "Experimental" : "Stable"} channel: YahStream ${esc(info.versionName || APP_VERSION)}.</p><div class="modal-actions"><button type="button" class="btn primary" data-act="upd-close">Close</button></div>`,
       { kind: "update", focus: '[data-act="upd-close"]' }
     );
     return;
@@ -1511,9 +1629,9 @@ export function showUpdateProgress(ev = {}, app = updateApp) {
   const u = app.state.updates || {};
   const act = u.available || {};
   const stage = String(ev.state || "downloading");
-  const name = act.versionName ? `Cinecat ${act.versionName}` : "the update";
+  const name = act.versionName ? `YahStream ${act.versionName}` : "the update";
   const pct = Math.max(0, Math.min(100, Number(ev.progress) || 0));
-  let title = "Updating Cinecat";
+  let title = "Updating YahStream";
   let status = ev.message || "Downloading the update…";
   let bar = "";
   let actions = "";
@@ -1528,7 +1646,7 @@ export function showUpdateProgress(ev = {}, app = updateApp) {
     actions = `<button type="button" class="btn" data-act="upd-close">Cancel</button>`;
   } else if (stage === "permission") {
     title = "Allow installs";
-    status = ev.message || "Allow Cinecat to install apps in the settings that opened. Then come back and press Try again.";
+    status = ev.message || "Allow YahStream to install apps in the settings that opened. Then come back and press Try again.";
     actions = `<button type="button" class="btn" data-act="upd-close">Cancel</button><button type="button" class="btn primary" data-act="upd-install">Try again</button>`;
     focus = '[data-act="upd-install"]';
   } else if (stage === "installing") {
@@ -1538,8 +1656,8 @@ export function showUpdateProgress(ev = {}, app = updateApp) {
     actions = `<button type="button" class="btn" data-act="upd-close">Close</button>`;
   } else if (stage === "success") {
     title = "Update installed";
-    status = ev.message || "Update installed. Open Cinecat again to use the new version.";
-    actions = `<button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="upd-restart">Restart Cinecat</button>`;
+    status = ev.message || "Update installed. Open YahStream again to use the new version.";
+    actions = `<button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="upd-restart">Restart YahStream</button>`;
     focus = '[data-act="upd-restart"]';
   } else if (stage === "cancelled") {
     title = "Update cancelled";
@@ -1874,7 +1992,7 @@ export async function handleModalAction(act, el, app) {
         }
       } catch {}
       app.modal.close();
-      toast("Close and open Cinecat again to use the new version.");
+      toast("Close and open YahStream again to use the new version.");
       return true;
     }
     case "upd-retry": {

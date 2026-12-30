@@ -255,6 +255,22 @@ export class Player {
     window.addEventListener("keyup", (e) => {
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") this._scrubHoldStop();
     });
+    // Gamepad shoulder buttons (LB / RB) seek 10 seconds.
+    window.addEventListener("ys-gamepad-seek", (e) => {
+      if (!this.isOpen || this.sheetOpen) return;
+      const delta = Number(e.detail && e.detail.delta) || 0;
+      if (delta) this.seekBy(delta);
+    });
+    // Gamepad Start toggles the dock or closes the open sheet.
+    window.addEventListener("ys-gamepad-start", () => {
+      if (!this.isOpen) return;
+      if (this.sheetOpen) {
+        this.closeSheet({ restoreDock: true, back: true });
+        return;
+      }
+      if (this.dockVisible && !this._dockPeek) this.hideDock();
+      else this.showDock(null);
+    });
     this.sheetListEl.addEventListener("click", (e) => {
       const b = e.target.closest(".sheet-item");
       if (!b || b.disabled) return;
@@ -1440,14 +1456,18 @@ export class Player {
       if (this._drag) this._drag.target = t;
       if (this._scrub) this._scrub.target = t;
       this._updateDockMeta(true);
+      // Show the frame preview while skimming, including touch drag.
+      if (typeof this._thumbAt === "function") this._thumbAt(ratio);
     };
     el.addEventListener("pointerdown", (e) => {
       if (e.pointerType === "mouse" && e.button !== 0) return;
       const v = this.video;
       if (!this.current || !isFinite(v.duration) || v.duration <= 0) return;
       this._clearDockTimer();
+      // Pressing or hovering must not pause. Only a real left/right drag pauses.
       this._drag = {
         id: e.pointerId,
+        startX: e.clientX,
         wasPlaying: !v.paused && !v.ended,
         moved: false,
         target: v.currentTime || 0,
@@ -1455,23 +1475,28 @@ export class Player {
       try {
         el.setPointerCapture(e.pointerId);
       } catch {}
-      this.root.classList.add("scrubbing");
-      if (this.dockScrubTip) {
-        this.dockScrubTip.hidden = true;
-        this.dockScrubTip.classList.add("hidden");
-      }
-      if (!v.paused && !v.ended) {
-        try {
-          v.pause();
-        } catch {}
-      }
-      moveTo(e.clientX);
       e.preventDefault();
     });
     el.addEventListener("pointermove", (e) => {
       const d = this._drag;
       if (!d || e.pointerId !== d.id) return;
-      d.moved = true;
+      if (!d.moved && Math.abs(e.clientX - d.startX) < 4) return;
+      const v = this.video;
+      if (!d.moved) {
+        d.moved = true;
+        // A pointer drag replaces any armed remote focus without resuming here.
+        if (this._scrub) this._leaveScrub(false);
+        if (!v.paused && !v.ended) {
+          try {
+            v.pause();
+          } catch {}
+        }
+        this.root.classList.add("scrubbing");
+        if (this.dockScrubTip) {
+          this.dockScrubTip.hidden = true;
+          this.dockScrubTip.classList.add("hidden");
+        }
+      }
       moveTo(e.clientX);
       e.preventDefault();
     });
@@ -1483,6 +1508,10 @@ export class Player {
         el.releasePointerCapture(e.pointerId);
       } catch {}
       this.root.classList.remove("scrubbing");
+      if (!d.moved) {
+        if (this.dockVisible && !this.sheetOpen) this._armDockAutoHide();
+        return;
+      }
       this._justDraggedAt = performance.now();
       this._updateDockMeta(true);
       if (d.wasPlaying && this.video.paused && !this.video.ended && this.isOpen && !this._errorShown && !this.sheetOpen) {
@@ -1511,17 +1540,19 @@ export class Player {
     } catch {}
     if (this._scrub) this._scrub.target = t;
     this._updateDockMeta(true);
+    if (typeof this._thumbAt === "function") this._thumbAt(ratio);
   }
 
   // -------------------------------------------------------------------------
-  // Slow scrub (the Seek button or the progress bar itself)
+  // Slow scrub (the progress bar itself; Left/Right pause and preview)
   // -------------------------------------------------------------------------
 
+  /** True when the progress bar has focus (armed) or is actively being skimmed. */
   _isScrubbing() {
-    return !!(this._scrub && this._scrub.active);
+    return !!(this._scrub && this._scrub.armed);
   }
 
-  /** Seek button: move remote focus to the progress bar and pause for scrubbing. */
+  /** Move remote focus to the progress bar. It arms scrub mode without pausing. */
   _startScrub() {
     const v = this.video;
     if (!this.current || !isFinite(v.duration) || v.duration <= 0) {
@@ -1533,21 +1564,35 @@ export class Player {
     if (!this._scrub) this._enterScrub();
   }
 
-  /** Progress bar gets focus: pause and let Left/Right move slowly through the video. */
+  /** Progress bar gets focus: show the preview, but do not pause until Left/Right moves. */
   _enterScrub() {
     if (!this.isOpen || this.sheetOpen || this._errorShown || !this.current) return;
     if (this._drag) return;
-    if (this._scrub && this._scrub.active) return;
+    if (this._scrub) return;
     const v = this.video;
     if (!isFinite(v.duration) || v.duration <= 0) return;
     if (!this.dockVisible || this._dockPeek) return;
     this._scrub = {
-      active: true,
+      active: false,
+      armed: true,
       wasPlaying: !v.paused && !v.ended,
       target: v.currentTime || 0,
       hold: 0,
       repeat: 0,
     };
+    this._clearDockTimer();
+    this._updateDockMeta(true);
+    if (typeof this._thumbAtCurrent === "function") this._thumbAtCurrent(true);
+  }
+
+  /** First Left/Right move (or drag) pauses on the current frame and enters scrub mode. */
+  _beginScrubActive() {
+    const s = this._scrub;
+    const v = this.video;
+    if (!s || s.active) return;
+    s.active = true;
+    s.wasPlaying = !v.paused && !v.ended;
+    s.target = v.currentTime || 0;
     this._clearDockTimer();
     if (!v.paused && !v.ended) {
       try {
@@ -1562,21 +1607,24 @@ export class Player {
     this._updateDockMeta(true);
   }
 
-  /** Leave the progress bar: stop the hold timer and resume if it was playing. */
+  /** Leave the progress bar: stop the hold timer and resume if it was playing before scrubbing. */
   _leaveScrub(resume = true) {
     const s = this._scrub;
     if (!s) return;
+    const wasActive = !!s.active;
     s.active = false;
+    s.armed = false;
     if (s.hold) clearTimeout(s.hold);
     if (s.repeat) clearInterval(s.repeat);
     this._scrub = null;
+    if (typeof this._hideThumb === "function") this._hideThumb();
     this.root.classList.remove("scrubbing");
     if (this.dockScrubTip) {
       this.dockScrubTip.hidden = true;
       this.dockScrubTip.classList.add("hidden");
     }
     const v = this.video;
-    if (resume && s.wasPlaying && v.paused && !v.ended && this.isOpen && !this._errorShown) {
+    if (resume && wasActive && s.wasPlaying && v.paused && !v.ended && this.isOpen && !this._errorShown) {
       const p = v.play();
       if (p && p.catch) p.catch(() => {});
     }
@@ -1586,16 +1634,19 @@ export class Player {
   _scrubBy(delta) {
     const s = this._scrub;
     const v = this.video;
-    if (!s || !s.active) return;
+    if (!s || !s.armed) return;
+    if (!s.active) this._beginScrubActive();
     const d = isFinite(v.duration) ? v.duration : 0;
     if (d <= 0) return;
-    const base = v.paused ? (Number.isFinite(s.target) ? s.target : v.currentTime || 0) : v.currentTime || s.target || 0;
+    const base = Number.isFinite(s.target) ? s.target : v.currentTime || 0;
     const next = Math.max(0, Math.min(d - 0.5, base + delta));
     s.target = next;
     try {
       v.currentTime = next;
     } catch {}
     this._updateDockMeta(true);
+    // Preview updates at once even while the player is paused.
+    if (typeof this._thumbAt === "function") this._thumbAt(next / d);
   }
 
   /** One step at once; holding the key keeps moving every 150 ms after a short delay. */
@@ -1781,6 +1832,7 @@ export class Player {
     }
     store.settings.upscaler = id;
     store.saveSettings();
+    if (typeof this._applyVideoLook === "function") this._applyVideoLook();
     this._updateDockIndicators();
     if (!opts.silent) {
       const name = id === "auto" ? `Auto (${optionName(UPSCALER_MODES, this.upscaler.effectiveMode)})` : optionName(UPSCALER_MODES, id);

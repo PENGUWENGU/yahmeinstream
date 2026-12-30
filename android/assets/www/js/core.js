@@ -31,7 +31,7 @@ export function saveJSON(key, value) {
 }
 
 // Shown in Settings -> About. Keep it equal to the versionName in tools/build_apk.sh.
-export const APP_VERSION = "2.2.0-experimental";
+export const APP_VERSION = "2.2.1-experimental";
 
 // Built-in update link. The app checks this by itself at launch and from
 // Settings; the user never has to enter a link. The value points to update.json
@@ -48,7 +48,7 @@ export const EXPERIMENTAL_UPDATE_URL =
 // ---------------------------------------------------------------------------
 
 // Colors are also used for the theme preview tiles in Settings.
-// Classic Cinecat palette: deep indigo surfaces, soft white text, purple accent.
+// Classic YahStream palette: deep indigo surfaces, soft white text, purple accent.
 // Each theme also sets its own --accent in css/app.css ([data-theme="..."]).
 export const THEMES = [
   { id: "midnight", name: "Midnight Indigo", accent: "#bf80ff", bg: "#090910", surface: "#141428", surface2: "#282843", text: "#fcfcfc" },

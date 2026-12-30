@@ -1,4 +1,4 @@
-// Player sheets in the classic Cinecat style: deep indigo bottom sheets with a
+// Player sheets in the classic YahStream style: deep indigo bottom sheets with a
 // back arrow, title, optional Reset pill, list of rows and a wide Close pill.
 // Every sheet is built as HTML + a list of click handlers (row index) + a wire
 // function for sliders and inline inputs.

@@ -5,7 +5,7 @@
 // picker, but the best stream is always taken from the first section with
 // streams in priority order (anime: Miruro, MeowTV, Catflix; others: MeowTV, Catflix).
 import { store, animeOrder, tvOrder } from "./core.js";
-import { findMiruroForItem, findMiruroForSeason, miruroSources, seasonDisplayName } from "./miruro.js";
+import { findMiruroForItem, findMiruroSeasonCandidates, miruroSources, seasonDisplayName } from "./miruro.js";
 import { meowtvSources, introdbSegments } from "./meowtv.js";
 import { catflixSources } from "./catflix.js";
 import { isSdhSubtitle, pickAnimeSubtitles } from "./subtitles.js";
@@ -15,6 +15,12 @@ function emptySection(id, name, error, extra = {}) {
 }
 
 const seasonMiruroCache = new Map();
+
+/** Keep only streams for the chosen Miruro track (Sub or Dub). */
+function miruroAudioPick(streams, want) {
+  const kind = want === "dub" ? "dub" : "sub";
+  return (streams || []).filter((s) => s && (s.audioKind === "dub" ? "dub" : "sub") === kind);
+}
 
 /**
  * Which sites to check for this title, in priority order, using Settings > Sources.
@@ -122,67 +128,107 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
   if (order.includes("miruro")) {
     jobs.push(
       job("miruro", "Miruro", async () => {
-        let m = item.miruro;
+        const wantsTv = item.type === "tv";
+        const reqEp = Number(episode) || 1;
+        let m = item.miruro || null;
         if (item.source === "miruro") m = { id: item.miruroId, slug: item.slug };
+
+        // Direct Miruro pick: ask for the matching episode and reject a wrong one.
         if (item.source === "miruro") {
           if (!m || !m.id || !m.slug) return emptySection("miruro", "Miruro", "Missing Miruro id");
-          const r = await miruroSources({ id: m.id, slug: m.slug, episode: mEpisode, audio: miruroAudio });
+          const wanted = wantsTv ? mEpisode : 1;
+          const r = await miruroSources({ id: m.id, slug: m.slug, episode: wanted, audio: miruroAudio });
+          const got = Number(r.episodeNumber);
+          if (Number.isFinite(got) && got !== wanted) {
+            return emptySection("miruro", "Miruro", `Miruro returned episode ${got} instead of episode ${wanted}`);
+          }
+          const streams = miruroAudioPick(r.streams, miruroAudio);
           return {
-            ok: r.streams.length > 0,
-            error: r.streams.length ? null : "No playable streams",
-            streams: r.streams,
+            ok: streams.length > 0,
+            error: streams.length ? null : r.streams.length ? `No ${miruroAudio} audio for this episode on Miruro` : "No playable streams",
+            streams,
             subtitles: r.subtitles,
             episodes: r.episodes,
             skip: r.skip || {},
             episodeTitle: r.episodeTitle || "",
-            episodeNumber: r.episodeNumber,
+            episodeNumber: reqEp,
             miruro: m,
           };
         }
-        // Named anime seasons (e.g. JoJo part 6 "STONE OCEAN") are often
-        // separate entries on the anime site. Try that entry with the
-        // season-relative episode before the combined show + absolute episode.
-        const seasonName = seasonDisplayName(item.seasonName, season);
-        let seasonHit = null;
+
+        // TMDB title: look for the main show entry and, for named seasons
+        // (e.g. JoJo part 6 "STEEL BALL RUN"), its own show entries.
+        if (!m || !m.id || !m.slug) {
+          try {
+            const hit = await findMiruroForItem(item);
+            if (hit && hit.id && hit.slug) m = { id: hit.id, slug: hit.slug };
+          } catch {
+            m = null;
+          }
+        }
+        const seasonName = wantsTv ? seasonDisplayName(item.seasonName, season) : "";
+        let seasonHits = [];
         if (seasonName) {
           const ck = `${item.key || item.id}|${seasonName}`;
-          seasonHit = seasonMiruroCache.get(ck) || null;
-          if (!seasonHit) {
+          const cached = seasonMiruroCache.get(ck);
+          if (cached && Date.now() - cached.ts < 30 * 60 * 1000) seasonHits = cached.list || [];
+          else {
             try {
-              seasonHit = await findMiruroForSeason(item, seasonName);
-              if (seasonHit && seasonHit.slug) seasonMiruroCache.set(ck, seasonHit);
+              seasonHits = await findMiruroSeasonCandidates(item, seasonName, reqEp);
+              if (seasonHits.length) seasonMiruroCache.set(ck, { ts: Date.now(), list: seasonHits });
             } catch {
-              seasonHit = null;
+              seasonHits = [];
             }
           }
         }
-        const pack = (r, hit) => ({
-          ok: r.streams.length > 0,
-          error: r.streams.length ? null : "No playable streams",
-          streams: r.streams,
-          subtitles: r.subtitles,
-          episodes: r.episodes,
-          skip: r.skip || {},
-          episodeTitle: r.episodeTitle || "",
-          episodeNumber: r.episodeNumber,
-          miruro: hit,
-        });
-        if (seasonHit && seasonHit.id && seasonHit.slug && (!m || !m.id || seasonHit.id !== m.id)) {
+
+        // Candidate order: named-season entry with the season-relative episode,
+        // then the combined show entry with the absolute episode number.
+        const candidates = [];
+        const add = (hit, ep, kind) => {
+          if (!hit || !hit.id || !hit.slug) return;
+          const n = Number(ep);
+          if (!Number.isFinite(n) || n < 1) return;
+          if (candidates.some((c) => c.id === hit.id && c.ep === n)) return;
+          candidates.push({ id: hit.id, slug: hit.slug, ep: n, kind });
+        };
+        for (const h of seasonHits) add(h, reqEp, "season");
+        if (m) add(m, wantsTv ? mEpisode : 1, "combined");
+        if (!candidates.length) return emptySection("miruro", "Miruro", "Not found on Miruro");
+
+        let lastErr = "";
+        for (const c of candidates) {
+          let r;
           try {
-            const sr = await miruroSources({ id: seasonHit.id, slug: seasonHit.slug, episode: Number(episode) || 1, audio: miruroAudio });
-            if (sr.streams.length) return pack(sr, { id: seasonHit.id, slug: seasonHit.slug });
-          } catch {
-            /* fall back to the combined show entry */
+            r = await miruroSources({ id: c.id, slug: c.slug, episode: c.ep, audio: miruroAudio });
+          } catch (e) {
+            lastErr = (e && e.message) || String(e);
+            continue;
           }
+          const got = Number(r.episodeNumber);
+          // Never play a different episode than the one that was asked for.
+          if (Number.isFinite(got) && got !== c.ep) {
+            lastErr = `Miruro returned episode ${got} instead of episode ${c.ep}`;
+            continue;
+          }
+          const streams = miruroAudioPick(r.streams, miruroAudio);
+          if (!streams.length) {
+            lastErr = r.streams.length ? `No ${miruroAudio} audio for episode ${reqEp} on Miruro` : `No playable streams for episode ${c.ep} on Miruro`;
+            continue;
+          }
+          return {
+            ok: true,
+            error: null,
+            streams,
+            subtitles: r.subtitles,
+            episodes: r.episodes,
+            skip: r.skip || {},
+            episodeTitle: r.episodeTitle || "",
+            episodeNumber: reqEp,
+            miruro: { id: c.id, slug: c.slug },
+          };
         }
-        if (!m || !m.id || !m.slug) {
-          const hit = await findMiruroForItem(item);
-          if (!hit) return emptySection("miruro", "Miruro", "Not found on Miruro");
-          m = { id: hit.id, slug: hit.slug };
-        }
-        const epFor = seasonHit && seasonHit.id === m.id ? Number(episode) || 1 : mEpisode;
-        const r = await miruroSources({ id: m.id, slug: m.slug, episode: epFor, audio: miruroAudio });
-        return pack(r, m);
+        return emptySection("miruro", "Miruro", lastErr || `Episode ${reqEp} is not available on Miruro`);
       })
     );
   }

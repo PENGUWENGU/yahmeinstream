@@ -1,22 +1,40 @@
-// D-pad spatial navigation for Fire TV / Android TV remotes.
+// D-pad / remote / gamepad spatial navigation.
 // The WebView has no native focus engine for arrows, so this module moves
 // focus between visible buttons/inputs using their on-screen geometry.
+// It also polls the Gamepad API (standard mapping) so controllers work too.
 
 const FOCUSABLE = 'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+
+const KEY_DIRS = {
+  ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down",
+  Left: "left", Right: "right", Up: "up", Down: "down",
+};
+const DIR_KEYS = { left: "ArrowLeft", right: "ArrowRight", up: "ArrowUp", down: "ArrowDown" };
+
+function dirFromEvent(e) {
+  if (KEY_DIRS[e.key]) return KEY_DIRS[e.key];
+  const kc = Number(e.keyCode || e.which || 0);
+  if (kc === 37 || kc === 21) return "left";
+  if (kc === 39 || kc === 22) return "right";
+  if (kc === 38 || kc === 19) return "up";
+  if (kc === 40 || kc === 20) return "down";
+  return "";
+}
 
 function isVisible(el) {
   if (!el || !el.isConnected) return false;
   if (el.closest("[hidden]")) return false;
   // Screens can park elements outside D-pad reach with data-nav-skip (e.g. the player top bar while the dock is open).
   if (el.closest("[data-nav-skip]")) return false;
+  if (el.disabled) return false;
   const cs = getComputedStyle(el);
-  if (cs.display === "none" || cs.visibility === "hidden") return false;
+  if (cs.display === "none" || cs.visibility === "hidden" || Number(cs.opacity) === 0) return false;
   return el.getClientRects().length > 0;
 }
 
 function rectOf(el) {
   const r = el.getBoundingClientRect();
-  return { l: r.left, t: r.top, r: r.right, b: r.bottom, cx: r.left + r.width / 2, cy: r.top + r.height / 2 };
+  return { l: r.left, t: r.top, r: r.right, b: r.bottom, cx: r.left + r.width / 2, cy: r.top + r.height / 2, w: r.width, h: r.height };
 }
 
 function focusables(scope) {
@@ -60,18 +78,72 @@ function bestCandidate(from, dir, list) {
   return best;
 }
 
+function canScroll(el, axis) {
+  if (!el || el === document.body || el === document.documentElement) return false;
+  const cs = getComputedStyle(el);
+  if (axis === "x") return /(auto|scroll)/.test(cs.overflowX) && el.scrollWidth > el.clientWidth + 2;
+  return /(auto|scroll)/.test(cs.overflowY) && el.scrollHeight > el.clientHeight + 2;
+}
+
+/** Scroll every scrollable ancestor and the window so the focused element is fully visible. */
+function reveal(el) {
+  if (!el || !el.isConnected) return;
+  const inOverlay = !!el.closest("#player, #modal-root, .player-sheet, .native-menu");
+  let p = el.parentElement;
+  while (p && p !== document.body && p !== document.documentElement) {
+    const er = el.getBoundingClientRect();
+    if (canScroll(p, "x")) {
+      const pr = p.getBoundingClientRect();
+      const pad = 18;
+      if (er.left < pr.left + pad) p.scrollLeft -= pr.left + pad - er.left;
+      else if (er.right > pr.right - pad) p.scrollLeft += er.right - pr.right + pad;
+    }
+    if (canScroll(p, "y")) {
+      const pr = p.getBoundingClientRect();
+      const er2 = el.getBoundingClientRect();
+      const pad = 14;
+      if (er2.top < pr.top + pad) p.scrollTop -= pr.top + pad - er2.top;
+      else if (er2.bottom > pr.bottom - pad) p.scrollTop += er2.bottom - pr.bottom + pad;
+    }
+    p = p.parentElement;
+  }
+  if (inOverlay) return;
+  const topbar = document.getElementById("topbar");
+  let topSafe = 12;
+  if (topbar && topbar.getClientRects().length) {
+    const tr = topbar.getBoundingClientRect();
+    const cs = getComputedStyle(topbar);
+    if (cs.position === "fixed" || cs.position === "sticky") topSafe = Math.max(12, tr.bottom + 10);
+  }
+  const bottomSafe = window.innerHeight - 18;
+  const r = el.getBoundingClientRect();
+  let delta = 0;
+  if (r.top < topSafe) delta = r.top - topSafe - 8;
+  else if (r.bottom > bottomSafe) delta = r.bottom - bottomSafe + 8;
+  if (delta) {
+    try {
+      window.scrollBy(0, delta);
+    } catch {
+      window.scrollBy(0, delta);
+    }
+  }
+}
+
 class SpatialNav {
   constructor() {
     this.scope = null; // element that traps focus (open sheets/modals); null = whole document
     this.custom = null; // (dir, event) => true when the screen handled the arrow itself
     this.onNoMove = null; // (dir, event) => true when a screen consumed an arrow that found no target
     this.initialized = false;
+    this._gpPrev = new Map();
+    this._gpTimer = 0;
   }
 
   init() {
     if (this.initialized) return;
     this.initialized = true;
     window.addEventListener("keydown", (e) => this._onKey(e), true);
+    this._initGamepad();
   }
 
   setScope(el) {
@@ -101,13 +173,7 @@ class SpatialNav {
         return false;
       }
     }
-    if (opts.scroll !== false && el.scrollIntoView) {
-      try {
-        el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: opts.instant ? "auto" : "smooth" });
-      } catch {
-        el.scrollIntoView();
-      }
-    }
+    if (opts.scroll !== false) reveal(el);
     return true;
   }
 
@@ -116,12 +182,30 @@ class SpatialNav {
     const host = root || this.scope || document;
     let el = selector ? host.querySelector(selector) : null;
     if (!el || !isVisible(el)) el = this.focusables(host)[0] || null;
-    return this.focus(el, { scroll: false });
+    return this.focus(el);
+  }
+
+  _sendKey(type, key, repeat = false) {
+    try {
+      window.dispatchEvent(new KeyboardEvent(type, { key, code: key, bubbles: true, cancelable: true, repeat }));
+    } catch {}
   }
 
   _onKey(e) {
-    const dirs = { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "up", ArrowDown: "down" };
-    const dir = dirs[e.key];
+    // Old remotes sometimes send DPAD_CENTER without an Enter key name.
+    const kc = Number(e.keyCode || e.which || 0);
+    if (kc === 23 && e.key !== "Enter" && e.key !== " " && e.key !== "Select") {
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === "BUTTON" || ae.tagName === "A" || ae.getAttribute("role") === "button")) {
+        e.preventDefault();
+        try {
+          ae.click();
+        } catch {}
+        return;
+      }
+    }
+
+    const dir = dirFromEvent(e);
     if (!dir) return;
     if (e.altKey || e.ctrlKey || e.metaKey) return;
     const ae = document.activeElement;
@@ -147,8 +231,11 @@ class SpatialNav {
     if (!list.length) return;
     let from = ae && list.includes(ae) ? ae : null;
     if (!from) {
-      // Nothing focused yet: focus the first control.
-      if (this.focus(list[0])) e.preventDefault();
+      // Nothing focused yet: start on the first useful control in the page content.
+      const root = this.scope || document;
+      const inMain = (el) => !!(root.querySelector && el.closest && el.closest("#main, .profile-gate, .player, .modal-root"));
+      const first = list.find((el) => inMain(el) && !el.closest("#topbar")) || list.find((el) => !el.closest("#topbar")) || list[0];
+      if (this.focus(first)) e.preventDefault();
       return;
     }
     const next = bestCandidate(from, dir, list);
@@ -158,6 +245,125 @@ class SpatialNav {
       return;
     }
     if (this.onNoMove && this.onNoMove(dir, e)) e.preventDefault();
+  }
+
+  // -------------------------------------------------------------------------
+  // Gamepad (standard mapping): D-pad/left stick, A select, B back, Start menu,
+  // LB/RB seek back/forward in the player.
+  // -------------------------------------------------------------------------
+  _initGamepad() {
+    if (this._gpTimer || typeof navigator === "undefined" || typeof navigator.getGamepads !== "function") return;
+    const btns = (pad, i) => {
+      const b = pad.buttons && pad.buttons[i];
+      if (!b) return false;
+      return typeof b === "object" ? !!b.pressed || Number(b.value) > 0.5 : !!b;
+    };
+    const axisDir = (pad) => {
+      const ax = Number((pad.axes && pad.axes[0]) || 0);
+      const ay = Number((pad.axes && pad.axes[1]) || 0);
+      const dz = 0.55;
+      if (Math.abs(ax) < dz && Math.abs(ay) < dz) return "";
+      if (Math.abs(ax) >= Math.abs(ay)) return ax < 0 ? "left" : "right";
+      return ay < 0 ? "up" : "down";
+    };
+    const poll = () => {
+      let pads = [];
+      try {
+        pads = Array.from(navigator.getGamepads ? navigator.getGamepads() : []).filter(Boolean);
+      } catch {
+        return;
+      }
+      const now = performance.now();
+      const alive = new Set();
+      for (const pad of pads) {
+        alive.add(pad.index);
+        const prev = this._gpPrev.get(pad.index) || { buttons: [], dir: "", nextAt: 0 };
+        let dir = "";
+        if (btns(pad, 12)) dir = "up";
+        else if (btns(pad, 13)) dir = "down";
+        else if (btns(pad, 14)) dir = "left";
+        else if (btns(pad, 15)) dir = "right";
+        if (!dir) dir = axisDir(pad);
+        if (dir && dir !== prev.dir) {
+          this._sendKey("keydown", DIR_KEYS[dir], false);
+          prev.dir = dir;
+          prev.nextAt = now + 420;
+        } else if (dir && prev.dir === dir && now >= prev.nextAt) {
+          this._sendKey("keydown", DIR_KEYS[dir], true);
+          prev.nextAt = now + 145;
+        } else if (!dir && prev.dir) {
+          this._sendKey("keyup", DIR_KEYS[prev.dir], false);
+          prev.dir = "";
+        }
+        const pressed = [0, 1, 2, 3, 4, 5, 9];
+        for (const i of pressed) {
+          const down = btns(pad, i);
+          const was = !!prev.buttons[i];
+          if (down && !was) this._gamepadPress(i);
+          prev.buttons[i] = down;
+        }
+        this._gpPrev.set(pad.index, prev);
+      }
+      for (const idx of Array.from(this._gpPrev.keys())) {
+        if (!alive.has(idx)) {
+          const prev = this._gpPrev.get(idx);
+          if (prev && prev.dir) this._sendKey("keyup", DIR_KEYS[prev.dir], false);
+          this._gpPrev.delete(idx);
+        }
+      }
+    };
+    this._gpTimer = setInterval(poll, 55);
+  }
+
+  _gamepadPress(i) {
+    if (i === 0) {
+      // A / Cross: click the focused button. For sliders or the video surface, send Enter.
+      const ae = document.activeElement;
+      const role = ae && ae.getAttribute ? ae.getAttribute("role") : "";
+      if (ae && ae !== document.body && role !== "slider" && !(ae.tagName === "INPUT" && ae.type === "range")) {
+        if (ae.tagName === "BUTTON" || ae.tagName === "A" || ae.tagName === "SUMMARY" || role === "button" || role === "tab" || role === "menuitem") {
+          try {
+            ae.click();
+          } catch {}
+          return;
+        }
+        if (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT") {
+          try {
+            ae.focus();
+            ae.click();
+          } catch {}
+          return;
+        }
+      }
+      this._sendKey("keydown", "Enter");
+      this._sendKey("keyup", "Enter");
+      return;
+    }
+    if (i === 1) {
+      // B / Circle: back or close.
+      if (typeof window.__onBack === "function") {
+        try {
+          window.__onBack();
+          return;
+        } catch {}
+      }
+      this._sendKey("keydown", "Escape");
+      this._sendKey("keyup", "Escape");
+      return;
+    }
+    if (i === 4 || i === 5) {
+      // LB / RB: seek back or forward 10 seconds in the player.
+      try {
+        window.dispatchEvent(new CustomEvent("ys-gamepad-seek", { detail: { delta: i === 4 ? -10 : 10 } }));
+      } catch {}
+      return;
+    }
+    if (i === 9) {
+      // Start / Menu: toggle player controls or the app menu.
+      try {
+        window.dispatchEvent(new CustomEvent("ys-gamepad-start"));
+      } catch {}
+    }
   }
 }
 

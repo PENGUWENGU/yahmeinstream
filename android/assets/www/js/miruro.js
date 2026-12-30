@@ -538,17 +538,41 @@ export function seasonDisplayName(name, number) {
   return raw;
 }
 
+const seasonCandCache = new Map();
+
+/** Order named-season hits for the requested episode. */
+function rankSeasonHits(list, episode) {
+  const wantEp = Math.max(1, Number(episode) || 1);
+  const score = (r) => {
+    let sc = 0;
+    const fmt = String(r.format || "").toUpperCase();
+    if (fmt === "MOVIE" && wantEp > 1) sc -= 80;
+    const cnt = Number(r.episodeCount);
+    if (Number.isFinite(cnt) && cnt > 0) {
+      if (cnt >= wantEp) sc += 20;
+      else if (wantEp > 1) sc -= 30;
+      if (cnt === 1 && wantEp > 1) sc -= 60;
+    }
+    if (fmt === "TV" || fmt === "ONA" || fmt === "TV_SHORT") sc += 8;
+    return sc;
+  };
+  return [...list].sort((a, b) => score(b) - score(a));
+}
+
 /**
  * Anime sites often list each named season/cour as its own show
- * ("JoJo's Bizarre Adventure: Stone Ocean") instead of one long show.
- * Search for "show title + season name" and only accept a hit whose title
- * contains both the season name and part of the show title.
+ * ("JoJo's Bizarre Adventure: Steel Ball Run") instead of one long show.
+ * Return every matching entry, best first, so the resolver can check that the
+ * site really returns the requested episode before playing it.
  */
-export async function findMiruroForSeason(item, seasonName) {
+export async function findMiruroSeasonCandidates(item, seasonName, episode = 1) {
   const sn = seasonNorm(seasonName);
-  if (!sn || sn.length < 3) return null;
+  if (!sn || sn.length < 3) return [];
   const bases = [item.title, item.originalTitle].map(seasonNorm).filter(Boolean);
-  if (!bases.length) return null;
+  if (!bases.length) return [];
+  const ck = `${item.key || item.id || ""}|${sn}`;
+  const cached = seasonCandCache.get(ck);
+  if (cached && Date.now() - cached.ts < 30 * 60 * 1000) return rankSeasonHits(cached.list, episode);
   const queries = [];
   for (const b of [item.title, item.originalTitle]) {
     const q = `${String(b || "").trim()} ${String(seasonName).trim()}`.trim();
@@ -560,6 +584,8 @@ export async function findMiruroForSeason(item, seasonName) {
   for (const b of bases) for (const w of b.split(" ")) if (w.length >= 4 && !STOP.has(w)) baseWords.add(w);
   const words = [...baseWords];
   const namesOf = (r) => [r.titleEnglish, r.titleRomaji, r.titleNative].map(seasonNorm).filter(Boolean);
+  const out = [];
+  const seen = new Set();
   for (const q of queries) {
     let results;
     try {
@@ -568,18 +594,29 @@ export async function findMiruroForSeason(item, seasonName) {
       continue;
     }
     for (const r of results || []) {
-      if (!r || !r.slug) continue;
-      for (const n of namesOf(r)) {
-        if (!n.includes(sn)) continue;
+      if (!r || !r.slug || seen.has(r.id)) continue;
+      const titles = namesOf(r);
+      const matched = titles.some((n) => {
+        if (!n.includes(sn)) return false;
+        if (/\b(recap|summary|special|ova)\b/.test(n) && !/\b(recap|summary|special|ova)\b/.test(sn)) return false;
         const nw = new Set(n.split(" "));
         let hits = 0;
         for (const w of baseWords) if (nw.has(w)) hits++;
         const singleBaseInside = words.length === 1 && n.includes(words[0]);
-        if (hits >= 1 || singleBaseInside) return r;
-      }
+        return hits >= 1 || singleBaseInside;
+      });
+      if (!matched) continue;
+      seen.add(r.id);
+      out.push(r);
     }
   }
-  return null;
+  seasonCandCache.set(ck, { ts: Date.now(), list: out });
+  return rankSeasonHits(out, episode);
+}
+
+export async function findMiruroForSeason(item, seasonName) {
+  const list = await findMiruroSeasonCandidates(item, seasonName, 1);
+  return list[0] || null;
 }
 
 async function fetchWatch(mediaId, slug, episode, audio) {
