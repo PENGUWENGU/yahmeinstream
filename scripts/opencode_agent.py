@@ -69,6 +69,12 @@ OPENCODE_NOTE = ("OpenCode runs this tester, not Claude Code. Read files with th
                  "is refused. Pipes, chained commands, redirections, `$` and backticks are refused too{logcat}. "
                  "Write your files only under {root}/{write}/<persona>/.")
 LOGCAT = ": for the end of the log, use `adb logcat -d -t 40`, not `| tail -40`"   # Android only
+# Temporary provider failures (e.g. HTTP 503 "content safety screening is temporarily unavailable")
+# end an OpenCode run even after its own retries. Keep the session and ask it to continue after a short wait.
+RESUME_WAITS = (15, 45, 90)   # seconds before each resume attempt: 4 runs at most
+RESUME_PROMPT = ("A temporary API error stopped your last step. Continue the same mission from where you stopped. "
+                 "Do not start again. If report.md and findings.json are already complete, check them and stop.")
+RETRYABLE_HTTP = (408, 409, 425, 429, 500, 502, 503, 504)
 
 
 def phone_only(commands):
@@ -111,7 +117,9 @@ def summary(events, model, stopped, code, errors, seconds):
     usage = {"input_tokens": 0, "cache_creation_input_tokens": 0, "cache_read_input_tokens": 0, "output_tokens": 0}
     for e in events:
         kind, part = e.get("type"), e.get("part") if isinstance(e.get("part"), dict) else {}
-        if kind == "tool_use":
+        if kind == "step_start":
+            failure = ""   # a resumed session that continues clears the error of the attempt before
+        elif kind == "tool_use":
             turns += 1
         elif kind == "text" and part.get("text"):
             last = str(part["text"])
@@ -163,6 +171,22 @@ def summary(events, model, stopped, code, errors, seconds):
     return result
 
 
+def transient(events):
+    """True when the last error was a temporary API failure that a resumed session can get past."""
+    err = {}
+    for e in reversed(events):
+        if e.get("type") == "error":
+            err = e.get("error") if isinstance(e.get("error"), dict) else {}
+            break
+    status = err.get("status")
+    if isinstance(status, int) and not isinstance(status, bool) and status in RETRYABLE_HTTP:
+        return True
+    kind = str(err.get("type") or "").lower()
+    msg = str(err.get("message") or "").lower()
+    return (kind in ("provider.internal", "provider.rate_limit", "provider.overloaded", "api_error")
+            or any(s in msg for s in ("temporarily unavailable", "overloaded", "rate limit", "timed out", "timeout")))
+
+
 def run(args, out=sys.stdout):
     opencode = shutil.which(args.opencode)
     if not opencode:
@@ -208,40 +232,56 @@ def run(args, out=sys.stdout):
         if key:   # with no key, a local run keeps the user's sign-in, which lives in the data folder
             for folder in ("DATA", "STATE", "CACHE"):
                 env[f"XDG_{folder}_HOME"] = str(home / folder.lower())
-        cmd = [opencode, "run", "--standalone", "--archived", "--format", "json", "--agent", AGENT,
-               "--model", args.model, args.prompt]
-        # its own process group: stopping OpenCode also stops its server
-        proc = subprocess.Popen(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
-                                stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
-                                start_new_session=True)
-        errors = []
-        reader = _drain(proc.stderr, errors)
-        for line in proc.stdout:
-            if events_file:
-                events_file.write(line)
-                events_file.flush()
+        first_cmd = [opencode, "run", "--standalone", "--archived", "--format", "json", "--agent", AGENT,
+                     "--model", args.model, args.prompt]
+        session_id = ""
+        result = None
+        for attempt in range(len(RESUME_WAITS) + 1):
+            if attempt == 0:
+                cmd = first_cmd
+            else:
+                cmd = [opencode, "run", "--standalone", "--format", "json", "--agent", AGENT,
+                       "--model", args.model, "--session", session_id, RESUME_PROMPT]
+            # its own process group: stopping OpenCode also stops its server
+            proc = subprocess.Popen(cmd, cwd=root, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                                    stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace",
+                                    start_new_session=True)
+            errors = []
+            reader = _drain(proc.stderr, errors)
+            for line in proc.stdout:
+                if events_file:
+                    events_file.write(line)
+                    events_file.flush()
+                try:
+                    event = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                if event.get("sessionID"):
+                    session_id = str(event["sessionID"])
+                events.append(event)
+                if event.get("type") == "tool_use":
+                    done += 1
+                if args.max_turns and done >= args.max_turns:
+                    stopped = True
+                    _signal(proc, signal.SIGTERM)
+                    break
             try:
-                event = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(event, dict):
-                continue
-            events.append(event)
-            if event.get("type") == "tool_use":
-                done += 1
-            if args.max_turns and done >= args.max_turns:
-                stopped = True
-                _signal(proc, signal.SIGTERM)
+                code = proc.wait(timeout=30)
+            except subprocess.TimeoutExpired:
+                _signal(proc, signal.SIGKILL)
+                code = proc.wait()
+            reader.join(timeout=5)
+            err_text = "".join(errors)
+            sys.stderr.write(err_text)
+            result = summary(events, args.model, stopped, code, err_text, time.time() - start)
+            if (result["subtype"] == "success" or stopped or not session_id
+                    or not transient(events) or attempt >= len(RESUME_WAITS)):
                 break
-        try:
-            code = proc.wait(timeout=30)
-        except subprocess.TimeoutExpired:
-            _signal(proc, signal.SIGKILL)
-            code = proc.wait()
-        reader.join(timeout=5)
-        err_text = "".join(errors)
-        sys.stderr.write(err_text)
-        result = summary(events, args.model, stopped, code, err_text, time.time() - start)
+            wait = RESUME_WAITS[attempt]
+            sys.stderr.write(f"opencode_agent: temporary API error; resuming session {session_id} in {wait}s\n")
+            time.sleep(wait)
         out.write(json.dumps(result) + "\n")
         return result
     finally:
