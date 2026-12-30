@@ -1547,7 +1547,7 @@ function liveStreamsOf(data) {
   const seen = new Set();
   const out = [];
   for (const s of list) {
-    const index = Number(s && (s.index ?? s.id ?? s.stream));
+    const index = Number(s && ((s.index != null ? s.index : (s.id != null ? s.id : s.stream))));
     if (!Number.isFinite(index) || index < 0 || seen.has(index)) continue;
     seen.add(index);
     const label = s && (s.quality || s.name || s.label);

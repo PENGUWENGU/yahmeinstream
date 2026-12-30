@@ -93,10 +93,10 @@ function parseTime(v) {
 }
 /** Season / episode numbers from flat fields or nested {number} objects. */
 function seOf(raw) {
-  const season = parseNum(raw.seasonNumber ?? (raw.season && raw.season.number) ?? (typeof raw.season === "number" ? raw.season : 0));
-  const episode = parseNum(raw.episodeNumber ?? (raw.episode && raw.episode.number) ?? (typeof raw.episode === "number" ? raw.episode : 0));
-  const seasonId = raw.seasonId ?? (raw.season && raw.season.id) ?? null;
-  const episodeId = raw.episodeId ?? (raw.episode && raw.episode.id) ?? null;
+  const season = parseNum((raw.seasonNumber != null ? raw.seasonNumber : (raw.season && raw.season.number != null ? raw.season && raw.season.number : typeof raw.season === "number" ? raw.season : 0)));
+  const episode = parseNum((raw.episodeNumber != null ? raw.episodeNumber : (raw.episode && raw.episode.number != null ? raw.episode && raw.episode.number : typeof raw.episode === "number" ? raw.episode : 0)));
+  const seasonId = (raw.seasonId != null ? raw.seasonId : (raw.season && raw.season.id != null ? raw.season && raw.season.id : null));
+  const episodeId = (raw.episodeId != null ? raw.episodeId : (raw.episode && raw.episode.id != null ? raw.episode && raw.episode.id : null));
   return { season: Math.max(0, Math.floor(season)), episode: Math.max(0, Math.floor(episode)), seasonId, episodeId };
 }
 
@@ -233,10 +233,10 @@ function capHistory(out) {
 
 function catflixApply(out, local, data) {
   for (const b of data.bookmarks || []) {
-    const tmdbId = b.tmdbId ?? b.tmdb_id ?? b.id ?? (b.meta && b.meta.tmdbId);
+    const tmdbId = (b.tmdbId != null ? b.tmdbId : (b.tmdb_id != null ? b.tmdb_id : (b.id != null ? b.id : b.meta && b.meta.tmdbId)));
     const meta = b.meta || b;
     if (tmdbId == null) continue;
-    const type = metaType(meta.type ?? b.type ?? b.media_type);
+    const type = metaType((meta.type != null ? meta.type : (b.type != null ? b.type : b.media_type)));
     const remote = remoteItem({
       tmdbId,
       type,
@@ -251,15 +251,15 @@ function catflixApply(out, local, data) {
     mergeBookmark(out, local, remote);
   }
   for (const p of data.progress || []) {
-    const tmdbId = p.tmdbId ?? p.tmdb_id ?? (p.meta && p.meta.tmdbId);
+    const tmdbId = (p.tmdbId != null ? p.tmdbId : (p.tmdb_id != null ? p.tmdb_id : p.meta && p.meta.tmdbId));
     const meta = p.meta || p;
     if (tmdbId == null) continue;
-    const type = metaType(meta.type ?? p.type ?? p.media_type);
+    const type = metaType((meta.type != null ? meta.type : (p.type != null ? p.type : p.media_type)));
     const se = seOf(p);
-    const watched = parseNum(p.watched ?? p.position ?? p.currentTime ?? p.progress ?? 0);
-    const duration = parseNum(p.duration ?? p.totalDuration ?? 0);
+    const watched = parseNum((p.watched != null ? p.watched : (p.position != null ? p.position : (p.currentTime != null ? p.currentTime : (p.progress != null ? p.progress : 0)))));
+    const duration = parseNum((p.duration != null ? p.duration : (p.totalDuration != null ? p.totalDuration : 0)));
     const finished = p.completed === true || p.finished === true || (duration > 0 && watched >= duration - 2);
-    const updatedAt = parseTime(p.updatedAt ?? p.watchedAt ?? p.updated_at ?? p.createdAt);
+    const updatedAt = parseTime((p.updatedAt != null ? p.updatedAt : (p.watchedAt != null ? p.watchedAt : (p.updated_at != null ? p.updated_at : p.createdAt))));
     if (se.seasonId || se.episodeId) remoteIds.catflix.progress.set(keyOf(type, tmdbId), { seasonId: se.seasonId, episodeId: se.episodeId });
     mergeProgress(out, local, {
       type,
@@ -279,13 +279,13 @@ function catflixApply(out, local, data) {
     });
   }
   for (const h of data.history || []) {
-    const tmdbId = h.tmdbId ?? h.tmdb_id ?? (h.meta && h.meta.tmdbId);
+    const tmdbId = (h.tmdbId != null ? h.tmdbId : (h.tmdb_id != null ? h.tmdb_id : h.meta && h.meta.tmdbId));
     const meta = h.meta || h;
     if (tmdbId == null) continue;
-    const type = metaType(meta.type ?? h.type ?? h.media_type);
+    const type = metaType((meta.type != null ? meta.type : (h.type != null ? h.type : h.media_type)));
     const se = seOf(h);
-    const watched = parseNum(h.watched ?? h.position ?? h.currentTime ?? 0);
-    const duration = parseNum(h.duration ?? h.totalDuration ?? 0);
+    const watched = parseNum((h.watched != null ? h.watched : (h.position != null ? h.position : (h.currentTime != null ? h.currentTime : 0))));
+    const duration = parseNum((h.duration != null ? h.duration : (h.totalDuration != null ? h.totalDuration : 0)));
     const finished = h.completed === true || h.finished === true || (duration > 0 && watched >= duration - 2);
     mergeHistory(out, local, {
       type,
@@ -298,7 +298,7 @@ function catflixApply(out, local, data) {
       watched,
       duration,
       finished,
-      updatedAt: parseTime(h.watchedAt ?? h.updatedAt ?? h.finishedAt ?? h.updated_at),
+      updatedAt: parseTime((h.watchedAt != null ? h.watchedAt : (h.updatedAt != null ? h.updatedAt : (h.finishedAt != null ? h.finishedAt : h.updated_at)))),
       rawSeason: se.season,
       rawEpisode: se.episode,
       seasonId: se.seasonId,
@@ -310,9 +310,9 @@ function catflixApply(out, local, data) {
 
 function meowtvApply(out, local, data) {
   for (const w of data.watchlist || []) {
-    const mediaId = w.media_id ?? w.mediaId ?? w.tmdb_id;
+    const mediaId = (w.media_id != null ? w.media_id : (w.mediaId != null ? w.mediaId : w.tmdb_id));
     if (mediaId == null) continue;
-    const type = metaType(w.media_type ?? w.type);
+    const type = metaType((w.media_type != null ? w.media_type : w.type));
     const key = keyOf(type, mediaId);
     remoteIds.meowtv.watchlist.set(key, w.id);
     const remote = remoteItem({
@@ -329,16 +329,16 @@ function meowtvApply(out, local, data) {
     mergeBookmark(out, local, remote);
   }
   for (const p of data.progress || []) {
-    const mediaId = p.media_id ?? p.mediaId ?? p.tmdb_id;
+    const mediaId = (p.media_id != null ? p.media_id : (p.mediaId != null ? p.mediaId : p.tmdb_id));
     if (mediaId == null) continue;
-    const type = metaType(p.media_type ?? p.type);
+    const type = metaType((p.media_type != null ? p.media_type : p.type));
     const isTv = type === "tv";
     const season = Math.max(0, parseNum(p.season));
     const episode = Math.max(0, parseNum(p.episode));
-    const position = parseNum(p.position ?? p.watched ?? 0);
-    const duration = parseNum(p.duration ?? 0);
+    const position = parseNum((p.position != null ? p.position : (p.watched != null ? p.watched : 0)));
+    const duration = parseNum((p.duration != null ? p.duration : 0));
     const finished = p.finished === true || (duration > 0 && position >= duration - 2);
-    const updatedAt = parseTime(p.updated_at ?? p.updatedAt);
+    const updatedAt = parseTime((p.updated_at != null ? p.updated_at : p.updatedAt));
     const key = keyOf(type, mediaId);
     remoteIds.meowtv.progress.set(mwProgId(key, season, episode), p.id);
     mergeProgress(out, local, {
@@ -493,7 +493,7 @@ async function runOp(op) {
     switch (op.kind) {
       case "watchlist-add": {
         const res = await meowtvAccount.addWatchlist(mw, op.body);
-        const id = res && (res.id ?? (res.item && res.item.id) ?? (res.added && res.added.id));
+        const id = res && ((res.id != null ? res.id : (res.item && res.item.id != null ? res.item && res.item.id : res.added && res.added.id)));
         if (id != null) remoteIds.meowtv.watchlist.set(op.key, id);
         else if (!remoteIds.meowtv.watchlist.has(op.key)) await refreshMeowWatchlistId(mw, op.key, op.mediaId, op.body);
         break;
@@ -507,7 +507,7 @@ async function runOp(op) {
       }
       case "progress-put": {
         const res = await meowtvAccount.saveProgress(mw, op.body);
-        const id = res && (res.id ?? (res.item && res.item.id) ?? (res.progress && res.progress.id));
+        const id = res && ((res.id != null ? res.id : (res.item && res.item.id != null ? res.item && res.item.id : res.progress && res.progress.id)));
         if (id != null) remoteIds.meowtv.progress.set(op.pid, id);
         break;
       }
@@ -543,11 +543,11 @@ async function refreshMeowWatchlistId(mw, key, mediaId, body) {
     // Add again (an "already exists" answer still leaves us without the id).
     try {
       const res = await meowtvAccount.addWatchlist(mw, body);
-      id = res && (res.id ?? (res.item && res.item.id));
+      id = res && ((res.id != null ? res.id : res.item && res.item.id));
       if (id != null) remoteIds.meowtv.watchlist.set(key, id);
     } catch {}
   }
-  return id ?? null;
+  return (id != null ? id : null);
 }
 
 async function refreshMeowProgressId(mw, pid, match) {
@@ -563,7 +563,7 @@ async function refreshMeowProgressId(mw, pid, match) {
     const found = [...remoteIds.meowtv.progress.entries()].find(([k]) => k.startsWith(match.key + "|"));
     if (found) id = found[1];
   }
-  return id ?? null;
+  return (id != null ? id : null);
 }
 
 // ---------------------------------------------------------------------------

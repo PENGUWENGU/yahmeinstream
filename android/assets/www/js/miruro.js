@@ -73,7 +73,7 @@ export class JSParser {
       this.i++; // "]"
       const cur = this.env[name];
       if (Array.isArray(cur)) return Number(idx) < cur.length ? cur[Number(idx)] : null;
-      if (cur && typeof cur === "object") return cur[idx] ?? null;
+      if (cur && typeof cur === "object") return (cur[idx] != null ? cur[idx] : null);
       return null;
     }
     return Object.prototype.hasOwnProperty.call(this.env, name) ? this.env[name] : null;
@@ -392,8 +392,8 @@ function normalizeSearchItem(item, slugs) {
     titleNative: title.native || null,
     format: item.format || null,
     status: item.status || null,
-    year: item.season_year ?? item.seasonYear ?? null,
-    episodeCount: item.episode_count ?? item.episodeCount ?? null,
+    year: (item.season_year != null ? item.season_year : (item.seasonYear != null ? item.seasonYear : null)),
+    episodeCount: (item.episode_count != null ? item.episode_count : (item.episodeCount != null ? item.episodeCount : null)),
     episodeCounts: counts && Object.keys(counts).length ? counts : null,
     anilistId: num(ext.anilist),
     tmdbTvId: num(ext.tmdb_tv),
@@ -560,13 +560,13 @@ function flattenSources(payload) {
             streams.push({
               url: st.url,
               format: st.format || null,
-              quality: st.quality ?? null,
-              resolution: st.resolution ?? null,
-              codec: st.codec ?? null,
+              quality: (st.quality != null ? st.quality : null),
+              resolution: (st.resolution != null ? st.resolution : null),
+              codec: (st.codec != null ? st.codec : null),
             });
           }
         }
-        servers.push({ server: srv.server ?? null, headers: srv.headers && typeof srv.headers === "object" ? srv.headers : null, embed: srv.embed ?? null, streams });
+        servers.push({ server: (srv.server != null ? srv.server : null), headers: srv.headers && typeof srv.headers === "object" ? srv.headers : null, embed: (srv.embed != null ? srv.embed : null), streams });
       }
       const skip = prov.skipTimes;
       const skipOut = {};
@@ -585,7 +585,7 @@ function flattenSources(payload) {
         subtitles: (prov.subtitles || [])
           .filter(keepSubtitle)
           .map((s) => ({ ...s, sdh: s.sdh === true || isSdhLabel(s.label || "") || isSdhLabel(s.file || "") })),
-        thumbnails: prov.thumbnails ?? null,
+        thumbnails: (prov.thumbnails != null ? prov.thumbnails : null),
         downloads: prov.downloads || [],
       });
     }
@@ -596,8 +596,8 @@ function flattenSources(payload) {
 
 function toSkipRange(o) {
   if (!o || typeof o !== "object") return null;
-  const s = Number(o.start ?? o.startTime ?? o.start_sec);
-  const e = Number(o.end ?? o.endTime ?? o.end_sec);
+  const s = Number((o.start != null ? o.start : (o.startTime != null ? o.startTime : o.start_sec)));
+  const e = Number((o.end != null ? o.end : (o.endTime != null ? o.endTime : o.end_sec)));
   return Number.isFinite(s) && Number.isFinite(e) && e > s ? { start: s, end: e } : null;
 }
 
@@ -626,7 +626,7 @@ function audioOfTrack(track) {
 /** Shape an episode from Miruro's episode list. */
 export function shapeEpisode(e) {
   if (!e || typeof e !== "object") return null;
-  const number = Number(e.number ?? e.episodeNumber ?? e.ep ?? NaN);
+  const number = Number((e.number != null ? e.number : (e.episodeNumber != null ? e.episodeNumber : (e.ep != null ? e.ep : NaN))));
   if (!Number.isFinite(number)) return null;
   return {
     number,
@@ -705,7 +705,7 @@ export async function miruroSources({ id, slug, episode = 1, audio = "sub" }) {
       }
     }
   }
-  const epNum = Number(payload.episodeNumber ?? episode);
+  const epNum = Number((payload.episodeNumber != null ? payload.episodeNumber : episode));
   return {
     streams,
     subtitles,

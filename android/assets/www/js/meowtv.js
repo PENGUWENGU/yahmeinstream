@@ -193,7 +193,7 @@ async function fetchSubtitles(media) {
     return data
       .map((s) => ({
         label: typeof (s && s.label) === "string" ? s.label : "Subtitle",
-        file: String((s && s.file) ?? ""),
+        file: String((s && s.file != null ? s && s.file : "")),
         language: langCode(s && s.label) || "",
         headers: {},
       }))
@@ -262,7 +262,7 @@ export async function meowtvSources({ type, tmdb, season, episode }) {
 
 function toSec(v) {
   if (typeof v === "number" && Number.isFinite(v)) return v;
-  const s = String(v ?? "").trim();
+  const s = String((v != null ? v : "")).trim();
   if (!s) return NaN;
   if (/^\d+(\.\d+)?$/.test(s)) return Number(s);
   const parts = s.split(":").map(Number);
@@ -285,8 +285,8 @@ export async function introdbSegments(imdbId, season, episode) {
     const out = {};
     const add = (kind, o) => {
       if (!o || typeof o !== "object" || out[kind]) return;
-      const s = toSec(o.start_sec ?? o.start);
-      const e = toSec(o.end_sec ?? o.end);
+      const s = toSec((o.start_sec != null ? o.start_sec : o.start));
+      const e = toSec((o.end_sec != null ? o.end_sec : o.end));
       if (Number.isFinite(s) && Number.isFinite(e) && e > s) out[kind] = { start: s, end: e };
     };
     if (data && typeof data === "object") {
@@ -294,7 +294,7 @@ export async function introdbSegments(imdbId, season, episode) {
       add("outro", data.outro);
       if (Array.isArray(data.segments)) {
         for (const seg of data.segments) {
-          const k = seg && (seg.segment_type ?? seg.type);
+          const k = seg && ((seg.segment_type != null ? seg.segment_type : seg.type));
           if (k === "intro" || k === "outro") add(k, seg);
         }
       }

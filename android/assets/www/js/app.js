@@ -34,6 +34,19 @@ import {
   timeAgo,
 } from "./pages.js";
 
+// Older Android WebViews (Chromium < 76) do not have Promise.allSettled.
+if (typeof Promise.allSettled !== "function") {
+  Promise.allSettled = (items) =>
+    Promise.all(
+      (items || []).map((p) =>
+        Promise.resolve(p).then(
+          (value) => ({ status: "fulfilled", value }),
+          (reason) => ({ status: "rejected", reason })
+        )
+      )
+    );
+}
+
 const viewsEl = document.getElementById("views");
 const mainEl = document.getElementById("main");
 const topbarEl = document.getElementById("topbar");

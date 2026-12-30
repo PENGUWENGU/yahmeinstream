@@ -81,7 +81,7 @@ function flattenWords(words) {
     if (!w || !Number.isFinite(Number(w.start))) continue;
     const start = Number(w.start);
     const end = Number.isFinite(Number(w.end)) ? Number(w.end) : start;
-    const toks = tokensOf(w.text ?? w.word);
+    const toks = tokensOf((w.text != null ? w.text : w.word));
     if (!toks.length) continue;
     const step = toks.length > 1 ? (end - start) / toks.length : 0;
     toks.forEach((t, i) => out.push({ t, start: start + step * i, end: start + step * (i + 1) }));

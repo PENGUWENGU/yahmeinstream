@@ -5,7 +5,7 @@ export const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel
 export const $id = (id) => document.getElementById(id);
 
 export function esc(v) {
-  return String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+  return String((v != null ? v : "")).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
 export function fmtTime(sec) {
