@@ -203,7 +203,17 @@ case "${MAP:-none}" in
     ECR_ACTION_LOG="$PWD/results/$PERSONA/actions.tsv"
     export ECR_ACTION_LOG
     : > "$ECR_ACTION_LOG"
-    agent_run "${MODEL:-sonnet}" 400 "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS Report anything that does not fit this screen (cut text, off-screen buttons, broken layout)."
+    IMAGE_NOTE=""
+    if [ "${AGENT_CLI:-claude}" = opencode ]; then
+      case "${OPENCODE_MODEL:-}" in
+        nvidia/*)
+          # Free NVIDIA API returns HTTP 503 on every request with an image (content safety screening).
+          # Text-only sessions finish, so do not open the PNG screenshots; screen.py's element list is enough.
+          IMAGE_NOTE=" This replaces the AGENT_BRIEF line 'Read the PNG it writes': do NOT open any .png file with the read tool. The free NVIDIA API rejects image input with HTTP 503. Use only the element list and XML that screen.py prints. Screenshots are still saved for the user. Report layout issues only from element text and bounds (cut text, off-screen buttons, overlapping elements), never from guessed pixels."
+          ;;
+      esac
+    fi
+    agent_run "${MODEL:-sonnet}" 400 "Read $BRIEF and personas.json, then do the mission until the final report. PERSONA=$PERSONA PLATFORM=android APP_ID=$APP_ID. $SETTINGS Report anything that does not fit this screen (cut text, off-screen buttons, broken layout).$IMAGE_NOTE"
     CODE=$?
     python3 scripts/agent_status.py results/agent-output.json results/agent-errors.txt "$PERSONA" || true
     python3 scripts/ecr_trace.py "results/$PERSONA" --persona "$PERSONA" --app-id "$APP_ID" --agent-output results/agent-output.json || true   # never fails the run

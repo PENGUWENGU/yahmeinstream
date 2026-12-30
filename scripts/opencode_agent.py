@@ -207,6 +207,12 @@ def run(args, out=sys.stdout):
         (root / w).mkdir(parents=True, exist_ok=True)
     note = OPENCODE_NOTE.format(root=root, write=writes[0], logcat=LOGCAT if ["adb", "logcat"] in commands else "",
                                 commands="; ".join("`" + " ".join(c) + " ...`" for c in commands) or "none")
+    if provider == "nvidia":
+        # The free NVIDIA API fails every request that carries an image with HTTP 503
+        # ("content safety screening is temporarily unavailable"). Text-only sessions still work.
+        note += (" Do not open .png files with the read tool: this free NVIDIA API rejects image input with "
+                 "HTTP 503. Use the element list and XML that screen.py prints. Screenshots are still saved for "
+                 "the user; report layout issues only from element text and bounds, never from guessed pixels.")
     system = Path(args.system_prompt_file).read_text(encoding="utf-8") if args.system_prompt_file else ""
     home = Path(tempfile.mkdtemp(prefix="opencode-home-"))
     events_file = None
