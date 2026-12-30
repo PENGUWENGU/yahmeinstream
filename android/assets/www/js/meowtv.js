@@ -3,11 +3,14 @@
 // 1. POST /streams/ticket -> one-time ticket tied to the caller's User-Agent.
 // 2. GET  /streams/movie/<tmdb>?s=<server> or /streams/tv/<tmdb>/<s>/<e>?s=<server>
 //    with x-stream-ticket -> encrypted {n, d} payload.
-// 3. The site's own decoder.wasm (assets/www/meowtv/decoder.wasm) turns the
-//    payload into JSON: {language, url, headers} (acme with list=1: {streams:[]}).
+// 3. The site's own decoder (assets/www/meowtv/decoder.wasm, lowered to
+//    WebAssembly MVP so Android 10 WebView can compile it) turns the payload
+//    into JSON: {language, url, headers} (acme with list=1: {streams:[]}).
 // 4. Only streams whose language label is English are kept; other languages
-//    and unlabelled ("Auto") streams are dropped. Servers used: acme (returns
-//    a language list) and english.
+//    and unlabelled ("Auto") streams are dropped. The site lists peak, dcloud,
+//    acme, tik, hindi and english, but peak/dcloud/tik return unlabelled
+//    ("Auto") streams and hindi returns Hindi, so the app only asks the two
+//    servers that can return English: english and acme (language list).
 // 5. /subs/... gives WebVTT subtitle files (English only).
 // 6. /introdb/segments gives intro/outro skip times for TV episodes (by IMDb id).
 import { UA, httpRequest } from "./api.js";
@@ -17,10 +20,11 @@ const SITE = "https://meowtv.ru";
 const API = "https://api.meowtv.ru";
 
 const SERVERS = [
-  { id: "acme", label: "Acme", list: true },
   { id: "english", label: "English", language: "en" },
+  { id: "acme", label: "Acme", list: true },
 ];
 const KEEP_LANGS = new Set(["en"]);
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 /** Map a language name or code to a short code: "en", "es", "auto", ... */
 function langCode(name) {
@@ -46,24 +50,67 @@ async function apiFetch(pathname, { method = "GET", headers = {}, body } = {}) {
   return httpRequest({ url: `${API}${pathname}`, method, headers: apiHeaders(headers), body });
 }
 
+// MeowTV's ticket endpoint answers HTTP 520 when ticket calls arrive together.
+// Send ticket requests one at a time with a small gap, and retry transient
+// failures. Each caller still gets its own one-time ticket.
+const TICKET_GAP_MS = 120;
+let ticketQueue = Promise.resolve();
+let lastTicketAt = 0;
+
 async function getTicket() {
-  const data = await apiFetch("/streams/ticket", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
-  let json = null;
-  try {
-    json = JSON.parse(data.body);
-  } catch {}
-  if (data.status < 200 || data.status >= 300 || !json || typeof json.ticket !== "string") {
-    throw new Error(`MeowTV ticket request failed (HTTP ${data.status})`);
-  }
-  return json.ticket;
+  const job = ticketQueue.then(async () => {
+    let lastErr = null;
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const wait = TICKET_GAP_MS - (Date.now() - lastTicketAt);
+      if (wait > 0) await sleep(wait);
+      let data = null;
+      try {
+        data = await apiFetch("/streams/ticket", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" });
+        lastTicketAt = Date.now();
+      } catch (e) {
+        lastTicketAt = Date.now();
+        lastErr = e;
+        // A local network error gets one more try; HTTP failures get four.
+        if (attempt >= 1) break;
+      }
+      if (data) {
+        let json = null;
+        try {
+          json = JSON.parse(data.body);
+        } catch {}
+        if (data.status >= 200 && data.status < 300 && json && typeof json.ticket === "string") return json.ticket;
+        lastErr = new Error(`MeowTV ticket request failed (HTTP ${data.status})`);
+        if (data.status >= 400 && data.status < 500 && data.status !== 408 && data.status !== 425 && data.status !== 429) break;
+      }
+      if (attempt < 3) await sleep(300 * (attempt + 1) + Math.floor(Math.random() * 150));
+    }
+    throw lastErr || new Error("MeowTV ticket request failed");
+  });
+  ticketQueue = job.catch(() => {});
+  return job;
 }
 
-/** GET a /streams/... payload; retries with a fresh ticket when it is rejected. */
+/** GET a /streams/... payload; retries transient 5xx/timeouts with a fresh ticket. */
 async function streamPayload(pathname) {
+  const maxAttempts = 3;
   let lastErr = null;
-  for (let attempt = 0; attempt < 2; attempt++) {
-    const ticket = await getTicket();
-    const data = await apiFetch(pathname, { headers: { "x-stream-ticket": ticket } });
+  for (let attempt = 0; attempt < maxAttempts; attempt++) {
+    let ticket;
+    try {
+      ticket = await getTicket();
+    } catch (e) {
+      lastErr = e;
+      break; // getTicket already retried transient ticket failures.
+    }
+    let data;
+    try {
+      data = await apiFetch(pathname, { headers: { "x-stream-ticket": ticket } });
+    } catch (e) {
+      lastErr = e;
+      if (attempt >= 1) break; // one retry after a network error
+      await sleep(500 + Math.floor(Math.random() * 200));
+      continue;
+    }
     let body = null;
     try {
       body = JSON.parse(data.body);
@@ -71,8 +118,15 @@ async function streamPayload(pathname) {
     if (data.status >= 200 && data.status < 300 && body && typeof body.n === "string" && typeof body.d === "string") return body;
     const msg = (body && body.error) || `HTTP ${data.status} from ${pathname}`;
     lastErr = new Error(msg);
-    // Same retry rule as the site's helper.
-    if (!/ticket|signature|UA mismatch/i.test(msg)) break;
+    const retryable =
+      data.status === 408 ||
+      data.status === 425 ||
+      data.status === 429 ||
+      data.status >= 500 ||
+      /ticket|signature|UA mismatch/i.test(msg) ||
+      !body;
+    if (!retryable || attempt + 1 >= maxAttempts) break;
+    await sleep(450 * (attempt + 1) + Math.floor(Math.random() * 200));
   }
   throw lastErr || new Error(`no payload for ${pathname}`);
 }
