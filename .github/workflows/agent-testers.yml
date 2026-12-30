@@ -258,7 +258,7 @@ jobs:
     timeout-minutes: 120
     strategy:
       fail-fast: false
-      max-parallel: 10   # model usage: see "Costs and limits" in the README
+      max-parallel: 3   # run testers in small batches to stay inside free NVIDIA API limits
       matrix:
         include: ${{ fromJSON(needs.plan.outputs.android) }}
     steps:
