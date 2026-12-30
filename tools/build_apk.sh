@@ -30,7 +30,7 @@ VERSION_CODE="${VERSION_CODE:-24}"
 VERSION_NAME="${VERSION_NAME:-2.2.0-experimental}"
 UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.0: TV scaling fixes, old player UI with D-pad top bar and touch seek, JoJo named seasons, theme and accent colors, and automatic update prompts with a stable or experimental choice.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://raw.githubusercontent.com/PENGUWENGU/yahmeinstream/experimental/dist/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://raw.githubusercontent.com/PENGUWENGU/yahmeinstream/experimental/dist/YahStream.apk?h={sha256}}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

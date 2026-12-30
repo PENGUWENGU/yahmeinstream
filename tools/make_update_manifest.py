@@ -20,11 +20,15 @@ def main():
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
     channel = os.environ.get("ZS_UPDATE_CHANNEL", "stable").strip()
+    apk_url = os.environ.get("ZS_APK_URL", "").strip() or os.path.basename(apk)
+    # A hash in the query string gives each APK its own URL, so a cached
+    # manifest can never point at a newer APK with a different checksum.
+    apk_url = apk_url.replace("{sha256}", h.hexdigest())
     manifest = {
         "versionCode": int(code),
         "versionName": name,
         "channel": "experimental" if channel == "experimental" else "stable",
-        "apkUrl": os.environ.get("ZS_APK_URL", "").strip() or os.path.basename(apk),
+        "apkUrl": apk_url,
         "sha256": h.hexdigest(),
         "size": os.path.getsize(apk),
     }
