@@ -1468,7 +1468,7 @@ export function renderLive(app) {
     const q = lv.q.trim().toLowerCase();
     const list = lv.channels.filter((c) => (lv.group === "All" || c.group === lv.group) && (!q || c.title.toLowerCase().includes(q) || c.name.toLowerCase().includes(q)));
     body =
-      `<div class="live-tools"><input id="live-q" class="search-input small" type="search" placeholder="Search channels" value="${esc(lv.q)}" autocomplete="off"><button type="button" class="btn small" data-act="live-retry">${icon("refresh")} Refresh</button></div>` +
+      `<div class="live-tools"><input id="live-q" class="search-input small" type="search" aria-label="Search channels" placeholder="Search channels" value="${esc(lv.q)}" autocomplete="off"><button type="button" class="btn small" data-act="live-retry">${icon("refresh")} Refresh</button></div>` +
       (groups.length
         ? `<div class="chips">` +
           ["All", ...groups].map((g) => `<button type="button" class="chip${lv.group === g ? " active" : ""}" data-act="live-group" data-group="${esc(g)}">${esc(g)}</button>`).join("") +
