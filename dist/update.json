@@ -3,7 +3,7 @@
   "versionName": "2.2.0-experimental",
   "channel": "experimental",
   "apkUrl": "https://raw.githubusercontent.com/PENGUWENGU/yahmeinstream/experimental/dist/YahStream.apk",
-  "sha256": "5bd99defd07510ffea06646ea55eaa9e5bde5df496479754ac469436188b0a6c",
+  "sha256": "41678213e919e35383096721a301363df86fd3dff21628247e8d3b94139637e6",
   "size": 1322960,
   "notes": "Experimental build 2.2.0: TV scaling fixes, old player UI with D-pad top bar and touch seek, JoJo named seasons, theme and accent colors, and automatic update prompts with a stable or experimental choice."
 }

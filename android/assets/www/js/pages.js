@@ -1519,7 +1519,7 @@ export function showUpdateProgress(ev = {}, app = updateApp) {
   let actions = "";
   let focus = "";
   if (stage === "downloading") {
-    status = act.size > 0 ? `Downloading ${name}… ${Math.round(pct)}% (${formatBytes((act.size * pct) / 100)} of ${formatBytes(act.size)})` : `Downloading ${name}…${pct > 0 ? ` ${Math.round(pct)}%` : ""}`;
+    status = act.size > 0 ? `Downloading ${name}… ${Math.round(pct)}% (${formatBytes((act.size * pct) / 100) || "0 KB"} of ${formatBytes(act.size)})` : `Downloading ${name}…${pct > 0 ? ` ${Math.round(pct)}%` : ""}`;
     bar = `<div class="update-progress" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="${Math.round(pct)}"><i id="update-bar-fill" style="width:${Math.max(2, pct)}%"></i></div>`;
     actions = `<button type="button" class="btn" data-act="upd-close">Cancel</button>`;
   } else if (stage === "verifying") {
