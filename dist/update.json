@@ -1,8 +1,8 @@
 {
-  "versionCode": 22,
-  "versionName": "2.1.1",
+  "versionCode": 23,
+  "versionName": "2.1.2",
   "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/YahStream.apk",
-  "sha256": "20dc86a34d06424c7bd144e94b739c3deccbad4ea28a63432712192a5831f6b4",
-  "size": 1294288,
-  "notes": "YahStream 2.1.1: TV layout with a safe frame and larger text and controls, clear focus on launch and title pages, scroll and focus return from titles and dialogs, Bookmark in the player More sheet, a clearer Home error with Try again, sign-in fields kept after an error, readable screen-reader labels and toggle states, dialog focus trap, buffering overlay behind open sheets, and a saved write queue so changes are not lost or reported as synced when a save fails."
+  "sha256": "e8e85f8137dc09a7b803270fbba681d775c0edc022005ca4b559e3a1f9da8c19",
+  "size": 1314768,
+  "notes": "YahStream 2.1.2: classic Cinecat phone and TV layout scaled to the screen, Android 10 and 11 WebView fixes for startup, dialogs and the player, Settings tab spacing, larger carousel dots and a named Live search field, MeowTV ticket and stream retries, and Catflix support on older WebViews with the right request headers."
 }

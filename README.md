@@ -1,6 +1,6 @@
 # YahStream
 
-![Version](https://img.shields.io/badge/version-2.1.1-6c5ce7?style=flat-square)
+![Version](https://img.shields.io/badge/version-2.1.2-6c5ce7?style=flat-square)
 ![Android](https://img.shields.io/badge/Android-7.0%2B-3ddc84?style=flat-square&logo=android&logoColor=white)
 ![Devices](https://img.shields.io/badge/Phone%20%7C%20Tablet%20%7C%20Android%20TV%20%7C%20Fire%20TV-1c1a33?style=flat-square)
 
@@ -12,11 +12,11 @@ YahStream brings Miruro (anime), MeowTV (movies, TV, anime and live TV) and Catf
 
 | | |
 | --- | --- |
-| **Version** | 2.1.1 (`versionCode` 22) |
+| **Version** | 2.1.2 (`versionCode` 23) |
 | **Package** | `com.yahstream.app` |
 | **Requirements** | Android 7.0+ (API 24); Fire OS 7+ |
-| **APK size** | 815 KB (834,754 bytes) |
-| **SHA-256** | `66f486ec1e33a0c7d0a2818d47e8ae5f5283dbb11f53a30d9131f2d3ec3e4170` |
+| **APK size** | 1,284 KB (1,314,768 bytes) |
+| **SHA-256** | `e8e85f8137dc09a7b803270fbba681d775c0edc022005ca4b559e3a1f9da8c19` |
 
 ## Screenshots
 
@@ -70,6 +70,14 @@ YahStream brings Miruro (anime), MeowTV (movies, TV, anime and live TV) and Catf
 - **Screen readers:** navigation landmarks and labels, `role="switch"` with `aria-checked` on switches, pressed / selected states on tabs and segmented buttons, a named player dialog, and a sheet that hides the player controls behind it. Tested with TalkBack (see below).
 - **Forms:** sign-in fields keep what you typed after a validation error and move focus to the field that needs attention.
 - **Look and feel:** eight colour themes, accent override, app font, card size and style, and a low performance mode that turns off blur, shadows and extra animation.
+
+## What's new in 2.1.2
+
+- Restored the classic Cinecat phone and TV layout and scaled the TV layout to the screen size.
+- Fixed the blank screen on Android 10 WebView and invisible dialogs and player on Android 11 WebView.
+- Kept Settings tabs spaced on old WebViews, enlarged carousel dot tap areas, and named the Live search field.
+- MeowTV sends ticket requests one at a time and retries transient stream failures.
+- Catflix loads on older WebViews and sends Android User-Agent, Origin and Referer headers to the CDN.
 
 ## What's new in 2.1.1
 
@@ -135,11 +143,11 @@ export ZS_JDK="$ZS_TOOLS/jdk/bin"
 PYTHON=python3 bash tools/build_apk.sh
 ```
 
-The script writes `dist/YahStream.apk` and `dist/update.json`. Defaults are `VERSION_CODE=22` and `VERSION_NAME=2.1.1`. The signing key is `android/keystore/zstream.keystore` (alias `zstream`); it is not committed. The password comes from `ZS_KS_PASS` or `android/keystore/keystore.pass`.
+The script writes `dist/YahStream.apk` and `dist/update.json`. Defaults are `VERSION_CODE=23` and `VERSION_NAME=2.1.2`. The signing key is `android/keystore/zstream.keystore` (alias `zstream`); it is not committed. The password comes from `ZS_KS_PASS` or `android/keystore/keystore.pass`.
 
 For browser development, `bun tools/dev_server.mjs` serves the UI with the same local API on `http://127.0.0.1:8787/` (set `ZS_HOST=0.0.0.0` to open it from a TV on the same network).
 
-**Publishing:** push `main`, create a GitHub Release tagged `v2.1.1` and mark it latest, then run the **Publish release assets** workflow from the Actions tab (enter the tag) to attach `dist/YahStream.apk` and `dist/update.json` to that release. Installed copies read `https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/update.json`.
+**Publishing:** push `main`, create a GitHub Release tagged `v2.1.2` and mark it latest, then run the **Publish release assets** workflow from the Actions tab (enter the tag) to attach `dist/YahStream.apk` and `dist/update.json` to that release. Installed copies read `https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/update.json`.
 
 ## Project layout
 

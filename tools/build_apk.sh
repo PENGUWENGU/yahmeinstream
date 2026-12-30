@@ -26,9 +26,9 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-22}"
-VERSION_NAME="${VERSION_NAME:-2.1.1}"
-UPDATE_NOTES="${UPDATE_NOTES:-YahStream 2.1.1: TV layout with a safe frame and larger text and controls, clear focus on launch and title pages, scroll and focus return from titles and dialogs, Bookmark in the player More sheet, a clearer Home error with Try again, sign-in fields kept after an error, readable screen-reader labels and toggle states, dialog focus trap, buffering overlay behind open sheets, and a saved write queue so changes are not lost or reported as synced when a save fails.}"
+VERSION_CODE="${VERSION_CODE:-23}"
+VERSION_NAME="${VERSION_NAME:-2.1.2}"
+UPDATE_NOTES="${UPDATE_NOTES:-YahStream 2.1.2: classic Cinecat phone and TV layout scaled to the screen, Android 10 and 11 WebView fixes for startup, dialogs and the player, Settings tab spacing, larger carousel dots and a named Live search field, MeowTV ticket and stream retries, and Catflix support on older WebViews with the right request headers.}"
 ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/YahStream.apk}"
 
 EXE=""
