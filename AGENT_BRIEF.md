@@ -12,7 +12,7 @@ Android
 - See the screen: `python3 scripts/android/screen.py results/<persona> <NN>` (NN = 01, 02...).
   Read the PNG it writes, then the element list (centres in real pixels).
 - Tap: `adb shell input tap X Y` - Swipe/scroll: `adb shell input swipe X1 Y1 X2 Y2 400`
-- Back: `adb shell input keyevent KEYCODE_BACK` - Type: `python3 scripts/android/type.py "text"`
+- Back: `adb shell input keyevent KEYCODE_BACK` - Type: `python3 scripts/android/type.py "text"` (Android's adb cannot type accents or emoji: type.py converts them to ASCII or drops them. Do NOT report missing accents or emoji in an input as an app bug.)
 iOS
 - See the screen: `python3 scripts/ios/screen.py results/<persona> <NN>` (positions in points).
 - `bash scripts/ios/gesture.sh tap X Y | scroll down | back | dismiss-sheet | enter | relaunch`
