@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-25}"
-VERSION_NAME="${VERSION_NAME:-2.2.1-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.1: new YahStream look, Who’s watching screen with Guest, centered search and Browse, Anime rail on Home, colored selection states, fixed poster size, saved anime Sub/Dub choice, correct episode and audio sources, better TV and gamepad controls, progress-bar preview without hover pause, and working upscaler.}"
+VERSION_CODE="${VERSION_CODE:-26}"
+VERSION_NAME="${VERSION_NAME:-2.2.2-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.2: fixes from Android TV remote testing: Back closes the profile editor, the featured carousel stays steady, focus returns after pages, menus and the player, Settings Data opens on the first row, player settings opens on the first item, subtitles stay above the controls, and the scrub preview stays on screen. Includes the 2.2.1 YahStream look, Who’s watching screen with Guest, centered search, Anime rail, anime Sub/Dub choice, source fixes, progress-bar preview, and upscaler.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.1-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.2-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

@@ -828,6 +828,8 @@ html.tv .dock-progress {
   border-radius: calc(999 * var(--u));
 }
 html.tv .dock-progress:focus-visible { border-color: #fff; box-shadow: 0 0 0 calc(3 * var(--u)) var(--accent); outline: none; }
+/* Keep subtitles above the progress bar and dock while the controls are open. */
+html.tv .player.dock-open:not(.dock-peek) .subtitle-layer { bottom: calc(8% + 96 * var(--u) + var(--sub-bottom, 0) * 0.5%); }
 html.tv .dock-time { font-size: calc(11.5 * var(--u)); min-width: calc(40 * var(--u)); }
 html.tv .dock-bar { height: calc(4 * var(--u)); margin: calc(7 * var(--u)) 0; }
 html.tv #dock-buf, html.tv #dock-fill { border-radius: calc(999 * var(--u)); }

@@ -386,7 +386,12 @@ export function installPlayerExtras(Player) {
     if (!el) return;
     el.hidden = false;
     el.classList.remove("hidden");
-    el.style.left = `${Math.max(7, Math.min(93, ratio * 100))}%`;
+    // Keep the whole preview card on screen near the start and end of the bar.
+    const host = el.offsetParent || this.root || document.body;
+    const hostW = (host && host.clientWidth) || window.innerWidth || 1920;
+    const half = (el.offsetWidth || 0) / 2 + 12;
+    const edge = Math.min(50, (half / hostW) * 100);
+    el.style.left = `${Math.max(edge, Math.min(100 - edge, ratio * 100))}%`;
     if (this.hoverTimeEl) this.hoverTimeEl.textContent = fmtClock(t);
   };
 

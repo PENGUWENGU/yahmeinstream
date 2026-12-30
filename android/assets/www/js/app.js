@@ -341,6 +341,23 @@ function renderMenu() {
   document.body.classList.add("menu-open");
 }
 
+/** Open or close the slide-out menu with D-pad focus trapped inside it. */
+function setMenuOpen(open) {
+  const next = !!open;
+  if (next === !!state.menuOpen) return;
+  state.menuOpen = next;
+  renderChrome();
+  if (next) {
+    spatial.setScope(menuRoot);
+    const first = menuRoot.querySelector(".nm-item.is-current") || menuRoot.querySelector(".nm-item, button");
+    if (first) spatial.focus(first, { scroll: false, instant: true });
+  } else {
+    if (!(player && player.isOpen) && !state.modal) spatial.setScope(null);
+    const btn = topbarEl.querySelector('[data-act="menu-toggle"]');
+    if (btn && state.tab !== "detail" && !state.gateOpen) spatial.focus(btn, { scroll: false, instant: true });
+  }
+}
+
 function renderChrome() {
   const isHome = state.tab === "home" && !state.gateOpen;
   const isDetail = state.tab === "detail" || state.tab === "collection";
@@ -579,7 +596,19 @@ function initHeroCarousel() {
       d.classList.toggle("active", j === idx);
       d.setAttribute("aria-selected", j === idx ? "true" : "false");
     });
-    Array.from(track.children).forEach((s, j) => s.setAttribute("aria-hidden", j === idx ? "false" : "true"));
+    Array.from(track.children).forEach((s, j) => {
+      const on = j === idx;
+      s.setAttribute("aria-hidden", on ? "false" : "true");
+      // Inactive slides must leave the D-pad and accessibility tree; otherwise
+      // focus can land on a hidden Play Now button and the focus ring vanishes.
+      if (on) {
+        s.removeAttribute("inert");
+        s.inert = false;
+      } else {
+        s.setAttribute("inert", "");
+        s.inert = true;
+      }
+    });
   };
   let scrollTimer = 0;
   track.addEventListener(
@@ -602,11 +631,12 @@ function initHeroCarousel() {
     }
   };
   const reduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const focusInside = () => !!(document.activeElement && carousel.contains(document.activeElement));
   const restart = () => {
     clearHeroTimer();
     if (reduce) return;
     heroTimer = setInterval(() => {
-      if (state.tab !== "home" || state.menuOpen || (player && player.isOpen) || document.body.classList.contains("modal-open") || document.hidden) return;
+      if (state.tab !== "home" || state.menuOpen || (player && player.isOpen) || document.body.classList.contains("modal-open") || document.hidden || focusInside()) return;
       goTo((idx + 1) % dots.length);
     }, 8000);
   };
@@ -616,6 +646,12 @@ function initHeroCarousel() {
       restart();
     })
   );
+  setActive(0);
+  // Hold the carousel still while a remote control focus sits on a hero button.
+  carousel.addEventListener("focusin", clearHeroTimer);
+  carousel.addEventListener("focusout", (e) => {
+    if (!e.relatedTarget || !carousel.contains(e.relatedTarget)) restart();
+  });
   restart();
   loadHeroLogos(homeHeroItems());
 }
@@ -752,8 +788,13 @@ async function renderHome(opts = {}) {
   if (opts.focus) {
     const el = viewsEl.querySelector(opts.focus) || viewsEl.querySelector('[data-act="hero-play"], .card, .brand-pill');
     if (el) spatial.focus(el, { scroll: false, instant: true });
+  } else {
+    const restored = applyPendingRestore();
+    if (!restored && opts.focusTopbar) {
+      const el = topbarEl.querySelector(opts.focusTopbar);
+      if (el) spatial.focus(el, { scroll: false, instant: true });
+    }
   }
-  if (!opts.focus) applyPendingRestore();
 }
 
 // ---------------------------------------------------------------------------
@@ -1997,7 +2038,7 @@ function go(tab, opts = {}) {
   window.scrollTo(0, 0);
   spatial.setScope(null);
   renderChrome();
-  if (tab === "home") renderHome();
+  if (tab === "home") renderHome({ focusTopbar: opts.focusTopbar || "" });
   else if (tab === "anime") renderAnime();
   else if (tab === "live") setView(renderLive(app));
   else if (tab === "search") {
@@ -2012,7 +2053,28 @@ function go(tab, opts = {}) {
     loadCollection();
   }
   // Home and Anime render asynchronously and apply the saved scroll/focus after their own render.
-  if (tab !== "home" && tab !== "anime") applyPendingRestore();
+  if (tab !== "home" && tab !== "anime") {
+    const restored = applyPendingRestore();
+    // Never leave a fresh page with no remote focus. Restore wins when a page comes back.
+    const ae = document.activeElement;
+    const hasFocus = !!(ae && ae !== document.body && viewsEl.contains(ae));
+    if (!restored && !hasFocus && tab !== "detail" && tab !== "search") {
+      const sel =
+        tab === "settings"
+          ? ".settings-view .set-tab.active"
+          : tab === "discover"
+          ? ".discover-view .disc-panel .chip"
+          : tab === "collection"
+          ? ".collection-grid .card"
+          : "";
+      const el = (sel && viewsEl.querySelector(sel)) || null;
+      if (el) spatial.focus(el, { scroll: false, instant: true });
+      else if (tab === "collection") {
+        const close = viewsEl.querySelector(".collection-close");
+        if (close) spatial.focus(close, { scroll: false, instant: true });
+      } else spatial.focusFirst(viewsEl);
+    }
+  }
 }
 
 async function render(opts = {}) {
@@ -2063,7 +2125,7 @@ const app = {
     state.gateOpen = false;
     state.gateUi.edit = null;
     document.body.classList.remove("gate-open");
-    go("home");
+    go("home", { focusTopbar: ".brand-pill" });
     resumeProfileSession();
   },
   openProfileGate,
@@ -2523,11 +2585,9 @@ function bindEvents() {
     const el = e.target.closest("[data-act]");
     if (!el) return;
     const act = el.dataset.act;
-    if (act === "nav") go(el.dataset.tab);
-    else if (act === "menu-toggle") {
-      state.menuOpen = !state.menuOpen;
-      renderChrome();
-    } else if (act === "page-back") {
+    if (act === "nav") go(el.dataset.tab, { focusTopbar: el.dataset.tab === "home" ? ".brand-pill" : "" });
+    else if (act === "menu-toggle") setMenuOpen(!state.menuOpen);
+    else if (act === "page-back") {
       state.menuOpen = false;
       const target = state.tab === "account" && state.backTo === "settings" ? "settings" : "home";
       state.backTo = "home";
@@ -2540,8 +2600,7 @@ function bindEvents() {
       if (!el) return;
       const act = el.dataset.act;
       if (act === "menu-close") {
-        state.menuOpen = false;
-        renderChrome();
+        setMenuOpen(false);
       } else if (act === "menu-go") {
         const id = el.dataset.menu;
         state.menuOpen = false;
@@ -2557,15 +2616,11 @@ function bindEvents() {
     });
   }
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && state.menuOpen) {
-      state.menuOpen = false;
-      renderChrome();
-    }
+    if (e.key === "Escape" && state.menuOpen) setMenuOpen(false);
   });
   window.addEventListener("ys-gamepad-start", () => {
     if (state.gateOpen || (player && player.isOpen)) return;
-    state.menuOpen = !state.menuOpen;
-    renderChrome();
+    setMenuOpen(!state.menuOpen);
   });
   viewsEl.addEventListener("click", onViewClick);
   viewsEl.addEventListener(
@@ -2653,10 +2708,17 @@ function bindEvents() {
   });
 
   window.__onBack = () => {
-    if (state.gateOpen) return true;
+    if (state.gateOpen) {
+      // Back closes the New profile editor first; on the gate itself it exits the app.
+      if (state.gateUi && state.gateUi.edit) {
+        state.gateUi.edit = null;
+        app.renderGate(".gate-add-card");
+        return true;
+      }
+      return false;
+    }
     if (state.menuOpen) {
-      state.menuOpen = false;
-      renderChrome();
+      setMenuOpen(false);
       return true;
     }
     if (player && player.isOpen) return player.handleBack();
@@ -2671,7 +2733,16 @@ function bindEvents() {
       return true;
     }
     if (state.tab !== "home") {
-      go("home");
+      const from = state.tab;
+      const focusTopbar =
+        from === "settings"
+          ? '[data-act="nav"][data-tab="settings"]'
+          : from === "discover"
+          ? '[data-act="nav"][data-tab="discover"]'
+          : from === "search"
+          ? '[data-act="nav"][data-tab="search"]'
+          : ".brand-pill";
+      go("home", { focusTopbar });
       return true;
     }
     return false;

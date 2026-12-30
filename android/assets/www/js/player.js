@@ -385,7 +385,17 @@ export class Player {
         const mr = document.getElementById("modal-root");
         if (mr && !mr.hidden) return;
         const el = document.querySelector(openerSel);
-        if (el && !el.closest("[hidden]")) spatial.focus(el, { scroll: false, instant: true });
+        if (el && !el.closest("[hidden], [inert]")) {
+          spatial.focus(el, { scroll: false, instant: true });
+          return;
+        }
+        const ae = document.activeElement;
+        if (ae && ae !== document.body && !ae.closest("[hidden], [inert]")) return;
+        const fallback =
+          document.querySelector('#views [data-act="detail-play"]') ||
+          document.querySelector('#views [data-act="hero-play"]') ||
+          document.querySelector('#topbar [data-act="page-back"], #topbar .brand-pill');
+        if (fallback) spatial.focus(fallback, { scroll: false, instant: true });
       };
       setTimeout(refocus, 140);
       setTimeout(refocus, 420);
@@ -1770,6 +1780,7 @@ export class Player {
     let active = null;
     if (opts.focusIdx != null) active = this.sheetListEl.querySelector(`.sheet-item[data-idx="${Number(opts.focusIdx)}"]`);
     if (!active || active.disabled) active = this.sheetListEl.querySelector(".sheet-item.active:not([disabled])");
+    if (!active || active.disabled) active = this.sheetListEl.querySelector(".sheet-item:not([disabled]):not(.hidden)");
     if (!active || active.disabled) active = spatial.focusables(this.sheetEl)[0] || this.sheetCloseBtn;
     const anyActive = this.sheetListEl.querySelector(".sheet-item:focus");
     this._sheetFocusIdx = active && active.dataset && active.dataset.idx != null ? Number(active.dataset.idx) : null;

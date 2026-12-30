@@ -23,7 +23,7 @@ function dirFromEvent(e) {
 
 function isVisible(el) {
   if (!el || !el.isConnected) return false;
-  if (el.closest("[hidden]")) return false;
+  if (el.closest("[hidden], [inert], [aria-hidden=\"true\"]")) return false;
   // Screens can park elements outside D-pad reach with data-nav-skip (e.g. the player top bar while the dock is open).
   if (el.closest("[data-nav-skip]")) return false;
   if (el.disabled) return false;
@@ -42,40 +42,56 @@ function focusables(scope) {
   return Array.from(root.querySelectorAll(FOCUSABLE)).filter(isVisible);
 }
 
+function sameRow(a, b) {
+  const overlap = Math.min(a.b, b.b) - Math.max(a.t, b.t);
+  if (overlap > 0) return true;
+  return Math.abs(b.cy - a.cy) <= Math.max(24, Math.min(a.h, b.h) * 0.6);
+}
+
 function bestCandidate(from, dir, list) {
   const a = rectOf(from);
+  const horizontal = dir === "left" || dir === "right";
   let best = null;
   let bestScore = Infinity;
+  let alignedBest = null;
+  let alignedScore = Infinity;
   for (const el of list) {
     if (el === from) continue;
     const b = rectOf(el);
-    let primary;
-    let sec;
-    let aligned = false;
-    if (dir === "left" || dir === "right") {
+    if (horizontal) {
       if (dir === "right" ? b.cx <= a.cx + 4 : b.cx >= a.cx - 4) continue;
+      // Left/right stays on the same row. Do not jump to a tab bar or toolbar far above or below.
+      if (!sameRow(a, b)) continue;
       const gap = dir === "right" ? b.l - a.r : a.l - b.r;
-      primary = gap >= 0 ? gap : Math.abs(b.cx - a.cx) * 0.45;
-      const overlap = Math.min(a.b, b.b) - Math.max(a.t, b.t);
-      aligned = overlap > 0;
-      sec = Math.abs(b.cy - a.cy);
-      if (aligned) sec = Math.max(0, sec - overlap * 0.35);
+      const primary = gap >= 0 ? gap : Math.abs(b.cx - a.cx) * 0.45;
+      const score = primary + Math.abs(b.cy - a.cy) * 0.35;
+      if (score < bestScore) {
+        bestScore = score;
+        best = el;
+      }
     } else {
       if (dir === "down" ? b.cy <= a.cy + 4 : b.cy >= a.cy - 4) continue;
       const gap = dir === "down" ? b.t - a.b : a.t - b.b;
-      primary = gap >= 0 ? gap : Math.abs(b.cy - a.cy) * 0.45;
+      const primary = gap >= 0 ? gap : Math.abs(b.cy - a.cy) * 0.45;
       const overlap = Math.min(a.r, b.r) - Math.max(a.l, b.l);
-      aligned = overlap > 0;
-      sec = Math.abs(b.cx - a.cx);
-      if (aligned) sec = Math.max(0, sec - overlap * 0.35);
-    }
-    const score = primary + sec * (aligned ? 0.4 : 1.4) + (aligned ? 0 : 45);
-    if (score < bestScore) {
-      bestScore = score;
-      best = el;
+      const sec = Math.abs(b.cx - a.cx);
+      if (overlap > 0) {
+        const score = primary + Math.max(0, sec - overlap * 0.35) * 0.4;
+        if (score < alignedScore) {
+          alignedScore = score;
+          alignedBest = el;
+        }
+      } else {
+        // No shared column: the nearest row must win over a far-away row that is closer in x.
+        const score = primary + sec * 0.35 + 20;
+        if (score < bestScore) {
+          bestScore = score;
+          best = el;
+        }
+      }
     }
   }
-  return best;
+  return horizontal ? best : alignedBest || best;
 }
 
 function canScroll(el, axis) {
@@ -244,7 +260,12 @@ class SpatialNav {
       this.focus(next);
       return;
     }
-    if (this.onNoMove && this.onNoMove(dir, e)) e.preventDefault();
+    if (this.onNoMove && this.onNoMove(dir, e)) {
+      e.preventDefault();
+      return;
+    }
+    // An arrow with no target must not scroll a carousel or the page behind focus.
+    e.preventDefault();
   }
 
   // -------------------------------------------------------------------------
