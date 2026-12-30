@@ -897,15 +897,25 @@ html.tv .num-note { font-size: calc(12.5 * var(--u)); }
 html.tv .num-input { padding: calc(12 * var(--u)) calc(13 * var(--u)); border-radius: calc(10 * var(--u)); font-size: calc(21 * var(--u)); }
 html.tv .num-actions { gap: calc(9 * var(--u)); }
 
-/* Right-side player sheet, full height (old 1280x720 / 960x540 look) */
+/* Right-side player sheet: compact popup that does not cover the picture */
 html.tv .player-sheet {
-  top: 0; right: 0; bottom: 0; left: auto; transform: none;
-  width: min(calc(380 * var(--u)), 92vw); max-height: none;
-  border-radius: calc(20 * var(--u)) 0 0 calc(20 * var(--u));
-  border-left: 1px solid rgba(255,255,255,.12); border-top: 0;
-  padding: calc(16 * var(--u)) calc(12 * var(--u)) calc(env(safe-area-inset-bottom, 0px) + 10 * var(--u));
+  top: 50%; right: calc(20 * var(--u)); bottom: auto; left: auto; transform: translateY(-50%);
+  width: min(calc(330 * var(--u)), 92vw); max-height: 76vh;
+  border-radius: calc(16 * var(--u));
+  border: 1px solid rgba(255,255,255,.14);
+  padding: calc(10 * var(--u)) calc(9 * var(--u)) calc(9 * var(--u));
+  box-shadow: 0 calc(16 * var(--u)) calc(46 * var(--u)) rgba(0,0,0,.6);
   animation: none;
 }
+html.tv .sheet-backdrop { background: rgba(0,0,0,.22); }
+html.tv .player-sheet .sheet-head { padding-bottom: calc(8 * var(--u)); gap: calc(7 * var(--u)); }
+html.tv .player-sheet .sheet-head h2, html.tv .player-sheet #sheet-title { font-size: calc(17 * var(--u)); }
+html.tv .player-sheet .sheet-list { padding: calc(6 * var(--u)) calc(2 * var(--u)) calc(8 * var(--u)); }
+html.tv .player-sheet .sheet-item { min-height: calc(40 * var(--u)); padding: calc(7 * var(--u)) calc(10 * var(--u)); font-size: calc(13 * var(--u)); }
+html.tv .player-sheet .sheet-group { padding: calc(9 * var(--u)) calc(8 * var(--u)) calc(3 * var(--u)); }
+html.tv .player-sheet .sheet-note { padding: calc(4 * var(--u)) calc(8 * var(--u)) calc(6 * var(--u)); font-size: calc(11.5 * var(--u)); line-height: 1.4; }
+html.tv .video-dim { z-index: 1; }
+html.tv .upscale-canvas { z-index: 2; }
 html.tv .sheet-head { gap: calc(8 * var(--u)); padding: calc(2 * var(--u)) calc(4 * var(--u)) calc(10 * var(--u)); }
 html.tv .sheet-head h2, html.tv #sheet-title { font-size: calc(19 * var(--u)); font-weight: 800; }
 html.tv .sheet-back { width: calc(32 * var(--u)); height: calc(32 * var(--u)); }
@@ -1086,3 +1096,56 @@ html.tv .od-similar-rail .card-wrap, html.tv .od-similar-rail .card {
 }
 html.tv .od-similar-rail .poster { width: 100%; height: auto; padding-top: 150%; }
 html.tv .od-similar-rail .card-name { width: calc(124 * var(--u) * var(--card-scale)); max-width: calc(124 * var(--u) * var(--card-scale)); }
+
+/* =====================================================================
+   YahStream 2.2.3 TV pass: smaller player popup, Browse filter column,
+   fixed poster grids, picture overlay, subtitle preview, theme editor
+   ===================================================================== */
+/* Fixed poster sizes: grid mode keeps the row poster width. */
+html.tv .home-poster-rail .rail-plain, html.tv .poster-grid, html.tv .rail-plain {
+  grid-template-columns: repeat(auto-fill, minmax(0, calc(124 * var(--u) * var(--card-scale)))) !important;
+  justify-content: start !important;
+  gap: calc(18 * var(--u)) calc(13 * var(--u));
+}
+html.tv .rail-plain-wide, html.tv .home-poster-rail .rail-plain-wide {
+  grid-template-columns: repeat(auto-fill, minmax(0, calc(264 * var(--u) * var(--card-scale)))) !important;
+}
+html.tv .rail-plain .card-wrap { width: 100% !important; flex: none !important; }
+
+/* Browse: filter column on the left, results scroll on the right. */
+html.tv .disc-layout { gap: calc(16 * var(--u)); }
+html.tv .discover-view .disc-side {
+  flex-basis: calc(238 * var(--u)); padding: calc(10 * var(--u)); border-radius: calc(15 * var(--u));
+  gap: calc(10 * var(--u)); max-height: calc(100vh - 170 * var(--u));
+}
+html.tv .disc-side-title { font-size: calc(15 * var(--u)); }
+html.tv .disc-reset-link { font-size: calc(12.5 * var(--u)); padding: calc(6 * var(--u)) calc(4 * var(--u)); }
+html.tv .disc-group { gap: calc(5 * var(--u)); }
+html.tv .disc-group-title { font-size: calc(10.5 * var(--u)); padding: calc(2 * var(--u)) calc(4 * var(--u)) 0; }
+html.tv .disc-list { gap: calc(3 * var(--u)); }
+html.tv .disc-opt {
+  min-height: calc(38 * var(--u)); padding: calc(8 * var(--u)) calc(10 * var(--u)); border-radius: calc(10 * var(--u));
+  font-size: calc(13.5 * var(--u)); gap: calc(8 * var(--u));
+}
+html.tv .disc-tick svg { width: calc(15 * var(--u)); height: calc(15 * var(--u)); }
+html.tv .disc-opt.active {
+  background: var(--accent) !important; color: var(--accent-ink) !important; border-color: transparent !important;
+  box-shadow: 0 0 0 calc(2 * var(--u)) var(--accent-soft);
+}
+html.tv .disc-opt.active .disc-tick { color: var(--accent-ink); }
+
+/* Settings bottom spacing + subtitle preview + custom theme editor. */
+html.tv .settings-view { padding-bottom: calc(96 * var(--u) + env(safe-area-inset-bottom, 0px)); }
+html.tv .settings-end { padding: calc(18 * var(--u)) 0 calc(10 * var(--u)); }
+html.tv .sub-preview { height: calc(196 * var(--u)); border-radius: calc(14 * var(--u)); }
+html.tv .sub-preview-text { font-size: calc(calc(18 * var(--u)) * var(--sub-scale, 1)); }
+html.tv .ct-editor { padding: calc(14 * var(--u)); border-radius: calc(14 * var(--u)); gap: calc(12 * var(--u)); }
+html.tv .ct-editor-head { font-size: calc(16 * var(--u)); }
+html.tv .ct-field-label { font-size: calc(12.5 * var(--u)); }
+html.tv .ct-preview { height: calc(118 * var(--u)); border-radius: calc(12 * var(--u)); }
+html.tv .ct-fields { grid-template-columns: repeat(auto-fill, minmax(calc(210 * var(--u)), 1fr)); gap: calc(10 * var(--u)) calc(14 * var(--u)); }
+html.tv .ct-color { width: calc(46 * var(--u)); height: calc(42 * var(--u)); border-radius: calc(10 * var(--u)); }
+html.tv .ct-saved-row { padding: calc(9 * var(--u)) calc(2 * var(--u)); gap: calc(10 * var(--u)); }
+html.tv .ct-saved-dot { width: calc(34 * var(--u)); height: calc(34 * var(--u)); }
+html.tv .ct-saved-text b { font-size: calc(14.5 * var(--u)); }
+html.tv .ct-saved-text em { font-size: calc(12 * var(--u)); }

@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-26}"
-VERSION_NAME="${VERSION_NAME:-2.2.2-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.2: fixes from Android TV remote testing: Back closes the profile editor, the featured carousel stays steady, focus returns after pages, menus and the player, Settings Data opens on the first row, player settings opens on the first item, subtitles stay above the controls, and the scrub preview stays on screen. Includes the 2.2.1 YahStream look, Who’s watching screen with Guest, centered search, Anime rail, anime Sub/Dub choice, source fixes, progress-bar preview, and upscaler.}"
+VERSION_CODE="${VERSION_CODE:-27}"
+VERSION_NAME="${VERSION_NAME:-2.2.3-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.3: season button and season list in the player, better episode matching (JoJo Steel Ball Run and other anime), English source check and stronger source probing, reworked Browse with filters on the left and results on the right, Back returns to your last spot and exits on double press, Fire TV crop/fill and brightness fixes, color and contrast controls, smaller player popup, steadier subtitle auto-sync, live subtitle preview in Settings, grid posters match row size, working Home layout order, custom themes in Settings, and the Settings bottom cut-off fix.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.2-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.3-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

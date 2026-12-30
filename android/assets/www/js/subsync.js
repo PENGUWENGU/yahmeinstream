@@ -195,7 +195,7 @@ export function alignCuesToWords(cues, words, opts = {}) {
   }
 
   if (!anchors.length) return { ok: false, reason: "no_match" };
-  const cluster = pickCluster(anchors, 0.6);
+  const cluster = pickCluster(anchors, 0.5);
   if (cluster.length < (anchors.length >= 4 ? 2 : 1)) return { ok: false, reason: "no_cluster", anchors: anchors.length };
   const totalW = anchors.reduce((a, b) => a + b.weight, 0);
   const clusterW = cluster.reduce((a, b) => a + b.weight, 0);
@@ -235,6 +235,7 @@ export function alignCuesToWords(cues, words, opts = {}) {
     wsum += p.weight;
     err += p.weight * Math.abs(p.offset - pred(p.x));
   }
+  const errorMs = Math.round((err / Math.max(0.0001, wsum)) * 1000);
   return {
     ok: true,
     offset: round(offset, 3),
@@ -242,7 +243,9 @@ export function alignCuesToWords(cues, words, opts = {}) {
     anchors: anchors.length,
     used: cluster.length,
     confidence: round(clusterW / Math.max(0.0001, totalW), 3),
-    errorMs: Math.round((err / Math.max(0.0001, wsum)) * 1000),
+    errorMs,
+    // Two or more cues that agree within 0.45 s are a trustworthy match.
+    strong: cluster.length >= 2 && errorMs <= 450,
     considered,
   };
 }
@@ -305,33 +308,50 @@ export function speechSegments(rms, win, opts = {}) {
  * A cue that starts close to a speech onset gets an anchor: onset - cue.start.
  */
 export function alignCuesToSegments(cues, segments, opts = {}) {
-  const segs = (segments || []).filter((s) => s && Number.isFinite(s.start) && s.end > s.start);
+  const segs = (segments || [])
+    .filter((s) => s && Number.isFinite(s.start) && s.end > s.start && s.end - s.start >= 0.18)
+    .sort((a, b) => a.start - b.start);
   if (!segs.length) return { ok: false, reason: "no_speech" };
+  const t0 = segs[0].start;
+  const t1 = segs[segs.length - 1].end;
   const list = (cues || []).filter((c) => c && Number.isFinite(c.start) && c.end > c.start && tokensOf(c.text).length);
   const anchors = [];
   for (const cue of list) {
     let best = null;
-    for (const seg of segs) {
-      if (seg.start < cue.start - 3 || seg.start > cue.start + 1.2) continue;
+    for (let i = 0; i < segs.length; i++) {
+      const seg = segs[i];
+      const prev = segs[i - 1];
+      // Real speech onsets only: after a pause, and not clipped by either end of the recording.
+      const afterPause = !prev || seg.start - prev.end >= 0.12;
+      if (!afterPause) continue;
+      if (seg.start <= t0 + 0.05 || seg.start >= t1 - 0.25) continue;
+      // Subtitles normally appear shortly before speech: allow speech 2.5 s earlier to 3 s later.
+      if (seg.start < cue.start - 2.5 || seg.start > cue.start + 3) continue;
       const d = Math.abs(seg.start - cue.start);
       if (!best || d < best.d) best = { d, offset: seg.start - cue.start };
     }
-    if (best && best.d <= 3) anchors.push({ offset: best.offset, weight: 1, x: cue.start });
+    if (best) anchors.push({ offset: best.offset, weight: 1, x: cue.start });
   }
-  if (!anchors.length) return { ok: false, reason: "no_match" };
-  const cluster = pickCluster(anchors, 0.5);
-  const need = anchors.length >= 4 ? 2 : 1;
+  // One speech onset is never enough: a pause or sound effect can line up by chance.
+  if (anchors.length < 2) return { ok: false, reason: "no_match", anchors: anchors.length };
+  const cluster = pickCluster(anchors, 0.4);
+  // Most onsets in the chunk must agree on the same offset.
+  const need = Math.max(2, Math.ceil(anchors.length * 0.5));
   if (cluster.length < need) return { ok: false, reason: "no_cluster", anchors: anchors.length };
-  let offset = weightedMean(cluster, "offset");
+  const offset = weightedMean(cluster, "offset");
   if (Math.abs(offset) > 15) return { ok: false, reason: "offset_too_large" };
+  const mad = cluster.reduce((a, p) => a + Math.abs(p.offset - offset), 0) / cluster.length;
+  const confidence = cluster.length / anchors.length;
+  if (mad > 0.3) return { ok: false, reason: "no_cluster", anchors: anchors.length };
   return {
     ok: true,
     offset: round(offset, 3),
     scale: 1,
     anchors: anchors.length,
     used: cluster.length,
-    confidence: round(cluster.length / anchors.length, 3),
-    errorMs: Math.round(Math.abs(weightedMean(cluster, "offset") - offset) * 1000),
+    confidence: round(confidence, 3),
+    errorMs: Math.round(mad * 1000),
+    strong: cluster.length >= 2 && confidence >= 0.5 && mad <= 0.22,
     method: "audio",
   };
 }
@@ -499,10 +519,13 @@ export async function runAudioSync({ video, cues, key, language = "en", seconds 
   } catch {
     tr = { ok: false, words: [] };
   }
+  let best = null;
   if (tr && tr.ok && tr.words && tr.words.length) {
     const abs = tr.words.map((w) => ({ text: w.text, start: w.start + chunk.startAt, end: w.end + chunk.startAt }));
     const r = alignCuesToWords(cues, abs);
-    if (r.ok) return { ...r, method: "elevenlabs", simulated: !!tr.simulated };
+    if (r.ok) best = { ...r, method: "elevenlabs", simulated: !!tr.simulated };
+    // A clear word-level match is the best result possible; use it now.
+    if (best && best.strong !== false) return best;
   }
   // Fallback: speech energy in the same chunk.
   stage("analysing audio");
@@ -514,10 +537,16 @@ export async function runAudioSync({ video, cues, key, language = "en", seconds 
     segs = [];
   }
   const r2 = alignCuesToSegments(cues, segs);
-  if (r2.ok) return { ...r2, method: "audio", transcriptError: tr && !tr.ok ? tr.error || "" : "" };
+  if (r2.ok) {
+    const r2m = { ...r2, method: "audio", transcriptError: tr && !tr.ok ? tr.error || "" : "" };
+    // Prefer a strong audio match over a weak transcript match; otherwise keep the stronger one.
+    if (r2m.strong || !best || best.strong === false) return r2m;
+    return best;
+  }
+  if (best) return best;
   return {
     ok: false,
-    error: tr && tr.error === "no_key" ? "No ElevenLabs key is set, and audio analysis did not find a clear offset. Set a key in Settings > Audio & subtitles or adjust Subtitle sync." : "Could not line up the subtitles with this audio. Try again later in the video, or adjust Subtitle sync.",
+    error: tr && tr.error === "no_key" ? "No ElevenLabs key is set, and audio analysis did not find a clear offset. Set a key in Settings > Audio & subtitles or adjust Subtitle sync." : "Could not line up the subtitles with this audio clearly. Try again in a moment, or adjust Subtitle sync.",
   };
 }
 

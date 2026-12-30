@@ -5,16 +5,159 @@
 // picker, but the best stream is always taken from the first section with
 // streams in priority order (anime: Miruro, MeowTV, Catflix; others: MeowTV, Catflix).
 import { store, animeOrder, tvOrder } from "./core.js";
-import { findMiruroForItem, findMiruroSeasonCandidates, miruroSources, seasonDisplayName } from "./miruro.js";
+import { findMiruroForItem, findMiruroSeasonCandidates, miruroSources, seasonDisplayName, matchEpisodeNumber } from "./miruro.js";
 import { meowtvSources, introdbSegments } from "./meowtv.js";
 import { catflixSources } from "./catflix.js";
 import { isSdhSubtitle, pickAnimeSubtitles } from "./subtitles.js";
+import { httpRequest } from "./api.js";
 
 function emptySection(id, name, error, extra = {}) {
   return { id, name, ok: false, error: error || "No sources", streams: [], subtitles: [], episodes: [], skip: {}, ...extra };
 }
 
 const seasonMiruroCache = new Map();
+const miruroListCache = new Map();
+
+/** Episode list of a Miruro entry (fetched once per entry, cached for 10 minutes). */
+async function miruroEpisodeList(id, slug, audio) {
+  const key = `${id}|${slug}|${audio}`;
+  const hit = miruroListCache.get(key);
+  if (hit && Date.now() - hit.ts < 10 * 60 * 1000) return hit.list;
+  const r = await miruroSources({ id, slug, episode: 1, audio });
+  const list = r && Array.isArray(r.episodes) ? r.episodes : [];
+  miruroListCache.set(key, { ts: Date.now(), list });
+  return list;
+}
+
+function seasonEpisodeMeta(seasonEpisodes, number) {
+  const list = Array.isArray(seasonEpisodes) ? seasonEpisodes : [];
+  const m = list.find((e) => Number(e.number) === Number(number));
+  if (!m) return null;
+  return { number: Number(m.number), title: m.title || m.name || "", airDate: m.air_date || m.airDate || "" };
+}
+
+function airDaysApart(a, b) {
+  const ta = Date.parse(String(a || "").slice(0, 10));
+  const tb = Date.parse(String(b || "").slice(0, 10));
+  if (!Number.isFinite(ta) || !Number.isFinite(tb)) return null;
+  return Math.abs(ta - tb) / 86400000;
+}
+
+/**
+ * Map one requested TMDB episode into a Miruro entry by title and air date.
+ * Anime sites often split a show into separate stage/season entries with their
+ * own numbering, so the raw number can be one or more episodes off. The raw
+ * number is used only when the entry has no usable metadata and no sign of an offset.
+ */
+function resolveSiteEpisode(siteList, wanted, seasonEpisodes, reqEp, kind, fallbackNum) {
+  const eps = (siteList || []).filter((e) => e && Number.isFinite(Number(e.number)));
+  const raw = Number(fallbackNum);
+  if (!eps.length) return Number.isFinite(raw) && raw >= 1 ? raw : reqEp;
+  const nums = new Set(eps.map((e) => Number(e.number)));
+  const hasMeta = !!(wanted && (wanted.title || wanted.airDate));
+  if (!hasMeta) {
+    if (nums.has(raw)) return raw;
+    return nums.has(reqEp) ? reqEp : null;
+  }
+  const m = matchEpisodeNumber(eps, wanted);
+  if (m != null) return m;
+  // Does this entry start at a later episode than the season's first episode?
+  const firstRaw = Array.isArray(seasonEpisodes) && seasonEpisodes[0] ? seasonEpisodes[0].number : 1;
+  const firstMeta = seasonEpisodeMeta(seasonEpisodes, firstRaw);
+  if (firstMeta) {
+    const m1 = matchEpisodeNumber(eps, firstMeta);
+    if (m1 != null && m1 !== 1) return null;
+  }
+  // Same number but clearly a different episode by air date.
+  const atReq = eps.find((e) => Number(e.number) === reqEp);
+  if (atReq && wanted.airDate && atReq.airDate) {
+    const dd = airDaysApart(wanted.airDate, atReq.airDate);
+    if (dd != null && dd > 3) return null;
+  }
+  if (kind === "season") return nums.has(reqEp) ? reqEp : null;
+  if (nums.has(reqEp) && !nums.has(raw)) return reqEp;
+  return nums.has(raw) ? raw : null;
+}
+
+// ---------------------------------------------------------------------------
+// Stream probing: real audio language from HLS audio renditions + response time
+// ---------------------------------------------------------------------------
+
+const AUDIO_LANG_MAP = {
+  english: "en", eng: "en", en: "en", japanese: "ja", jpn: "ja", jp: "ja", ja: "ja",
+  spanish: "es", spa: "es", es: "es", french: "fr", fra: "fr", fre: "fr", fr: "fr",
+  german: "de", deu: "de", ger: "de", de: "de", portuguese: "pt", por: "pt", pt: "pt",
+  italian: "it", ita: "it", it: "it", russian: "ru", rus: "ru", ru: "ru", korean: "ko", kor: "ko", ko: "ko",
+  chinese: "zh", chi: "zh", zho: "zh", zh: "zh", hindi: "hi", hin: "hi", hi: "hi", arabic: "ar", ara: "ar", ar: "ar",
+};
+
+function normAudioLang(v) {
+  const raw = String(v || "").trim().toLowerCase().split(/[-_]/)[0];
+  if (!raw) return "";
+  return AUDIO_LANG_MAP[raw] || raw;
+}
+
+/** Languages named by #EXT-X-MEDIA:TYPE=AUDIO lines in a master playlist. */
+function manifestAudioLangs(body) {
+  const out = [];
+  for (const line of String(body || "").split(/\r?\n/)) {
+    if (!/^#EXT-X-MEDIA:/i.test(line) || !/TYPE=AUDIO/i.test(line)) continue;
+    const lm = /LANGUAGE="([^"]*)"/i.exec(line);
+    const nm = /NAME="([^"]*)"/i.exec(line);
+    const code = normAudioLang((lm && lm[1]) || (nm && nm[1]) || "");
+    if (code && !out.includes(code)) out.push(code);
+  }
+  return out;
+}
+
+async function probeStream(stream, timeoutMs = 3500) {
+  if (!stream || !stream.url) return null;
+  if (stream.kind !== "hls" && !/\.m3u8(\?|$)/i.test(stream.url)) return null;
+  const t0 = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
+  let timer = 0;
+  try {
+    const data = await Promise.race([
+      httpRequest({ url: stream.url, headers: stream.headers || {} }),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve({ timeout: true }), timeoutMs);
+      }),
+    ]);
+    const elapsed = () => Math.round((typeof performance !== "undefined" && performance.now ? performance.now() : Date.now()) - t0);
+    if (!data || data.timeout) return { ok: false, ms: timeoutMs, timeout: true };
+    if (!(data.status >= 200 && data.status < 300)) return { ok: false, ms: elapsed(), status: data.status };
+    const body = String(data.body || "");
+    if (!/#EXTM3U/i.test(body)) return { ok: false, ms: elapsed() };
+    const langs = manifestAudioLangs(body);
+    return { ok: true, ms: elapsed(), langs, english: langs.length ? langs.includes("en") : null };
+  } catch {
+    return { ok: false, ms: timeoutMs };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/** Probe the first streams of a section: mark health/latency and drop proven non-English audio. */
+async function probeSectionStreams(sec) {
+  const streams = sec.streams || [];
+  if (!streams.length) return;
+  const batch = streams.slice(0, 6);
+  const results = await Promise.all(batch.map((s) => probeStream(s).catch(() => null)));
+  batch.forEach((s, i) => {
+    if (results[i]) s.probe = results[i];
+  });
+  const kept = streams.filter((s) => !(s.probe && s.probe.ok && s.probe.english === false));
+  // If every stream proved non-English, keep them all; the sorter puts them last.
+  if (kept.length) sec.streams = kept;
+}
+
+function probeRank(s, id) {
+  const p = s.probe || {};
+  if (p.english === false) return 90;
+  const langRank = id === "meowtv" ? (p.english === true ? 0 : s.language === "en" ? 1 : 3) : p.english === true ? 0 : 1;
+  const health = p.ok === false ? 2 : p.ok === true ? 0 : 1;
+  const latency = p.ok === true ? Math.min(4, Math.floor((Number(p.ms) || 0) / 600)) : 0;
+  return langRank * 30 + health * 10 + latency;
+}
 
 /** Keep only streams for the chosen Miruro track (Sub or Dub). */
 function miruroAudioPick(streams, want) {
@@ -44,8 +187,8 @@ function sortStreams(streams, id, miruroAudio) {
   const list = [...streams];
   const rank = (s) => {
     if (id === "miruro") return (s.audioKind === miruroAudio ? 0 : 10) + (s.kind === "hls" ? 0 : 1);
-    if (id === "meowtv") return (s.language === "en" ? 0 : 2) + (s.kind === "hls" ? 0 : 1);
-    return s.kind === "hls" ? 0 : 1;
+    // MeowTV and Catflix: verified English audio first, then healthy and fast streams.
+    return probeRank(s, id) + (s.kind === "hls" ? 0 : 2);
   };
   return list.map((s, i) => ({ s, i, r: rank(s) })).sort((a, b) => a.r - b.r || a.i - b.i).map((x) => x.s);
 }
@@ -81,7 +224,7 @@ export function mergeSubtitles(primary, sections) {
  * @param {"sub"|"dub"} [opts.audio]  Miruro track override
  * @param {(section:object)=>void} [opts.onSection]  called as each provider finishes
  */
-export async function resolveSources({ item, season = 1, episode = 1, miruroEpisode, audio, onSection }) {
+export async function resolveSources({ item, season = 1, episode = 1, miruroEpisode, audio, onSection, seasonEpisodes }) {
   const isAnime = !!item.isAnime || item.source === "miruro";
   const miruroAudio = audio || store.settings.miruroAudio || "sub";
   const mEpisode = miruroEpisode != null ? Number(miruroEpisode) : Number(episode);
@@ -130,6 +273,8 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
       job("miruro", "Miruro", async () => {
         const wantsTv = item.type === "tv";
         const reqEp = Number(episode) || 1;
+        // TMDB title, air date of the wanted episode: used to map the episode into split site entries.
+        const wanted = wantsTv ? seasonEpisodeMeta(seasonEpisodes, reqEp) : null;
         let m = item.miruro || null;
         if (item.source === "miruro") m = { id: item.miruroId, slug: item.slug };
 
@@ -198,24 +343,44 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
 
         let lastErr = "";
         for (const c of candidates) {
+          // Map the TMDB episode into this entry's own numbering (title / air date first).
+          let mapped = c.ep;
+          if (wantsTv) {
+            let list = [];
+            try {
+              list = await miruroEpisodeList(c.id, c.slug, miruroAudio);
+            } catch {
+              list = [];
+            }
+            if (list.length) {
+              const mm = resolveSiteEpisode(list, wanted, seasonEpisodes, reqEp, c.kind, c.ep);
+              if (mm == null) {
+                lastErr = `Episode ${reqEp} is not in this Miruro entry`;
+                continue;
+              }
+              mapped = Number(mm);
+            }
+          }
           let r;
           try {
-            r = await miruroSources({ id: c.id, slug: c.slug, episode: c.ep, audio: miruroAudio });
+            r = await miruroSources({ id: c.id, slug: c.slug, episode: mapped, audio: miruroAudio });
           } catch (e) {
             lastErr = (e && e.message) || String(e);
             continue;
           }
           const got = Number(r.episodeNumber);
-          // Never play a different episode than the one that was asked for.
-          if (Number.isFinite(got) && got !== c.ep) {
-            lastErr = `Miruro returned episode ${got} instead of episode ${c.ep}`;
+          // Never play a different episode than the mapped episode that was asked for.
+          if (Number.isFinite(got) && got !== mapped) {
+            lastErr = `Miruro returned episode ${got} instead of episode ${mapped}`;
             continue;
           }
           const streams = miruroAudioPick(r.streams, miruroAudio);
           if (!streams.length) {
-            lastErr = r.streams.length ? `No ${miruroAudio} audio for episode ${reqEp} on Miruro` : `No playable streams for episode ${c.ep} on Miruro`;
+            lastErr = r.streams.length ? `No ${miruroAudio} audio for episode ${reqEp} on Miruro` : `No playable streams for episode ${mapped} on Miruro`;
             continue;
           }
+          const siteEps = Array.isArray(r.episodes) ? r.episodes : [];
+          const gotTitle = (siteEps.find((e) => Number(e.number) === mapped) || {}).title || r.episodeTitle || "";
           return {
             ok: true,
             error: null,
@@ -223,7 +388,7 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
             subtitles: r.subtitles,
             episodes: r.episodes,
             skip: r.skip || {},
-            episodeTitle: r.episodeTitle || "",
+            episodeTitle: gotTitle,
             episodeNumber: reqEp,
             miruro: { id: c.id, slug: c.slug },
           };
@@ -267,6 +432,16 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
   }
 
   await Promise.all(jobs);
+
+  // Probe MeowTV and Catflix playlists in parallel: real audio language, health and speed.
+  await Promise.all(
+    Object.keys(byId).map(async (id) => {
+      if (id !== "meowtv" && id !== "catflix") return;
+      try {
+        await probeSectionStreams(byId[id]);
+      } catch {}
+    })
+  );
 
   const sections = [];
   for (const id of order) {

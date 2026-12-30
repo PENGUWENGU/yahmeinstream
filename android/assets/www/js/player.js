@@ -88,6 +88,7 @@ export class Player {
     this.playBtn = $id("dock-play");
     this.nextBtn = $id("dock-next");
     this.episodesBtn = $id("dock-episodes");
+    this.seasonsBtn = $id("dock-seasons");
     this.sheetEl = $id("player-sheet");
     this.sheetBackdrop = $id("sheet-backdrop");
     this.sheetTitleEl = $id("sheet-title");
@@ -104,6 +105,10 @@ export class Player {
     this.ctx = null;
     this.result = null;
     this.episodesList = [];
+    this.seasonsList = [];
+    this._epSeason = null; // season shown in the Episodes sheet when browsing another season
+    this._epSeasonList = null;
+    this._seasonLoading = false;
     this.current = null;
     this.currentSubs = [];
     this.hls = null;
@@ -116,6 +121,7 @@ export class Player {
     this._lastSubText = "";
     this._syncingSubs = false;
     this._autoSyncFor = null;
+    this._autoSyncTries = 0;
     this._autoSyncTimer = 0;
     this._tickBound = false;
     this._sdhFallback = false;
@@ -446,6 +452,10 @@ export class Player {
     const title = ctx && ctx.item && ctx.item.title ? ctx.item.title : "";
     this.root.setAttribute("aria-label", title ? `${title} — video player` : "Video player");
     this.episodesList = ctx.episodesList || [];
+    this.seasonsList = ctx.seasons || [];
+    this._epSeason = null;
+    this._epSeasonList = null;
+    this._seasonLoading = false;
     this.nextEpNumber = this._computeNext();
     this._nextDismissed = false;
     this._switching = false;
@@ -1102,6 +1112,7 @@ export class Player {
       clearTimeout(this._autoSyncTimer);
       this._autoSyncTimer = 0;
     }
+    this._autoSyncTries = 0;
     if (!sub) {
       if (!opts.silent) toast("Subtitles off");
       return true;
@@ -1157,14 +1168,31 @@ export class Player {
         if (attempt < 10) this._autoSyncTimer = setTimeout(() => this._maybeAutoSync(sub, attempt + 1), 2500);
         return;
       }
-      if ((Number(this.video.currentTime) || 0) < 4) {
+      if ((Number(this.video.currentTime) || 0) < 6) {
         if (attempt < 12) this._autoSyncTimer = setTimeout(() => this._maybeAutoSync(sub, attempt + 1), 3000);
         return;
       }
       if (this.subSync) return; // already synced and saved
       this._autoSyncFor = null; // allow another run after a pick
-      this.syncSubtitlesNow({ manual: false }).then(() => {
-        this._autoSyncFor = this.subTrack ? this.subTrack.file : null;
+      this.syncSubtitlesNow({ manual: false }).then((res) => {
+        if (!this.isOpen || !this.subTrack || this.subTrack.file !== sub.file) return;
+        if (res && res.ok) {
+          this._autoSyncFor = this.subTrack.file;
+          return;
+        }
+        // One more try from a later part of the audio before waiting for a manual Sync.
+        if ((this._autoSyncTries || 0) < 1) {
+          this._autoSyncTries = (this._autoSyncTries || 0) + 1;
+          if (this._autoSyncTimer) clearTimeout(this._autoSyncTimer);
+          this._autoSyncTimer = setTimeout(() => {
+            this._autoSyncTimer = 0;
+            if (!this.isOpen || !this.subTrack || this.subTrack.file !== sub.file || this._syncingSubs) return;
+            this._autoSyncFor = null;
+            this._maybeAutoSync(sub, 0);
+          }, 9000);
+          return;
+        }
+        this._autoSyncFor = this.subTrack.file;
       });
     };
     this._autoSyncTimer = setTimeout(run, 1800);
@@ -1181,7 +1209,7 @@ export class Player {
     if (this._syncingSubs) return { ok: false, error: "busy" };
     this._syncingSubs = true;
     const token = this.subToken;
-    if (manual) toast("Listening to the audio… (about 10 s)");
+    if (manual) toast("Listening to the audio… (about 12 s)");
     let res;
     try {
       res = await runAudioSync({
@@ -1189,14 +1217,16 @@ export class Player {
         cues: this.subCuesRaw,
         key: store.settings.elevenLabsKey || "",
         language: "en",
-        seconds: 10,
+        seconds: 12,
       });
     } catch (e) {
       res = { ok: false, error: "Audio sync failed" };
     }
     this._syncingSubs = false;
     if (token !== this.subToken || !this.subTrack || this.subTrack.file !== sub.file) return { ok: false, error: "changed" };
-    if (res && res.ok) {
+    // Only a clear, confident match is applied and saved. A weak match no longer
+    // replaces a good timing or gets stuck in storage.
+    if (res && res.ok && res.strong !== false) {
       const entry = { offset: res.offset, scale: res.scale || 1, method: res.method || "audio" };
       saveSync(sub.file, entry);
       this.subSync = { ...entry, at: Date.now() };
@@ -1204,10 +1234,11 @@ export class Player {
       this._lastSubText = "";
       const via = res.method === "elevenlabs" ? "ElevenLabs" : "audio analysis";
       toast(`Subtitles synced: ${syncLabel(this.subSync)} (${via})`, 4200);
-    } else if (manual) {
-      toast((res && res.error) || "Could not sync the subtitles", 4500);
+      return res;
     }
-    return res;
+    if (res && res.ok) res = { ...res, ok: false, error: "The match was not clear enough. Try again a few seconds later." };
+    if (manual) toast((res && res.error) || "Could not sync the subtitles", 4500);
+    return res || { ok: false, error: "Audio sync failed" };
   }
 
   resetAutoSync() {
@@ -1367,6 +1398,7 @@ export class Player {
     this._updateDockIndicators();
     this._updatePlayBtn();
     if (this.nextBtn) this.nextBtn.hidden = this.nextEpNumber == null;
+    if (this.seasonsBtn) this.seasonsBtn.hidden = !this._hasSeasons();
     if (this.episodesBtn) this.episodesBtn.hidden = !this._hasEpisodes();
   }
 
@@ -1903,16 +1935,18 @@ export class Player {
     }
   }
 
-  switchEpisode(number) {
+  switchEpisode(number, seasonOverride) {
     if (!this.ctx || typeof this.ctx.onEpisode !== "function" || this._switchingEp || this._switching) return;
     const n = Number(number);
-    if (n === Number(this.ctx.episode)) return;
+    const targetSeason = seasonOverride != null ? Number(seasonOverride) : Number(this.ctx.season);
+    if (targetSeason === Number(this.ctx.season) && n === Number(this.ctx.episode)) return;
     this.saveProgress();
     this._switchingEp = true;
     this.hideDock();
-    this.setLoading(true, `Loading episode ${n}…`);
+    const acrossSeasons = targetSeason && targetSeason !== Number(this.ctx.season);
+    this.setLoading(true, acrossSeasons ? `Loading season ${targetSeason}, episode ${n}…` : `Loading episode ${n}…`);
     Promise.resolve()
-      .then(() => this.ctx.onEpisode(n))
+      .then(() => this.ctx.onEpisode(n, seasonOverride != null ? targetSeason : undefined))
       .then((newCtx) => {
         this._switchingEp = false;
         if (!this.isOpen) return;
@@ -1924,6 +1958,40 @@ export class Player {
         this.setLoading(false);
         toast((e && e.message) || "Could not load this episode");
       });
+  }
+
+  /** Seasons sheet: show another season's episode list without changing what is playing yet. */
+  async openSeasonEpisodes(seasonNum) {
+    if (!this.ctx || !this.ctx.item || this.ctx.item.type !== "tv") return;
+    const s = Number(seasonNum) || 1;
+    const cur = Number(this.ctx.season) || 1;
+    if (this._seasonLoading) return;
+    if (s === cur) {
+      this._epSeason = null;
+      this._epSeasonList = null;
+      this.openSheet("episodes");
+      return;
+    }
+    if (typeof this.ctx.onSeasonList !== "function") {
+      this.switchEpisode(1, s);
+      return;
+    }
+    this._seasonLoading = true;
+    try {
+      const list = await this.ctx.onSeasonList(s);
+      if (!this.isOpen || !this.ctx) return;
+      if (!Array.isArray(list) || !list.length) {
+        toast("No episode list is available for that season");
+        return;
+      }
+      this._epSeason = s;
+      this._epSeasonList = list;
+      this.openSheet("episodes");
+    } catch (e) {
+      toast((e && e.message) || "Could not load that season");
+    } finally {
+      this._seasonLoading = false;
+    }
   }
 
   async nextEpisode() {
@@ -2166,7 +2234,11 @@ export class Player {
   }
 
   _hasEpisodes() {
-    return (this.episodesList || []).length > 1;
+    return (this.episodesList || []).length > 1 || this._hasSeasons();
+  }
+
+  _hasSeasons() {
+    return (this.seasonsList || []).length > 1;
   }
 
   // -------------------------------------------------------------------------

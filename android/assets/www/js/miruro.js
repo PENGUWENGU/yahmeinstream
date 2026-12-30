@@ -732,6 +732,70 @@ function audioOfTrack(track) {
   return /dub/i.test(String(track || "")) ? "dub" : "sub";
 }
 
+function normEpisodeTitle(s) {
+  return String(s || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/&/g, " and ")
+    .replace(/[\u2018\u2019'`]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim();
+}
+
+function airDiffDays(a, b) {
+  const ta = Date.parse(String(a || "").slice(0, 10));
+  const tb = Date.parse(String(b || "").slice(0, 10));
+  if (!Number.isFinite(ta) || !Number.isFinite(tb)) return null;
+  return Math.abs(ta - tb) / 86400000;
+}
+
+/**
+ * Find the site episode number that matches a TMDB episode by title and air
+ * date. Sites often split one anime into separate "stage" entries with their
+ * own numbering (Miruro's JoJo Steel Ball Run 2nd-3rd STAGE starts at episode 2),
+ * so the raw number cannot be trusted. Returns null when nothing matches.
+ */
+export function matchEpisodeNumber(episodes, wanted) {
+  const eps = Array.isArray(episodes) ? episodes : [];
+  if (!eps.length || !wanted) return null;
+  const wn = Math.max(1, Number(wanted.number) || 1);
+  const wt = normEpisodeTitle(wanted.title);
+  const wa = String(wanted.airDate || wanted.air_date || "").slice(0, 10);
+  const wToks = new Set(wt.split(" ").filter((w) => w.length > 1));
+  const scored = [];
+  for (const e of eps) {
+    if (!e) continue;
+    const num = Number(e.number != null ? e.number : e.episodeNumber);
+    if (!Number.isFinite(num) || num < 1) continue;
+    const et = normEpisodeTitle(e.title || e.name);
+    const ea = String(e.airDate || e.air_date || "").slice(0, 10);
+    let score = 0;
+    if (wa && ea) {
+      const dd = airDiffDays(wa, ea);
+      if (dd != null && dd <= 0.5) score += 100;
+      else if (dd != null && dd <= 2) score += 25;
+    }
+    if (wt && et) {
+      if (et === wt) score += 90;
+      else {
+        const eToks = new Set(et.split(" ").filter((w) => w.length > 1));
+        let inter = 0;
+        for (const t of wToks) if (eToks.has(t)) inter++;
+        const union = new Set([...wToks, ...eToks]).size || 1;
+        const sim = inter / union;
+        if (sim >= 0.6) score += 60 * sim;
+        else if (inter >= 2) score += 20 * sim;
+      }
+    }
+    if (num === wn) score += 8;
+    scored.push({ num, score });
+  }
+  if (!scored.length) return null;
+  scored.sort((a, b) => b.score - a.score || Math.abs(a.num - wn) - Math.abs(b.num - wn) || a.num - b.num);
+  return scored[0].score >= 55 ? scored[0].num : null;
+}
+
 /** Shape an episode from Miruro's episode list. */
 export function shapeEpisode(e) {
   if (!e || typeof e !== "object") return null;

@@ -17,6 +17,7 @@ import {
   FILL_MODES,
   SITE_NAMES,
   fmtTime,
+  isFireTv,
 } from "./core.js";
 import { normLang, langName, isSdhSubtitle, pickAnimeSubtitles } from "./subtitles.js";
 import { syncLabel } from "./subsync.js";
@@ -390,27 +391,76 @@ function sheetSources(player) {
   return b.done("Sources");
 }
 
+function sheetSeasons(player) {
+  const b = new Builder(player);
+  const seasons = player.seasonsList || [];
+  if (!seasons.length) {
+    b.note("This title has only one season.");
+    return b.done("Seasons");
+  }
+  const cur = Number((player.ctx && player.ctx.season) || 1);
+  const activeSeason = player._epSeason != null ? Number(player._epSeason) : cur;
+  for (const s of seasons) {
+    const n = Number(s.number);
+    const active = n === activeSeason;
+    const dn = s.displayName || s.name || "";
+    const name = dn && dn !== `Season ${n}` ? dn : "";
+    const cnt = Number(s.episodeCount) || 0;
+    const sub = [name, cnt ? `${cnt} episode${cnt === 1 ? "" : "s"}` : "", n === cur ? "Now playing" : ""].filter(Boolean).join(" · ");
+    const idx = b.add({
+      active,
+      cls: "row-choice row-season-item",
+      html: `<span class="row-text"><span class="row-label">Season ${esc(n)}</span>${sub ? `<span class="row-desc">${esc(sub)}</span>` : ""}</span>${active ? check() : ""}`,
+      onSelect: () => {
+        player._sheetParent = "seasons";
+        player._sheetParentIdx = idx;
+        // Load that season's episode list; picking an episode there switches playback.
+        player.openSeasonEpisodes(n);
+      },
+    });
+  }
+  return b.done("Seasons");
+}
+
 function sheetEpisodes(player) {
   const b = new Builder(player);
-  const eps = player.episodesList || [];
   const isTv = player.ctx && player.ctx.item && player.ctx.item.type === "tv";
+  const curSeason = Number((player.ctx && player.ctx.season) || 1);
+  const browsingOther =
+    player._epSeason != null && Number(player._epSeason) !== curSeason && Array.isArray(player._epSeasonList) && player._epSeasonList.length > 0;
+  const seasonKey = player.ctx.item && player.ctx.item.source === "miruro" ? 1 : browsingOther ? Number(player._epSeason) : curSeason;
+  const eps = browsingOther ? player._epSeasonList : player.episodesList || [];
   if (!eps.length) {
     b.note("No episode list is available for this title.");
     return b.done("Episodes");
   }
-  const seasonKey = player.ctx.item && player.ctx.item.source === "miruro" ? 1 : (player.ctx && player.ctx.season) || 1;
+  const seasons = player.seasonsList || [];
+  if (isTv && seasons.length > 1) {
+    const info = seasons.find((s) => Number(s.number) === seasonKey) || null;
+    const dn = info ? info.displayName || info.name || "" : "";
+    const label = `Season ${seasonKey}${dn && dn !== `Season ${seasonKey}` ? ` · ${dn}` : ""}`;
+    b.add({
+      cls: "row-nav row-season",
+      html: `<span class="row-ico">${icon("layers")}</span><span class="row-text"><span class="row-label">${esc(label)}</span><span class="row-desc">Change season</span></span>${chevron()}`,
+      onSelect: () => {
+        player._sheetParent = "episodes";
+        player._sheetParentIdx = 0;
+        player.openSheet("seasons");
+      },
+    });
+  }
   const compact = !!store.settings.compactEpisodes;
   if (compact) {
     // Compact view: a grid of episode numbers.
     let html = `<div class="ep-grid">`;
-    eps.forEach((e, n) => {
+    eps.forEach((e) => {
       const num = Number(e.number);
       const watched = !!(player.ctx.item && store.isWatched(player.ctx.item.key, seasonKey, num));
-      const cur = num === Number(player.ctx.episode);
+      const cur = !browsingOther && num === Number(player.ctx.episode);
       const idx = b.handlers.length;
       b.handlers.push(() => {
         player.closeSheet();
-        player.switchEpisode(num);
+        player.switchEpisode(num, browsingOther ? seasonKey : undefined);
       });
       html += `<button type="button" class="ep-cell sheet-item${cur ? " active" : ""}${watched ? " watched" : ""}" data-idx="${idx}">${esc(num)}</button>`;
     });
@@ -420,7 +470,7 @@ function sheetEpisodes(player) {
     for (const e of eps) {
       const n = Number(e.number);
       const watched = !!(player.ctx.item && store.isWatched(player.ctx.item.key, seasonKey, n));
-      const cur = n === Number(player.ctx.episode);
+      const cur = !browsingOther && n === Number(player.ctx.episode);
       const meta = [e.title || "", e.air_date || "", watched ? "Watched" : ""].filter(Boolean).join(" · ");
       b.add({
         active: cur,
@@ -428,12 +478,12 @@ function sheetEpisodes(player) {
         html: `<span class="ep-num${watched ? " watched" : ""}">${esc(n)}</span><span class="row-text"><span class="row-label">Episode ${esc(n)}${watched ? ` <span class="ep-watched">✓</span>` : ""}</span>${meta ? `<span class="row-desc">${esc(meta)}</span>` : ""}</span>${cur ? check() : ""}`,
         onSelect: () => {
           player.closeSheet();
-          player.switchEpisode(n);
+          player.switchEpisode(n, browsingOther ? seasonKey : undefined);
         },
       });
     }
   }
-  return b.done(isTv ? `Episodes · Season ${esc(player.ctx.season || 1)}` : "Episodes");
+  return b.done(isTv ? `Episodes · Season ${esc(seasonKey)}` : "Episodes");
 }
 
 function sheetSubtitles(player) {
@@ -708,6 +758,7 @@ function sheetVideo(player) {
   });
   b.raw(`<p class="block-note">${esc((FILL_MODES.find((f) => f.id === eff("fillMode")) || FILL_MODES[0]).desc)}</p></div>`);
 
+  b.raw('<div class="sheet-divider"></div><div class="sheet-group">Picture</div>');
   b.slider({
     label: "Brightness",
     value: eff("brightness"),
@@ -719,6 +770,45 @@ function sheetVideo(player) {
     fmt: (v) => `${Math.round(v)}%`,
     onInput: (v, done) => player._setPref("brightness", Math.round(v), { silent: !done }),
   });
+  b.slider({
+    label: "Contrast",
+    value: eff("contrast"),
+    min: 50,
+    max: 150,
+    step: 5,
+    stepper: 5,
+    iconName: "eye",
+    fmt: (v) => `${Math.round(v)}%`,
+    onInput: (v, done) => player._setPref("contrast", Math.round(v), { silent: !done }),
+  });
+  b.slider({
+    label: "Color",
+    value: eff("saturation"),
+    min: 0,
+    max: 200,
+    step: 5,
+    stepper: 5,
+    iconName: "drop",
+    fmt: (v) => `${Math.round(v)}%`,
+    onInput: (v, done) => player._setPref("saturation", Math.round(v), { silent: !done }),
+  });
+  b.slider({
+    label: "Hue",
+    value: eff("hue"),
+    min: -180,
+    max: 180,
+    step: 5,
+    stepper: 5,
+    iconName: "palette",
+    fmt: (v) => `${v > 0 ? "+" : ""}${Math.round(v)}°`,
+    onInput: (v, done) => player._setPref("hue", Math.round(v), { silent: !done }),
+  });
+  if (isFireTv()) {
+    b.note(
+      "Fire TV draws video on a separate hardware layer. Crop, Stretch and Brightness under 100% use layout and a dim layer, so they work here. Brightness above 100%, Contrast, Color and Hue are picture filters that this video layer ignores. They work on phones and other TV boxes, or when an upscaler draws the picture on a canvas."
+    );
+  }
+  b.raw('<div class="sheet-divider"></div><div class="sheet-group">Sound</div>');
   b.slider({
     label: "Volume booster",
     value: eff("volumeBoost"),
@@ -753,7 +843,7 @@ function sheetVideo(player) {
       reopen(player, 0);
     },
   });
-  b.note(`Fill, brightness and volume changes apply to: ${scopeLabel}.`);
+  b.note(`Fill, picture and volume changes apply to: ${scopeLabel}.`);
 
   b.raw('<div class="sheet-divider"></div>');
   b.toggle({
@@ -814,7 +904,7 @@ function sheetVideo(player) {
   });
   if (player._titleKey && Object.keys(store.getTitlePrefs(player._titleKey)).length) {
     b.add({
-      html: `<span class="row-text"><span class="row-label">Reset this title’s settings</span><span class="row-desc">Back to your default fill, brightness and volume</span></span>`,
+      html: `<span class="row-text"><span class="row-label">Reset this title’s settings</span><span class="row-desc">Back to your default fill, picture and volume</span></span>`,
       onSelect: () => {
         store.clearTitlePrefs(player._titleKey);
         player._sessionPrefs = {};
@@ -1083,6 +1173,8 @@ export function buildSheet(player, kind) {
       return sheetSources(player);
     case "episodes":
       return sheetEpisodes(player);
+    case "seasons":
+      return sheetSeasons(player);
     case "subtitles":
       return sheetSubtitles(player);
     case "customsubs":

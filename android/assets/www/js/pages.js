@@ -25,6 +25,7 @@ import {
   SOURCE_FIRST_TV,
   DEFAULT_UPDATE_URL,
   applySubtitleStyle,
+  fixCaps,
   optionName,
 } from "./core.js";
 import { account, PROFILE_ICONS, PROFILE_COLORS, profileIconMarkup } from "./account.js";
@@ -35,6 +36,9 @@ import { updaterInfo, fetchUpdateManifest, startUpdateInstall, normalizeUpdateSo
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
+
+// The inline custom-theme editor: null = closed, {id:""} = new theme, {id,...} = edit.
+let themeEditor = null;
 
 // ---------------------------------------------------------------------------
 // Small helpers
@@ -731,7 +735,11 @@ function rangeFmt(key, v) {
     case "subVPos":
       return `+${Math.round(v)}%`;
     case "brightness":
+    case "contrast":
+    case "saturation":
       return `${Math.round(v)}%`;
+    case "hue":
+      return `${v > 0 ? "+" : ""}${Math.round(v)}°`;
     case "volumeBoost":
       return `${Math.round(v)}%${v > 100 ? ` (+${(20 * Math.log10(v / 100)).toFixed(1)} dB)` : ""}`;
     default:
@@ -762,6 +770,15 @@ export function handleSettingRange(key, raw, done, app) {
     case "brightness":
       s.brightness = Math.round(v);
       break;
+    case "contrast":
+      s.contrast = Math.max(50, Math.min(150, Math.round(v)));
+      break;
+    case "saturation":
+      s.saturation = Math.max(0, Math.min(200, Math.round(v)));
+      break;
+    case "hue":
+      s.hue = Math.max(-180, Math.min(180, Math.round(v)));
+      break;
     case "volumeBoost":
       s.volumeBoost = Math.round(v);
       break;
@@ -775,8 +792,66 @@ export function handleSettingRange(key, raw, done, app) {
   return true;
 }
 
+function ctField(field, label, value) {
+  return (
+    `<label class="ct-field"><span class="ct-field-label">${esc(label)}</span><span class="ct-field-row">` +
+    `<input type="color" class="ct-color" data-ct-field="${field}" value="${esc(value)}" aria-label="${esc(label)} color">` +
+    `<input type="text" class="field-input ct-hex" data-ct-hex="${field}" value="${esc(value)}" maxlength="7" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="${esc(label)} hex color">` +
+    `</span></label>`
+  );
+}
+
+function customThemeEditorHtml() {
+  const t = themeEditor;
+  if (!t) return "";
+  return (
+    `<div class="ct-editor" id="ct-editor">` +
+    `<div class="ct-editor-head">${t.id ? "Edit theme" : "New theme"}</div>` +
+    `<label class="ct-field ct-name-field"><span class="ct-field-label">Theme name</span><input type="text" class="field-input" id="ct-name" value="${esc(t.name || "")}" maxlength="40" autocomplete="off" placeholder="My theme"></label>` +
+    `<div class="ct-preview" id="ct-preview" style="--ct-bg:${esc(t.bg)};--ct-surface:${esc(t.surface)};--ct-surface2:${esc(t.surface2)};--ct-text:${esc(t.text)};--ct-accent:${esc(t.accent)}" aria-hidden="true">` +
+    `<div class="ct-pv-bar"><i></i><i></i><i class="ct-pv-pill"></i></div>` +
+    `<div class="ct-pv-body"><span class="ct-pv-card"></span><span class="ct-pv-card"></span><span class="ct-pv-lines"><b></b><em></em><u></u></span></div>` +
+    `</div>` +
+    `<div class="ct-fields">` +
+    ctField("bg", "Background", t.bg) +
+    ctField("surface", "Panels", t.surface) +
+    ctField("surface2", "Cards and menus", t.surface2) +
+    ctField("text", "Text", t.text) +
+    ctField("accent", "Accent", t.accent) +
+    `</div>` +
+    `<p class="block-note">Pick a color or type a hex code like #1a2b3c. The preview updates as you change colors.</p>` +
+    `<div class="row-actions"><button type="button" class="btn" data-act="ct-cancel">Cancel</button><button type="button" class="btn primary" data-act="ct-save">Save theme</button></div>` +
+    `</div>`
+  );
+}
+
+function customThemesPanelHtml() {
+  const s = store.settings;
+  const list = s.customThemes || [];
+  const rows = list
+    .map(
+      (t) =>
+        `<div class="ct-saved-row"><span class="ct-saved-dot" style="--d1:${esc(t.bg)};--d2:${esc(t.surface)};--d3:${esc(t.accent)}" aria-hidden="true"></span>` +
+        `<span class="ct-saved-text"><b>${esc(t.name)}</b><em>${s.theme === `custom:${t.id}` ? "Active" : "Custom theme"}</em></span>` +
+        `<button type="button" class="btn small" data-act="ct-edit" data-id="${esc(t.id)}">Edit</button>` +
+        `<button type="button" class="btn small danger-ghost" data-act="ct-delete" data-id="${esc(t.id)}">Delete</button></div>`
+    )
+    .join("");
+  return (
+    `<div class="panel custom-theme-panel"><div class="panel-title">${icon("palette")}<span>My themes</span><span class="panel-side">${list.length}/16</span></div>` +
+    `<p class="panel-note">Make your own colors. You are not limited to the preset themes or swatches: choose any background, panel, text and accent color, then save it as a theme.</p>` +
+    (rows ? `<div class="ct-saved-list">${rows}</div>` : "") +
+    (themeEditor ? customThemeEditorHtml() : `<div class="row-actions"><button type="button" class="btn" data-act="ct-new">New custom theme</button></div>`) +
+    `</div>`
+  );
+}
+
 function settingsAppearance() {
   const s = store.settings;
+  const tiles = [
+    ...THEMES,
+    ...(s.customThemes || []).map((t) => ({ id: `custom:${t.id}`, name: t.name, accent: t.accent, bg: t.bg, surface: t.surface, surface2: t.surface2, text: t.text, custom: true })),
+  ];
   return (
     `<div class="set-sec-label">Home page</div>` +
     `<div class="panel">` +
@@ -786,12 +861,15 @@ function settingsAppearance() {
     `<button type="button" class="set-row" data-act="edit-home-sections"><span class="set-text"><span class="set-label">Edit home sections</span></span><span class="set-val set-chev" aria-hidden="true">›</span></button>` +
     `</div>` +
     `<div class="panel"><div class="panel-title">${icon("palette")}<span>Theme</span></div><div class="theme-grid">` +
-    THEMES.map(
-      (t) =>
-        `<button type="button" class="theme-tile${s.theme === t.id ? " active" : ""}" data-act="theme" data-id="${esc(t.id)}" style="--t-bg:${t.bg};--t-surface:${t.surface};--t-surface2:${t.surface2};--t-accent:${t.accent}">` +
-        `<span class="tt-preview"><i class="tt-bar"></i><i class="tt-card"></i><i class="tt-card"></i><i class="tt-pill"></i></span><span class="tt-name">${esc(t.name)}</span></button>`
-    ).join("") +
+    tiles
+      .map(
+        (t) =>
+          `<button type="button" class="theme-tile${s.theme === t.id ? " active" : ""}" data-act="theme" data-id="${esc(t.id)}" style="--t-bg:${t.bg};--t-surface:${t.surface};--t-surface2:${t.surface2};--t-accent:${t.accent}">` +
+          `<span class="tt-preview"><i class="tt-bar"></i><i class="tt-card"></i><i class="tt-card"></i><i class="tt-pill"></i></span><span class="tt-name">${esc(t.name)}</span></button>`
+      )
+      .join("") +
     `</div></div>` +
+    customThemesPanelHtml() +
     `<div class="panel"><div class="panel-title">${icon("drop")}<span>Accent color</span></div><div class="swatches">` +
     ACCENTS.map(
       (a) =>
@@ -859,14 +937,30 @@ function settingsPlayback() {
     segRow("fillMode", "Fill mode", FILL_MODES, "Fit keeps the whole picture. Crop trims edges to fill. Stretch fills without trimming.") +
     segRow("holdFill", "Hold Fullscreen: fill mode", [{ id: "crop", name: "Crop" }, { id: "stretch", name: "Stretch" }], "Used when playback holds fullscreen. Crop trims the edges; Stretch fills without trimming but changes proportions.") +
     rangeRow("brightness", "Brightness", 40, 160, 5, (v) => `${Math.round(v)}%`) +
+    rangeRow("contrast", "Contrast", 50, 150, 5, (v) => `${Math.round(v)}%`) +
+    rangeRow("saturation", "Color (saturation)", 0, 200, 5, (v) => `${Math.round(v)}%`) +
+    rangeRow("hue", "Hue", -180, 180, 5, (v) => `${v > 0 ? "+" : ""}${Math.round(v)}°`) +
     rangeRow("volumeBoost", "Volume booster", 100, 300, 5, (v) => `${Math.round(v)}%${v > 100 ? ` (+${(20 * Math.log10(v / 100)).toFixed(1)} dB)` : ""}`, "Boost engine: idle (starts above 100%). Works with spatial audio.") +
-    `<p class="panel-note">The player’s Video settings sheet can override fill, brightness and volume for just one title or for every viewing of a title.</p></div>`
+    `<p class="panel-note">The player’s Video settings sheet can override fill, brightness, contrast, color and volume for just one title or for every viewing of a title.</p></div>`
+  );
+}
+
+function subtitlePreviewHtml() {
+  const s = store.settings;
+  const raw = "The desert never forgets a name.\nWhere will you go next?";
+  const text = s.subFixCaps ? fixCaps(raw.toUpperCase()) : raw;
+  return (
+    `<div class="panel sub-preview-panel"><div class="panel-title">${icon("cc")}<span>Live preview</span><span class="panel-side">Updates as you change the style</span></div>` +
+    `<div class="sub-preview" aria-label="Subtitle style preview"><div class="sub-preview-scene" aria-hidden="true"></div>` +
+    `<div class="sub-preview-layer"><span class="sub-preview-text" id="sub-preview-text">${esc(text)}</span></div></div>` +
+    `<p class="panel-note">This shows how subtitles look in the player: size, color, outline, background, blur, line spacing and position.</p></div>`
   );
 }
 
 function settingsSubtitles() {
   const s = store.settings;
   return (
+    subtitlePreviewHtml() +
     `<div class="panel"><div class="panel-title">${icon("cc")}<span>Subtitles</span></div>` +
     toggleRow("subLang", "English subtitles by default", "Load the best English subtitle automatically when a stream has one.") +
     toggleRow("subSdhOnly", "Anime SDH subtitles only", "Prefer hearing-impaired tracks for anime, the way YahStream did.") +
@@ -1050,6 +1144,7 @@ export function renderSettings(app) {
     SETTINGS_TABS.map((t) => `<button type="button" class="set-tab${tab === t.id ? " active" : ""}" data-act="set-tab" data-tab="${t.id}" role="tab" aria-selected="${tab === t.id}">${esc(t.name)}</button>`).join("") +
     `</div>` +
     body +
+    `<div class="settings-end"><button type="button" class="btn small" data-act="settings-top">Back to top</button></div>` +
     `<div class="footer-space"></div></section>`
   );
 }
@@ -1155,8 +1250,83 @@ export async function handleSettingsAction(act, el, app) {
     }
     case "theme": {
       s.theme = el.dataset.id;
+      // A user-made theme carries its own accent color.
+      if (String(s.theme).startsWith("custom:")) s.accent = "";
       store.saveSettings();
       app.render({ focus: `[data-act="theme"][data-id="${s.theme}"]` });
+      return true;
+    }
+    case "settings-top": {
+      const main = document.getElementById("main");
+      if (main) main.scrollTop = 0;
+      window.scrollTo(0, 0);
+      const tabEl = document.querySelector(".settings-view .set-tab.active");
+      if (tabEl) tabEl.focus({ preventScroll: true });
+      return true;
+    }
+    case "ct-new": {
+      if ((s.customThemes || []).length >= 16) {
+        toast("You can keep up to 16 custom themes");
+        return true;
+      }
+      const cur = (s.customThemes || []).find((x) => `custom:${x.id}` === s.theme);
+      const base = THEMES.find((x) => x.id === (cur ? "midnight" : s.theme)) || THEMES[0];
+      themeEditor = cur ? { ...cur } : { id: "", name: "My theme", bg: base.bg, surface: base.surface, surface2: base.surface2, text: base.text || "#ffffff", accent: base.accent || "#bf80ff" };
+      app.render({ focus: "#ct-name" });
+      return true;
+    }
+    case "ct-edit": {
+      const ct = (s.customThemes || []).find((x) => x.id === el.dataset.id);
+      if (!ct) return true;
+      themeEditor = { ...ct };
+      app.render({ focus: "#ct-name" });
+      return true;
+    }
+    case "ct-cancel": {
+      themeEditor = null;
+      app.render();
+      return true;
+    }
+    case "ct-save": {
+      const hexOf = (field, fb) => {
+        const inp = document.querySelector(`[data-ct-hex="${field}"]`);
+        const picker = document.querySelector(`[data-ct-field="${field}"]`);
+        let raw = String((inp && inp.value) || (picker && picker.value) || "").trim().toLowerCase();
+        if (raw && !raw.startsWith("#")) raw = `#${raw}`;
+        return /^#[0-9a-f]{6}$/.test(raw) ? raw : fb;
+      };
+      const cur = themeEditor || { id: "", name: "My theme", bg: "#0b0b12", surface: "#161622", surface2: "#252538", text: "#ffffff", accent: "#bf80ff" };
+      const nameInp = document.querySelector("#ct-name");
+      const next = {
+        id: cur.id || `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
+        name: String((nameInp && nameInp.value) || cur.name || "My theme").trim().replace(/\s+/g, " ").slice(0, 40) || "My theme",
+        bg: hexOf("bg", cur.bg),
+        surface: hexOf("surface", cur.surface),
+        surface2: hexOf("surface2", cur.surface2),
+        text: hexOf("text", cur.text),
+        accent: hexOf("accent", cur.accent),
+      };
+      const list = Array.isArray(s.customThemes) ? s.customThemes.slice() : [];
+      const at = list.findIndex((x) => x.id === next.id);
+      if (at >= 0) list[at] = next;
+      else list.push(next);
+      s.customThemes = list;
+      s.theme = `custom:${next.id}`;
+      s.accent = "";
+      store.saveSettings();
+      themeEditor = null;
+      toast(`Theme “${next.name}” saved and applied`);
+      app.render({ focus: `[data-act="theme"][data-id="custom:${next.id}"]` });
+      return true;
+    }
+    case "ct-delete": {
+      const id = el.dataset.id || "";
+      s.customThemes = (s.customThemes || []).filter((x) => x.id !== id);
+      if (s.theme === `custom:${id}`) s.theme = "midnight";
+      if (themeEditor && themeEditor.id === id) themeEditor = null;
+      store.saveSettings();
+      toast("Custom theme deleted");
+      app.render();
       return true;
     }
     case "accent": {

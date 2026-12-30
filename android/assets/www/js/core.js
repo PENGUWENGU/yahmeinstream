@@ -31,7 +31,7 @@ export function saveJSON(key, value) {
 }
 
 // Shown in Settings -> About. Keep it equal to the versionName in tools/build_apk.sh.
-export const APP_VERSION = "2.2.2-experimental";
+export const APP_VERSION = "2.2.3-experimental";
 
 // Built-in update link. The app checks this by itself at launch and from
 // Settings; the user never has to enter a link. The value points to update.json
@@ -79,6 +79,7 @@ export const ACCENTS = [
 // Home rails the user can turn on/off and reorder in Settings > Home layout.
 export const HOME_SECTION_DEFS = [
   { id: "continue", name: "Continue Watching" },
+  { id: "collections", name: "Dive Into Entire Universes" },
   { id: "bookmarks", name: "Bookmarks" },
   { id: "trending", name: "Trending This Week" },
   { id: "trendingToday", name: "Trending Today" },
@@ -92,7 +93,7 @@ export const HOME_SECTION_DEFS = [
   { id: "history", name: "Watch History" },
 ];
 // Full home order (including hidden rails). Rail "popularMovies" starts hidden.
-export const DEFAULT_HOME_SECTIONS = ["continue", "bookmarks", "popularMovies", "popularTv", "nowPlaying", "topRated", "topRatedTv", "trending", "trendingToday", "anime", "upcoming", "history"];
+export const DEFAULT_HOME_SECTIONS = ["continue", "collections", "bookmarks", "popularMovies", "popularTv", "nowPlaying", "topRated", "topRatedTv", "trending", "trendingToday", "anime", "upcoming", "history"];
 export const DEFAULT_HOME_HIDDEN = [];
 
 export const FILL_MODES = [
@@ -242,7 +243,11 @@ export const DEFAULT_SETTINGS = {
   fillMode: "fit", // fit | crop | stretch
   holdFill: "crop", // fill mode used by the Fill button: crop | stretch
   brightness: 100, // 40 - 160
+  contrast: 100, // 50 - 150
+  saturation: 100, // 0 - 200 ("Color")
+  hue: 0, // -180 - 180 degrees
   volumeBoost: 100, // 100 - 300 (Web Audio boost above 100)
+  customThemes: [], // user-made themes: { id, name, bg, surface, surface2, text, accent }
   hoverThumbs: true, // preview frame above the seek bar
   actorLookup: false, // cast overlay while paused
   homeSections: DEFAULT_HOME_SECTIONS.slice(),
@@ -315,10 +320,37 @@ function nearestStep(steps, value, fallback) {
 }
 
 /** Saved settings merged with defaults; unknown or broken values fall back to valid ones. */
+const HEX6_RE = /^#[0-9a-f]{6}$/i;
+function cleanHex(v, fb) {
+  const s = String(v == null ? "" : v).trim().toLowerCase();
+  return HEX6_RE.test(s) ? s : fb;
+}
+
 function sanitizeSettings(raw) {
   const d = DEFAULT_SETTINGS;
   const s = { ...d, ...(raw && typeof raw === "object" ? raw : {}) };
-  if (!THEMES.some((x) => x.id === s.theme)) s.theme = d.theme;
+  // User-made themes: keep valid colors only, unique ids, up to 16 themes.
+  const seenThemeIds = new Set();
+  s.customThemes = (Array.isArray(s.customThemes) ? s.customThemes : [])
+    .map((t, i) => {
+      if (!t || typeof t !== "object") return null;
+      let id = String(t.id || `c${i + 1}`).replace(/[^a-z0-9_-]/gi, "").slice(0, 32) || `c${i + 1}`;
+      while (seenThemeIds.has(id)) id = `${id.slice(0, 28)}${i + 1}`;
+      seenThemeIds.add(id);
+      return {
+        id,
+        name: String(t.name || "My theme").trim().replace(/\s+/g, " ").slice(0, 40) || "My theme",
+        bg: cleanHex(t.bg, "#0b0b12"),
+        surface: cleanHex(t.surface, "#161622"),
+        surface2: cleanHex(t.surface2, "#252538"),
+        text: cleanHex(t.text, "#ffffff"),
+        accent: cleanHex(t.accent, "#bf80ff"),
+      };
+    })
+    .filter(Boolean)
+    .slice(0, 16);
+  const customTheme = (id) => String(id || "").startsWith("custom:") && s.customThemes.some((t) => `custom:${t.id}` === id);
+  if (!THEMES.some((x) => x.id === s.theme) && !customTheme(s.theme)) s.theme = d.theme;
   if (s.accent !== "" && !ACCENTS.some((x) => x.id === s.accent)) s.accent = d.accent;
   if (!CARD_SIZES.some((x) => x.id === s.cardSize)) s.cardSize = d.cardSize;
   if (!CARD_STYLES.some((x) => x.id === s.cardStyle)) s.cardStyle = d.cardStyle;
@@ -350,6 +382,9 @@ function sanitizeSettings(raw) {
   if (!FILL_MODES.some((x) => x.id === s.fillMode)) s.fillMode = d.fillMode;
   if (s.holdFill !== "crop" && s.holdFill !== "stretch") s.holdFill = d.holdFill;
   s.brightness = Math.round(clamp(s.brightness, 40, 160, d.brightness));
+  s.contrast = Math.round(clamp(s.contrast, 50, 150, d.contrast));
+  s.saturation = Math.round(clamp(s.saturation, 0, 200, d.saturation));
+  s.hue = Math.round(clamp(s.hue, -180, 180, d.hue));
   s.volumeBoost = Math.round(clamp(s.volumeBoost, 100, 300, d.volumeBoost));
   s.hoverThumbs = s.hoverThumbs !== false;
   s.actorLookup = !!s.actorLookup;
@@ -357,6 +392,11 @@ function sanitizeSettings(raw) {
   if (!Array.isArray(s.homeSections)) s.homeSections = d.homeSections.slice();
   s.homeSections = s.homeSections.filter((id, i, arr) => HOME_SECTION_DEFS.some((x) => x.id === id) && arr.indexOf(id) === i);
   if (oldHomeDefaults) s.homeSections = d.homeSections.slice();
+  else if (!s.homeSections.includes("collections")) {
+    // Saved layouts from before Collections was editable get it next to Continue Watching.
+    const ci = s.homeSections.indexOf("continue");
+    s.homeSections.splice(ci >= 0 ? ci + 1 : 0, 0, "collections");
+  }
   for (const def of HOME_SECTION_DEFS) if (!s.homeSections.includes(def.id)) s.homeSections.push(def.id);
   if (!Array.isArray(s.homeHidden)) s.homeHidden = d.homeHidden.slice();
   else if (oldHomeDefaults) s.homeHidden = d.homeHidden.slice();
@@ -601,7 +641,7 @@ export const store = {
     this.myList = [];
     this.progress = {};
     this.history = {};
-    this.settings = { ...DEFAULT_SETTINGS, homeSections: DEFAULT_HOME_SECTIONS.slice(), homeHidden: DEFAULT_HOME_HIDDEN.slice(), titlePrefs: {} };
+    this.settings = { ...DEFAULT_SETTINGS, homeSections: DEFAULT_HOME_SECTIONS.slice(), homeHidden: DEFAULT_HOME_HIDDEN.slice(), customThemes: [], titlePrefs: {} };
     this.saveMyList();
     this.saveProgress();
     this.saveHistory();
@@ -674,23 +714,68 @@ function hexA(hex, a) {
 function lighten(hex, amount) {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
   if (!m) return "#cfb6ff";
-  const n = parseInt(m[1], 16);
-  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
-  const f = (c) => Math.round(c + (255 - c) * amount);
-  return `#${[f(r), f(g), f(b)].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+  return mixHex(hex, "#ffffff", amount);
+}
+
+/** Blend two #rrggbb colors: t = 0 gives `a`, t = 1 gives `b`. */
+function mixHex(a, b, t) {
+  const pa = /^#?([0-9a-f]{6})$/i.exec(String(a || ""));
+  const pb = /^#?([0-9a-f]{6})$/i.exec(String(b || ""));
+  if (!pa || !pb) return a || b || "#000000";
+  const na = parseInt(pa[1], 16), nb = parseInt(pb[1], 16);
+  const ch = (shift) => {
+    const x = (na >> shift) & 255, y = (nb >> shift) & 255;
+    return Math.round(x + (y - x) * t);
+  };
+  return `#${[ch(16), ch(8), ch(0)].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+}
+
+// Inline variables written for a user-made theme; removed before any other theme applies.
+const CUSTOM_THEME_VARS = [
+  "--bg", "--bg2", "--surface", "--surface2", "--surface3", "--sheet", "--sheet2", "--sheet-row",
+  "--text", "--muted", "--faint", "--line", "--focus", "--accent", "--accent-ink", "--accent-soft",
+];
+
+/** True on Amazon Fire TV sticks and boxes (WebView user agent has AFT...). */
+export function isFireTv() {
+  try {
+    const ua = navigator.userAgent || "";
+    return /AFT[A-Z0-9]|Fire ?TV|Amazon.*Fire|Silk\//i.test(ua);
+  } catch {
+    return false;
+  }
 }
 
 /** Apply theme, accent color, font, poster size and performance mode. */
 export function applyTheme() {
   const s = store.settings;
-  const t = (THEMES.find((x) => x.id === s.theme) || THEMES[0]).id;
+  const custom = String(s.theme || "").startsWith("custom:") ? (s.customThemes || []).find((x) => `custom:${x.id}` === s.theme) : null;
+  const t = custom ? "midnight" : (THEMES.find((x) => x.id === s.theme) || THEMES[0]).id;
   const root = document.documentElement;
   root.dataset.theme = t;
   root.dataset.cards = s.cardStyle === "minimal" ? "minimal" : "full";
   root.dataset.font = s.appFont || "default";
   root.dataset.perf = s.lowPerf ? "low" : "full";
   const r = root.style;
-  const accent = /^#[0-9a-f]{6}$/i.test(String(s.accent || "")) ? s.accent : "";
+  for (const v of CUSTOM_THEME_VARS) r.removeProperty(v);
+  let accent = /^#[0-9a-f]{6}$/i.test(String(s.accent || "")) ? s.accent : "";
+  if (custom) {
+    const bg = custom.bg, surface = custom.surface, surface2 = custom.surface2, text = custom.text;
+    const themeAccent = custom.accent;
+    r.setProperty("--bg", bg);
+    r.setProperty("--bg2", mixHex(bg, surface, 0.45));
+    r.setProperty("--surface", surface);
+    r.setProperty("--surface2", surface2);
+    r.setProperty("--surface3", mixHex(surface2, text, 0.16));
+    r.setProperty("--sheet", surface);
+    r.setProperty("--sheet2", mixHex(surface2, surface, 0.35));
+    r.setProperty("--sheet-row", mixHex(surface2, text, 0.1));
+    r.setProperty("--text", text);
+    r.setProperty("--muted", mixHex(text, bg, 0.5));
+    r.setProperty("--faint", mixHex(text, bg, 0.68));
+    r.setProperty("--line", hexA(text, 0.09));
+    if (!accent) accent = themeAccent;
+  }
   if (accent) {
     r.setProperty("--accent", accent);
     r.setProperty("--accent-ink", inkFor(accent));

@@ -92,6 +92,8 @@ let renderToken = 0;
 let finding = { cancelled: false, item: null, season: 0, episode: 0, retry: null };
 let detailReturn = null;
 let pendingRestore = null;
+// Top-level tabs (Home, Browse): Back scrolls to the top first, then a second Back exits.
+let topBack = { armedAt: 0, saved: null, timer: 0 };
 const railCache = new Map();
 const detailCache = new Map();
 const SEARCH_RECENT_KEY = "zstream.search.recent";
@@ -216,7 +218,7 @@ function railHtml(id, innerHtml, opts = {}) {
     (opts.action ? `<button type="button" class="rail-action" data-act="${esc(opts.action.act)}" ${opts.action.attrs || ""}>${esc(opts.action.label)}</button>` : "") +
     `</div>` +
     (opts.grid || /^<div class="rail-empty"/.test(innerHtml)
-      ? `<div class="rail-plain">${innerHtml}</div>`
+      ? `<div class="rail-plain${opts.wide ? " rail-plain-wide" : ""}">${innerHtml}</div>`
       : `<div class="rail-wrap"><span class="rail-nav prev" data-act="rail-scroll" data-rail="${esc(id)}" data-dir="-1" role="button" aria-label="Scroll left">‹</span><div class="rail" data-rail="${esc(id)}">${innerHtml}</div><span class="rail-nav next" data-act="rail-scroll" data-rail="${esc(id)}" data-dir="1" role="button" aria-label="Scroll right">›</span></div>`) +
     `</section>`
   );
@@ -669,44 +671,14 @@ function collectionCardHtml(c) {
   );
 }
 
-function homeCategoryHtml(shownIds, grid) {
-  const cat = HOME_CATS.find((c) => c.id === state.homeCat) || HOME_CATS[0];
-  let html =
-    `<div class="home-cats" role="tablist" aria-label="Home categories">` +
-    HOME_CATS.map(
-      (c) =>
-        `<button type="button" role="tab" aria-selected="${c.id === cat.id ? "true" : "false"}" class="home-cat${c.id === cat.id ? " active" : ""}" data-act="home-cat" data-cat="${c.id}">${esc(c.name)}<i class="home-cat-dot" aria-hidden="true"></i></button>`
-    ).join("") +
-    `</div>`;
-  const limit = Math.round(Number(store.settings.carouselLimit) || 20);
-  for (const id of cat.rails) {
-    if (shownIds && !shownIds.has(id)) continue;
-    const c = railCache.get(id);
-    const items = ((c && c.items) || []).slice(0, limit);
-    if (!items.length) continue;
-    html += railHtml(id, items.map((it) => cardHtml(it, { sub: homeSub(it) })).join(""), { title: HOME_RAIL_TITLES[id] || RAIL_TITLES[id] || id, grid, cls: "home-poster-rail" });
-  }
-  return html;
-}
-
-function homeRailsHtml() {
-  const s = store.settings;
-  const grid = s.viewMode === "grid";
-  const shownIds = new Set(visibleHomeIds());
-  const cont = store.continueList();
-  const list = store.myList || [];
-  const hist = store.historyList();
-  const histTop = dedupeHistory(hist);
-  const greeting = greetingLine();
-  const limit = Math.max(5, Math.min(40, Math.round(Number(s.carouselLimit) || 20)));
-
-  const errorHtml = state.home.error
-    ? `<div class="home-error" role="alert"><div class="home-error-text"><b>Some home rows could not load</b><span>${esc(state.home.error)} Check your connection, then try again.</span></div><button type="button" class="btn small primary" data-act="retry-home">${icon("refresh")} Try again</button></div>`
-    : "";
-  let html = homeHeroHtml() + errorHtml;
-
-  if (cont.length) {
-    html += railHtml(
+/** One home row, in the order saved by Settings > Home layout (and hidden when turned off there). */
+function homeSectionHtml(id, shownIds, grid, limit) {
+  if (!shownIds.has(id)) return "";
+  const title = HOME_RAIL_TITLES[id] || RAIL_TITLES[id] || id;
+  if (id === "continue") {
+    const cont = store.continueList();
+    if (!cont.length) return "";
+    return railHtml(
       "continue",
       cont
         .slice(0, limit)
@@ -715,36 +687,27 @@ function homeRailsHtml() {
           return wideCard({ item: rec.item, act: "resume", key: rec.key, sub: continueSub(rec), pct: rec.nextUp ? 0 : pct, tag: rec.item.type === "tv" ? "TV" : "Movie", chip: { act: "remove-progress", label: "Remove from Continue Watching" } });
         })
         .join(""),
-      { title: RAIL_TITLES.continue, grid }
+      { title: RAIL_TITLES.continue, grid, wide: true }
     );
   }
-
-  const cols = HOME_COLLECTIONS.map((id) => collectionCache.get(id)).filter(Boolean).map((c) => c.data).slice(0, limit);
-  if (cols.length) {
-    html += railHtml("collections", cols.map(collectionCardHtml).join(""), { title: "Dive Into Entire Universes", grid: false });
+  if (id === "collections") {
+    const cols = HOME_COLLECTIONS.map((cid) => collectionCache.get(cid)).filter(Boolean).map((c) => c.data).slice(0, limit);
+    if (!cols.length) return "";
+    return railHtml("collections", cols.map(collectionCardHtml).join(""), { title: "Dive Into Entire Universes", grid, wide: true });
   }
-
-  html += homeCategoryHtml(shownIds, grid);
-
-  // Anime lives on the home page itself, below the category rows, with no separate tab.
-  const animeRail = ((railCache.get("anime") || {}).items || []).slice(0, limit);
-  if (shownIds.has("anime") && animeRail.length) {
-    html += railHtml(
-      "anime",
-      animeRail.map((it) => cardHtml(it, { sub: homeSub(it) })).join(""),
-      { title: "Anime", grid, cls: "home-poster-rail anime-rail" }
-    );
-  }
-
-  if (list.length) {
-    html += railHtml(
+  if (id === "bookmarks") {
+    const list = store.myList || [];
+    if (!list.length) return "";
+    return railHtml(
       "bookmarks",
       list.slice(0, limit).map((it) => cardHtml(it, { chip: { act: "remove-bookmark", label: "Remove bookmark", icon: icon("bookmark") } })).join(""),
-      { title: RAIL_TITLES.bookmarks, grid }
+      { title: RAIL_TITLES.bookmarks, grid, cls: "home-poster-rail" }
     );
   }
-  if (histTop.length) {
-    html += railHtml(
+  if (id === "history") {
+    const histTop = dedupeHistory(store.historyList());
+    if (!histTop.length) return "";
+    return railHtml(
       "history",
       histTop
         .slice(0, limit)
@@ -754,11 +717,32 @@ function homeRailsHtml() {
           return wideCard({ item: h.item, act: "open", key: h.key || h.item.key, sub, pct, tag: h.finished ? "Finished" : "", chip: { act: "remove-history", label: "Remove from history" }, hkey: h.hkey });
         })
         .join(""),
-      { title: RAIL_TITLES.history, grid }
+      { title: RAIL_TITLES.history, grid, wide: true }
     );
   }
-  if (!html.trim()) {
-    html = `<section class="home-blank"><div class="state-card"><div class="state-ico">${icon("tv")}</div><h3>Nothing to show yet</h3><p>${esc(greeting.sub)}</p><div class="row-actions"><button type="button" class="btn primary" data-act="retry-home">Try again</button></div></div></section>`;
+  const c = railCache.get(id);
+  const items = ((c && c.items) || []).slice(0, limit);
+  if (!items.length) return "";
+  const cls = id === "anime" ? "home-poster-rail anime-rail" : "home-poster-rail";
+  return railHtml(id, items.map((it) => cardHtml(it, { sub: homeSub(it) })).join(""), { title, grid, cls });
+}
+
+function homeRailsHtml() {
+  const s = store.settings;
+  const grid = s.viewMode === "grid";
+  const order = visibleHomeIds();
+  const shownIds = new Set(order);
+  const greeting = greetingLine();
+  const limit = Math.max(5, Math.min(40, Math.round(Number(s.carouselLimit) || 20)));
+
+  const errorHtml = state.home.error
+    ? `<div class="home-error" role="alert"><div class="home-error-text"><b>Some home rows could not load</b><span>${esc(state.home.error)} Check your connection, then try again.</span></div><button type="button" class="btn small primary" data-act="retry-home">${icon("refresh")} Try again</button></div>`
+    : "";
+  let rails = "";
+  for (const id of order) rails += homeSectionHtml(id, shownIds, grid, limit);
+  let html = homeHeroHtml() + errorHtml + rails;
+  if (!rails.trim()) {
+    html += `<section class="home-blank"><div class="state-card"><div class="state-ico">${icon("tv")}</div><h3>Nothing to show yet</h3><p>${esc(greeting.sub)}</p><div class="row-actions"><button type="button" class="btn primary" data-act="retry-home">Try again</button></div></div></section>`;
   }
   return html;
 }
@@ -1090,8 +1074,17 @@ function discoverSummary(d) {
   return [t && t.name, g && g.name, d.year || "", r && r.id ? `${r.name} rating` : "", s ? `${s.name} first` : ""].filter(Boolean).join(" · ");
 }
 
-function discoverChip(act, value, label, active) {
-  return `<button type="button" class="chip${active ? " active" : ""}" data-act="${act}" data-value="${esc(value)}">${esc(label)}</button>`;
+function discGroup(label, act, options) {
+  return (
+    `<div class="disc-group"><h3 class="disc-group-title">${esc(label)}</h3><div class="disc-list" role="group" aria-label="${esc(label)}">` +
+    options
+      .map(
+        (o) =>
+          `<button type="button" class="disc-opt${o.active ? " active" : ""}" data-act="${esc(act)}" data-value="${esc(o.value)}" aria-pressed="${o.active ? "true" : "false"}"><span class="disc-opt-label">${esc(o.label)}</span>${o.active ? `<span class="disc-tick" aria-hidden="true">${icon("check")}</span>` : ""}</button>`
+      )
+      .join("") +
+    `</div></div>`
+  );
 }
 
 function discoverHtml() {
@@ -1113,20 +1106,32 @@ function discoverHtml() {
         ? `<p class="panel-note disc-end">That is the end of the list. Change a filter to see more.</p>`
         : "");
   }
+  const filters =
+    discGroup("Type", "discover-type", DISCOVER_TYPES.map((t) => ({ value: t.id, label: t.name, active: d.type === t.id }))) +
+    discGroup("Order", "discover-sort", DISCOVER_SORTS.map((s) => ({ value: s.id, label: s.name, active: d.sort === s.id }))) +
+    discGroup(
+      "Genre",
+      "discover-genre",
+      [{ value: "0", label: "Any genre", active: !d.genre }].concat(genres.map((g) => ({ value: String(g.id), label: g.name, active: Number(d.genre) === Number(g.id) })))
+    ) +
+    discGroup("Year", "discover-year", DISCOVER_YEARS.map((y) => ({ value: y, label: y || "Any year", active: String(d.year || "") === y }))) +
+    discGroup("Rating", "discover-rating", DISCOVER_RATINGS.map((r) => ({ value: r.id, label: r.name, active: String(d.rating || "") === r.id })));
   return (
     `<section class="view page discover-view">` +
-    `<div class="page-head"><div><h1 class="page-title">${icon("compass")} Browse</h1><p class="page-lead">Find something new. Filter the catalog by type, genre, year, rating and order, like Discover on Catflix and the genre pages on MeowTV.</p></div>` +
+    `<div class="page-head"><div><h1 class="page-title">${icon("compass")} Browse</h1><p class="page-lead">Pick filters on the left. Scroll the titles on the right.</p></div>` +
     (discoverHasFilters(d) ? `<button type="button" class="btn small" data-act="discover-reset">${icon("close")} Reset filters</button>` : "") +
     `</div>` +
-    `<div class="disc-panel">` +
-    `<div class="disc-row"><span class="disc-label">Type</span><div class="chips disc-opts">${DISCOVER_TYPES.map((t) => discoverChip("discover-type", t.id, t.name, d.type === t.id)).join("")}</div></div>` +
-    `<div class="disc-row"><span class="disc-label">Order</span><div class="chips disc-opts">${DISCOVER_SORTS.map((s) => discoverChip("discover-sort", s.id, s.name, d.sort === s.id)).join("")}</div></div>` +
-    `<div class="disc-row"><span class="disc-label">Genre</span><div class="chips disc-opts">${discoverChip("discover-genre", "0", "Any genre", !d.genre)}${genres.map((g) => discoverChip("discover-genre", String(g.id), g.name, Number(d.genre) === Number(g.id))).join("")}</div></div>` +
-    `<div class="disc-row"><span class="disc-label">Year</span><div class="chips disc-opts">${DISCOVER_YEARS.map((y) => discoverChip("discover-year", y, y || "Any year", String(d.year || "") === y)).join("")}</div></div>` +
-    `<div class="disc-row"><span class="disc-label">Rating</span><div class="chips disc-opts">${DISCOVER_RATINGS.map((r) => discoverChip("discover-rating", r.id, r.name, String(d.rating || "") === r.id)).join("")}</div></div>` +
-    `</div>` +
+    `<div class="disc-layout">` +
+    `<aside class="disc-panel disc-side" aria-label="Browse filters">` +
+    `<div class="disc-side-head"><span class="disc-side-title">Filters</span>${discoverHasFilters(d) ? `<button type="button" class="disc-reset-link" data-act="discover-reset">Reset</button>` : ""}</div>` +
+    filters +
+    `</aside>` +
+    `<div class="disc-results-col">` +
     `<div class="disc-summary"><span>${esc(discoverSummary(d))}</span>${d.items.length ? `<span class="disc-count">${d.items.length} title${d.items.length === 1 ? "" : "s"} loaded</span>` : ""}</div>` +
-    `<div id="discover-results">${results}</div><div class="footer-space"></div></section>`
+    `<div id="discover-results">${results}</div>` +
+    `</div>` +
+    `</div>` +
+    `<div class="footer-space"></div></section>`
   );
 }
 
@@ -1362,6 +1367,7 @@ async function getDetailCached(type, id) {
 
 async function openDetail(item) {
   if (!item || !item.id) return;
+  clearTopBack();
   if (state.tab !== "detail") {
     state.prevTab = state.tab;
     detailReturn = {
@@ -1756,6 +1762,12 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
   } catch {}
   const isAnime = !!item.isAnime || (detailData && Array.isArray(detailData.genres) && detailData.genres.some((g) => g.id === 16) && String(detailData.original_language || "").toLowerCase() === "ja");
   const allSeasons = detailData ? seasonsOf(detailData) : [];
+  const seasonList = allSeasons.map((s) => ({
+    number: Number(s.number),
+    name: s.name || `Season ${s.number}`,
+    displayName: seasonDisplayName(s.name, s.number) || s.name || `Season ${s.number}`,
+    episodeCount: Number(s.episodeCount) || 0,
+  }));
   const seasonFor = (num) => allSeasons.find((x) => Number(x.number) === Number(num));
   const seasonNameAt = (num, fallback = "") => {
     const s = seasonFor(num);
@@ -1783,6 +1795,7 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
       season: sNum,
       episode: eNum,
       miruroEpisode: eNum + seasonOffset(sNum),
+      seasonEpisodes: episodesList,
       onSection: (sec) => updateFinding(sec),
     });
   } catch (e) {
@@ -1806,8 +1819,17 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
     progressKey,
     startAt: Number(startAt) || 0,
     episodesList,
+    seasonEpisodes: episodesList,
+    seasons: seasonList,
     nextSeason: nextSeasonObj ? Number(nextSeasonObj.number) : null,
     episodeTitle: epMeta.title || (result.sections && result.sections[0] && result.sections[0].episodeTitle) || "",
+    onSeasonList: async (seasonNum) => {
+      try {
+        return shapeTmdbEpisodes(await tmdb.season(item.id, Number(seasonNum) || 1));
+      } catch {
+        return [];
+      }
+    },
     onClose: () => {
       state.modal = null;
       if (["home", "mylist", "detail", "account", "settings", "anime"].includes(state.tab)) render();
@@ -1826,11 +1848,13 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
       } catch {
         list = [];
       }
-      n = list.length ? Number(list[0].number) || 1 : 1;
+      // Use the requested episode number when that season has it; otherwise its first episode.
+      const want = Number(num);
+      n = list.some((e) => Number(e.number) === want) ? want : list.length ? Number(list[0].number) || 1 : 1;
       offset = seasonOffset(targetSeason);
     }
     const seasonItem = { ...playItem, seasonName: isTv ? seasonNameAt(targetSeason, playItem.seasonName) : "" };
-    const r = await resolveSources({ item: seasonItem, season: targetSeason, episode: n, miruroEpisode: n + offset });
+    const r = await resolveSources({ item: seasonItem, season: targetSeason, episode: n, miruroEpisode: n + offset, seasonEpisodes: list });
     if (!r.best) throw new Error(`No working source for episode ${n}`);
     const m = (list || []).find((e) => Number(e.number) === n) || {};
     const nsObj = nextSeasonAfter(targetSeason);
@@ -1841,6 +1865,7 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
       startAt: 0,
       result: r,
       episodesList: list,
+      seasonEpisodes: list,
       nextSeason: nsObj ? Number(nsObj.number) : null,
       episodeTitle: m.title || (r.sections && r.sections[0] && r.sections[0].episodeTitle) || "",
       onEpisode: ctx.onEpisode,
@@ -2027,9 +2052,95 @@ function resumeProfileSession() {
     .catch(() => {});
 }
 
+function clearTopBack() {
+  if (topBack.timer) clearTimeout(topBack.timer);
+  topBack = { armedAt: 0, saved: null, timer: 0 };
+}
+
+function topPageY() {
+  return Math.max(window.scrollY || 0, mainEl.scrollTop || 0);
+}
+
+function focusTopOfTab(tab) {
+  if (tab === "home") {
+    const el = topbarEl.querySelector(".top-search");
+    if (el) spatial.focus(el, { scroll: false, instant: true });
+    return;
+  }
+  const el = viewsEl.querySelector(".discover-view .disc-opt");
+  if (el) spatial.focus(el, { scroll: false, instant: true });
+}
+
+/** Back on Home or Browse: first go to the top; a second Back within 3 s exits the app. */
+function handleTopTabBack() {
+  const tab = state.tab;
+  const now = Date.now();
+  if (topPageY() >= 24) {
+    topBack.saved = { tab, scrollTop: mainEl.scrollTop, winY: window.scrollY || 0, focus: focusSignature(document.activeElement) };
+    if (topBack.timer) clearTimeout(topBack.timer);
+    window.scrollTo(0, 0);
+    mainEl.scrollTop = 0;
+    focusTopOfTab(tab);
+    topBack.armedAt = now;
+    topBack.timer = setTimeout(() => {
+      topBack.armedAt = 0;
+      topBack.saved = null;
+    }, 8000);
+    toast("Press Back again to exit", 1800);
+    return true;
+  }
+  if (topBack.armedAt && now - topBack.armedAt < 3000) {
+    clearTopBack();
+    return false; // second Back: close the app
+  }
+  topBack.saved = null;
+  topBack.armedAt = now;
+  if (topBack.timer) clearTimeout(topBack.timer);
+  topBack.timer = setTimeout(() => {
+    topBack.armedAt = 0;
+  }, 3000);
+  toast("Press Back again to exit", 1800);
+  return true;
+}
+
+/** Press Down after Back jumped to the top: return to the card and scroll spot the user came from. */
+function restoreTopTabSpot() {
+  const saved = topBack.saved;
+  if (!saved || saved.tab !== state.tab) return false;
+  topBack.saved = null;
+  topBack.armedAt = 0;
+  if (topBack.timer) clearTimeout(topBack.timer);
+  if (saved.focus) restoreFocus(saved.focus);
+  if (typeof saved.scrollTop === "number") mainEl.scrollTop = saved.scrollTop;
+  window.scrollTo(0, Number(saved.winY) || 0);
+  return true;
+}
+
+/** Runs before the D-pad handler, so a Down press from the top search bar can undo Back. */
+function initTopBackRestore() {
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "ArrowDown" || !topBack.saved) return;
+      if (state.gateOpen || state.modal || state.menuOpen || (player && player.isOpen)) return;
+      const ae = document.activeElement;
+      const fromTop =
+        state.tab === "home"
+          ? !!(ae && topbarEl.contains(ae))
+          : !!(ae && ae.classList && ae.classList.contains("disc-opt") && ae === viewsEl.querySelector(".discover-view .disc-opt"));
+      if (fromTop && restoreTopTabSpot()) {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+      }
+    },
+    true
+  );
+}
+
 function go(tab, opts = {}) {
   const allowed = ["home", "anime", "live", "search", "discover", "mylist", "account", "settings", "collection"];
   if (!allowed.includes(tab)) tab = "home";
+  clearTopBack();
   state.tab = tab;
   state.menuOpen = false;
   if (tab !== "detail") state.detail = null;
@@ -2063,7 +2174,7 @@ function go(tab, opts = {}) {
         tab === "settings"
           ? ".settings-view .set-tab.active"
           : tab === "discover"
-          ? ".discover-view .disc-panel .chip"
+          ? ".discover-view .disc-panel .disc-opt"
           : tab === "collection"
           ? ".collection-grid .card"
           : "";
@@ -2677,6 +2788,20 @@ function bindEvents() {
       }
       return;
     }
+    if (t.matches && t.matches("[data-ct-field], [data-ct-hex]")) {
+      const field = t.dataset.ctField || t.dataset.ctHex || "";
+      const isHex = t.dataset.ctHex != null;
+      let val = String(t.value || "").trim().toLowerCase();
+      if (val && !val.startsWith("#")) val = `#${val}`;
+      if (!/^#[0-9a-f]{6}$/.test(val)) return;
+      const picker = viewsEl.querySelector(`[data-ct-field="${field}"]`);
+      const hexInp = viewsEl.querySelector(`[data-ct-hex="${field}"]`);
+      if (isHex && picker) picker.value = val;
+      if (!isHex && hexInp) hexInp.value = val;
+      const pv = document.getElementById("ct-preview");
+      if (pv) pv.style.setProperty(`--ct-${field}`, val);
+      return;
+    }
     if (t.matches && t.matches("[data-setting-range]")) {
       handleSettingRange(t.dataset.settingRange, t.value, false, app);
     }
@@ -2732,20 +2857,18 @@ function bindEvents() {
       detailBack();
       return true;
     }
-    if (state.tab !== "home") {
+    if (state.tab !== "home" && state.tab !== "discover") {
       const from = state.tab;
       const focusTopbar =
         from === "settings"
           ? '[data-act="nav"][data-tab="settings"]'
-          : from === "discover"
-          ? '[data-act="nav"][data-tab="discover"]'
           : from === "search"
           ? '[data-act="nav"][data-tab="search"]'
           : ".brand-pill";
       go("home", { focusTopbar });
       return true;
     }
-    return false;
+    return handleTopTabBack();
   };
 
   // Keep the background view in step with store changes (bookmark toggles, sync merges).
@@ -2833,6 +2956,7 @@ function boot() {
   applyTvViewport(isTv);
   applyTheme();
   applySubtitleStyle();
+  initTopBackRestore();
   spatial.init();
   account.load();
   store.switchScope(account.scopeId());

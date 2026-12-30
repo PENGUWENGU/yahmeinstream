@@ -2,14 +2,14 @@
 // per-title overrides, quality modes, hover thumbnails, cast overlay, native
 // subtitles, number prompt and Watch Party. Installed on Player.prototype so
 // the proven playback core in player.js stays untouched.
-import { store, toast, esc, icon, fixCaps, $id } from "./core.js";
+import { store, toast, esc, icon, fixCaps, $id, isFireTv } from "./core.js";
 import { proxiedUrl } from "./api.js";
 import { tmdb, img } from "./tmdb.js";
 import { normLang } from "./subtitles.js";
 import { spatial } from "./spatial.js";
 import { WatchParty } from "./watchparty.js";
 
-const PER_TITLE = ["fillMode", "holdFill", "brightness", "volumeBoost"];
+const PER_TITLE = ["fillMode", "holdFill", "brightness", "contrast", "saturation", "hue", "volumeBoost"];
 const _actors = new Map();
 
 export function installPlayerExtras(Player) {
@@ -100,6 +100,11 @@ export function installPlayerExtras(Player) {
     }
 
     const v = this.video;
+    // Re-apply size and picture when the stream reports its frame size or the window changes.
+    v.addEventListener("loadedmetadata", () => this._applyVideoLook());
+    window.addEventListener("resize", () => {
+      if (this.isOpen) this._applyVideoLook();
+    });
     v.addEventListener("pause", () => this._scheduleActorCard());
     v.addEventListener("play", () => this._hideActorCard());
     v.addEventListener("seeking", () => this._hideActorCard());
@@ -226,16 +231,84 @@ export function installPlayerExtras(Player) {
   p._applyVideoLook = function () {
     const v = this.video;
     if (!v) return;
-    const fill = this._eff("fillMode");
+    const fill = this._eff("fillMode") || "fit";
+    const br = Math.max(40, Math.min(160, Number(this._eff("brightness")) || 100));
+    const contrast = Math.max(50, Math.min(150, Number(this._eff("contrast")) || 100));
+    const sat = Math.max(0, Math.min(200, Number(this._eff("saturation")) || 100));
+    const hue = Math.max(-180, Math.min(180, Number(this._eff("hue")) || 0));
+    const fire = isFireTv();
+
+    // Fit and Stretch use object-fit. Crop also sets an explicit size and offset:
+    // that works on Fire TV, where the hardware video layer can ignore object-fit.
+    v.style.left = "";
+    v.style.top = "";
+    v.style.right = "";
+    v.style.bottom = "";
+    v.style.width = "";
+    v.style.height = "";
     v.style.objectFit = fill === "crop" ? "cover" : fill === "stretch" ? "fill" : "contain";
-    const br = Number(this._eff("brightness")) || 100;
-    v.style.filter = br === 100 ? "" : `brightness(${(br / 100).toFixed(2)})`;
+    if (fill === "crop") {
+      const vw = Number(v.videoWidth) || 0;
+      const vh = Number(v.videoHeight) || 0;
+      const sw = (this.root && this.root.clientWidth) || 0;
+      const sh = (this.root && this.root.clientHeight) || 0;
+      if (vw > 0 && vh > 0 && sw > 0 && sh > 0) {
+        const va = vw / vh;
+        const sa = sw / sh;
+        if (va > sa + 0.001) {
+          const w = (va / sa) * 100;
+          v.style.width = `${w}%`;
+          v.style.height = "100%";
+          v.style.left = `${(100 - w) / 2}%`;
+          v.style.right = "auto";
+          v.style.top = "0";
+          v.style.bottom = "auto";
+        } else if (va < sa - 0.001) {
+          const h = (sa / va) * 100;
+          v.style.width = "100%";
+          v.style.height = `${h}%`;
+          v.style.top = `${(100 - h) / 2}%`;
+          v.style.bottom = "auto";
+          v.style.left = "0";
+          v.style.right = "auto";
+        }
+      }
+    }
+
+    const parts = [];
+    if (br !== 100) parts.push(`brightness(${(br / 100).toFixed(2)})`);
+    if (contrast !== 100) parts.push(`contrast(${(contrast / 100).toFixed(2)})`);
+    if (sat !== 100) parts.push(`saturate(${(sat / 100).toFixed(2)})`);
+    if (hue !== 0) parts.push(`hue-rotate(${Math.round(hue)}deg)`);
+    const filter = parts.join(" ");
+    v.style.filter = filter;
     // The upscaler canvas sits over the video, so it takes the same look.
     if (this.upscaler) {
       if (typeof this.upscaler.setFillMode === "function") this.upscaler.setFillMode(fill);
       const cv = this.upscaler.canvas;
-      if (cv) cv.style.filter = v.style.filter;
+      if (cv) cv.style.filter = filter;
     }
+
+    // Fire TV fallback: CSS filters do not reach the hardware video layer, but a
+    // normal overlay on top of it does. Darken for brightness under 100% and
+    // wash with grey for contrast under 100%.
+    const dim = this.dimEl || (this.dimEl = $id("video-dim"));
+    if (dim) {
+      let alpha = 0;
+      let color = "#000";
+      if (fire) {
+        if (br < 100) {
+          alpha = Math.min(0.85, ((100 - br) / 100) * 0.95);
+          color = "#000";
+        } else if (contrast < 100) {
+          alpha = Math.min(0.5, ((100 - contrast) / 100) * 0.6);
+          color = "rgb(128, 128, 128)";
+        }
+      }
+      dim.style.background = color;
+      dim.style.opacity = String(alpha);
+    }
+
     const boost = Number(this._eff("volumeBoost")) || 100;
     try {
       if (this.fx && this.fx.setBoost) this.fx.setBoost(boost);
