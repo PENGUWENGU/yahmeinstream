@@ -52,9 +52,10 @@ export function formatBytes(n) {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-/** Fetch and validate update.json. Never throws. */
-export async function fetchUpdateManifest() {
-  const source = normalizeUpdateSource(store.updateUrl());
+/** Fetch and validate update.json for a channel ("stable" or "experimental"). Never throws. */
+export async function fetchUpdateManifest(channel = "stable") {
+  const ch = channel === "experimental" ? "experimental" : "stable";
+  const source = normalizeUpdateSource(store.updateUrl(ch));
   if (!source) return { ok: false, error: "No update link is set." };
   try {
     const res = await httpRequest({ url: source, method: "GET", headers: { accept: "application/json, text/plain, */*" } });
@@ -86,7 +87,8 @@ export async function fetchUpdateManifest() {
     store.update.lastCheck = Date.now();
     store.saveUpdate();
     const info = updaterInfo();
-    const manifest = { versionCode: code, versionName: name, sha256: sha, size, apkUrl, notes, manifestUrl: res.finalUrl || source };
+    const manifestChannel = data && data.channel === "experimental" ? "experimental" : data && data.channel === "stable" ? "stable" : ch;
+    const manifest = { versionCode: code, versionName: name, channel: manifestChannel, sha256: sha, size, apkUrl, notes, manifestUrl: res.finalUrl || source };
     const upToDate = info.versionCode > 0 && code <= info.versionCode;
     return { ok: true, upToDate, manifest, info };
   } catch (e) {

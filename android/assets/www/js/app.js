@@ -17,7 +17,7 @@ import { account } from "./account.js";
 import { sync } from "./sync.js";
 import { tmdb, normalizeList, normalizeItem, seasonsOf, img } from "./tmdb.js";
 import { resolveSources, sourcePlan } from "./resolver.js";
-import { findMiruroForItem } from "./miruro.js";
+import { findMiruroForItem, seasonDisplayName } from "./miruro.js";
 import { spatial } from "./spatial.js";
 import { Player } from "./player.js";
 import {
@@ -1514,8 +1514,14 @@ function renderDetail() {
 
   let seasonsHtml = "";
   if (item.type === "tv") {
+    const chipLabel = (s) => {
+      const name = seasonDisplayName(s.name, s.number);
+      return name ? `S${s.number} · ${name}` : `S${s.number}`;
+    };
+    const activeSeason = d.seasons.find((s) => Number(s.number) === Number(d.season));
+    const activeSeasonName = activeSeason ? seasonDisplayName(activeSeason.name, activeSeason.number) : "";
     const chips = d.seasons.length
-      ? `<div class="od-season-chips">${d.seasons.map((s) => `<button type="button" class="od-season-chip${Number(s.number) === Number(d.season) ? " active" : ""}" data-act="season" data-season="${s.number}">S${esc(s.number)}</button>`).join("")}</div>`
+      ? `<div class="od-season-chips">${d.seasons.map((s) => `<button type="button" class="od-season-chip${Number(s.number) === Number(d.season) ? " active" : ""}" data-act="season" data-season="${s.number}" title="${esc(chipLabel(s))}">${esc(chipLabel(s))}</button>`).join("")}</div>`
       : "";
     let epsBody = "";
     if (d.loadingEpisodes) epsBody = `<div class="od-empty">Loading episodes…</div>`;
@@ -1538,7 +1544,7 @@ function renderDetail() {
         `</div>` +
         (d.episodes.length > d.epShown ? `<button type="button" class="od-more" data-act="more-episodes">Show more episodes</button>` : "");
     }
-    seasonsHtml = `<h2 class="od-sec-title od-seasons-first">Seasons</h2>${chips}<h2 class="od-sec-title">Episodes</h2>${epsBody}`;
+    seasonsHtml = `<h2 class="od-sec-title od-seasons-first">Seasons</h2>${chips}<h2 class="od-sec-title">Episodes${activeSeasonName ? `<span class="od-sec-name"> · ${esc(activeSeasonName)}</span>` : ""}</h2>${epsBody}`;
   }
 
   const cast = Array.isArray(item.cast) ? item.cast : [];
@@ -1611,15 +1617,15 @@ function detailBack() {
 // Playback + finding modal
 // ---------------------------------------------------------------------------
 
-function openFinding(item, season, episode) {
-  finding = { cancelled: false, item, season, episode, retry: null };
+function openFinding(item, season, episode, seasonName = "") {
+  finding = { cancelled: false, item, season, episode, seasonName, retry: null };
   const sched = sourcePlan(item);
   const names = { miruro: "Miruro", meowtv: "MeowTV", catflix: "Catflix" };
   const rows = sched.length
     ? sched.map((id) => `<div class="find-row" data-find="${esc(id)}"><span class="find-dot"></span><span class="find-name">${names[id] || id}</span><span class="find-state">Searching…</span></div>`).join("")
     : "";
   modal.open(
-    `<div class="kicker">Finding sources</div><h2 class="modal-title">${esc(item.title)}${item.type === "tv" ? ` · S${season} E${episode}` : ""}</h2>` +
+    `<div class="kicker">Finding sources</div><h2 class="modal-title">${esc(item.title)}${item.type === "tv" ? ` · S${season} E${episode}${seasonName ? ` · ${esc(seasonName)}` : ""}` : ""}</h2>` +
       (rows ? `<div class="find-list" id="find-list">${rows}</div>` : "") +
       `<p class="modal-status" id="find-note">${sched.length ? "Asking the sites for a working stream." : "No sources are turned on for this title. Turn a site on in Settings › Connections."}</p>` +
       `<div class="modal-actions"><button type="button" class="btn" data-act="find-cancel">Cancel</button></div>`,
@@ -1651,13 +1657,15 @@ function failFinding(result) {
   const item = finding.item;
   const msg = (result && result.error) || "No working stream was found. The sites may be busy, or the title may not be on the sites that are turned on.";
   finding.retry = () => startPlayback({ item, season: finding.season, episode: finding.episode, startAt: 0 });
+  const seasonLabel = finding.seasonName ? ` · ${esc(finding.seasonName)}` : "";
   modal.open(
-    `<div class="kicker">No stream yet</div><h2 class="modal-title">${esc(item.title)}${item.type === "tv" ? ` · S${finding.season} E${finding.episode}` : ""}</h2>` +
+    `<div class="kicker">No stream yet</div><h2 class="modal-title">${esc(item.title)}${item.type === "tv" ? ` · S${finding.season} E${finding.episode}${seasonLabel}` : ""}</h2>` +
       `<p class="modal-status">${esc(msg)}</p>` +
       (result && (result.sections || []).length
         ? `<div class="find-list">${result.sections.map((s) => `<div class="find-row ${s.streams && s.streams.length ? "ok" : "err"}"><span class="find-dot"></span><span class="find-name">${esc(s.name || s.id)}</span><span class="find-state">${esc(s.streams && s.streams.length ? `${s.streams.length} streams` : s.error || "No streams")}</span></div>`).join("")}</div>`
         : "") +
       `<p class="modal-status">Tips: try again in a moment, switch the first site in Settings › Connections, or pick another title.</p>` +
+      (finding.seasonName ? `<p class="modal-status">The sites were also asked for “${esc(finding.seasonName)}” as its own show. Sources often list a named season separately, and may not have it yet.</p>` : "") +
       `<div class="modal-actions"><button type="button" class="btn" data-act="find-cancel">Close</button><button type="button" class="btn primary" data-act="find-retry">${icon("refresh")} Try again</button></div>`,
     { kind: "finding", focus: '[data-act="find-retry"]' }
   );
@@ -1674,8 +1682,15 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
     detailData = await getDetailCached(item.type, item.id);
   } catch {}
   const isAnime = !!item.isAnime || (detailData && Array.isArray(detailData.genres) && detailData.genres.some((g) => g.id === 16) && String(detailData.original_language || "").toLowerCase() === "ja");
-  const playItem = { ...item, isAnime };
   const allSeasons = detailData ? seasonsOf(detailData) : [];
+  const seasonFor = (num) => allSeasons.find((x) => Number(x.number) === Number(num));
+  const seasonNameAt = (num, fallback = "") => {
+    const s = seasonFor(num);
+    return (s && seasonDisplayName(s.name, s.number)) || fallback || "";
+  };
+  const seasonName = isTv ? seasonNameAt(sNum, item.seasonName) : "";
+  const detailMiruro = state.detail && state.detail.item && state.detail.item.key === item.key ? state.detail.miruro : null;
+  const playItem = { ...item, isAnime, seasonName, miruro: item.miruro || detailMiruro || null };
   let episodesList = [];
   if (isTv) {
     try {
@@ -1687,7 +1702,7 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
   const seasonOffset = (s) => (isTv && isAnime && allSeasons.length ? allSeasons.filter((x) => Number(x.number) < Number(s)).reduce((a, x) => a + (Number(x.episodeCount) || 0), 0) : 0);
   const nextSeasonAfter = (s) => (isTv && allSeasons.length ? allSeasons.find((x) => Number(x.number) > Number(s)) || null : null);
   const progressKey = item.key;
-  openFinding(playItem, sNum, eNum);
+  openFinding(playItem, sNum, eNum, seasonName);
   let result;
   try {
     result = await resolveSources({
@@ -1741,7 +1756,8 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
       n = list.length ? Number(list[0].number) || 1 : 1;
       offset = seasonOffset(targetSeason);
     }
-    const r = await resolveSources({ item: playItem, season: targetSeason, episode: n, miruroEpisode: n + offset });
+    const seasonItem = { ...playItem, seasonName: isTv ? seasonNameAt(targetSeason, playItem.seasonName) : "" };
+    const r = await resolveSources({ item: seasonItem, season: targetSeason, episode: n, miruroEpisode: n + offset });
     if (!r.best) throw new Error(`No working source for episode ${n}`);
     const m = (list || []).find((e) => Number(e.number) === n) || {};
     const nsObj = nextSeasonAfter(targetSeason);
@@ -1959,6 +1975,7 @@ const app = {
   modal,
   findItem,
   registerItems,
+  playerOpen: () => !!(player && player.isOpen),
   async syncNow(opts = {}) {
     const silent = opts.silent !== false;
     let res = null;
@@ -2647,12 +2664,19 @@ function boot() {
   bindEvents();
   go("home");
 
-  // Quiet update check at launch (native app only).
-  setTimeout(() => {
+  // Check for updates by itself (native app only). A new build opens a prompt
+  // with Later and Install choices, so the user does not have to visit Settings.
+  const autoUpdateCheck = () => {
     try {
-      if (window.YahStreamUpdater || window.ZStreamUpdater) checkUpdates(app, { quiet: true });
+      if (window.YahStreamUpdater || window.ZStreamUpdater) checkUpdates(app, { auto: true });
     } catch {}
-  }, 3000);
+  };
+  setTimeout(autoUpdateCheck, 1200);
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState !== "visible") return;
+    const last = Number(store.update.lastCheck) || 0;
+    if (!last || Date.now() - last > 30 * 60 * 1000) setTimeout(autoUpdateCheck, 1000);
+  });
 
   // Verify saved sign-ins and load the active profile's account data.
   const active = account.active();

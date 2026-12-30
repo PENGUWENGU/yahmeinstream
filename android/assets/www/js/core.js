@@ -31,13 +31,17 @@ export function saveJSON(key, value) {
 }
 
 // Shown in Settings -> About. Keep it equal to the versionName in tools/build_apk.sh.
-export const APP_VERSION = "2.1.2";
+export const APP_VERSION = "2.2.0-experimental";
 
 // Built-in update link. The app checks this by itself at launch and from
 // Settings; the user never has to enter a link. The value points to update.json
 // (or to a folder that holds update.json and ZStream.apk).
 export const DEFAULT_UPDATE_URL =
   "https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/update.json";
+// Test builds live on the experimental branch. GitHub raw serves the manifest
+// and the signed APK, so test builds install without a separate release.
+export const EXPERIMENTAL_UPDATE_URL =
+  "https://raw.githubusercontent.com/PENGUWENGU/yahmeinstream/experimental/dist/update.json";
 
 // ---------------------------------------------------------------------------
 // Option lists (shared by Settings and the Player menus)
@@ -48,13 +52,13 @@ export const DEFAULT_UPDATE_URL =
 // Each theme also sets its own --accent in css/app.css ([data-theme="..."]).
 export const THEMES = [
   { id: "midnight", name: "Midnight Indigo", accent: "#bf80ff", bg: "#090910", surface: "#141428", surface2: "#282843", text: "#fcfcfc" },
-  { id: "violet", name: "Violet Dusk", accent: "#c084fc", bg: "#0f0717", surface: "#1c102b", surface2: "#2d1a42", text: "#f8f3ff" },
-  { id: "ocean", name: "Deep Sea", accent: "#4cc9f0", bg: "#050b16", surface: "#0d1828", surface2: "#152a42", text: "#f2f8ff" },
-  { id: "emerald", name: "Emerald", accent: "#34d399", bg: "#04120d", surface: "#0c2119", surface2: "#143227", text: "#f1fbf6" },
-  { id: "crimson", name: "Crimson", accent: "#ff5c7a", bg: "#12060a", surface: "#241018", surface2: "#371925", text: "#fff4f6" },
-  { id: "gold", name: "Gold", accent: "#f5b73b", bg: "#0f0b03", surface: "#1f190b", surface2: "#2f2612", text: "#fffaf0" },
-  { id: "rose", name: "Rose Quartz", accent: "#f472b6", bg: "#130812", surface: "#241126", surface2: "#361b3a", text: "#fff4fb" },
-  { id: "carbon", name: "Carbon (B&W)", accent: "#e5e7eb", bg: "#060607", surface: "#131316", surface2: "#202025", text: "#f5f5f5" },
+  { id: "violet", name: "Violet Dusk", accent: "#c084fc", bg: "#0f0a1e", surface: "#1d1538", surface2: "#2e2354", text: "#fcfcfc" },
+  { id: "ocean", name: "Deep Sea", accent: "#38bdf8", bg: "#061420", surface: "#0d2438", surface2: "#163650", text: "#fcfcfc" },
+  { id: "emerald", name: "Emerald", accent: "#34d399", bg: "#06150f", surface: "#0d2a1f", surface2: "#16402f", text: "#fcfcfc" },
+  { id: "crimson", name: "Crimson", accent: "#fb7185", bg: "#170709", surface: "#2c1015", surface2: "#431a22", text: "#fcfcfc" },
+  { id: "gold", name: "Gold", accent: "#fbbf24", bg: "#151004", surface: "#2a200c", surface2: "#3f3014", text: "#fcfcfc" },
+  { id: "rose", name: "Rose Quartz", accent: "#f472b6", bg: "#170812", surface: "#2d1124", surface2: "#451b37", text: "#fcfcfc" },
+  { id: "carbon", name: "Carbon (B&W)", accent: "#d4d4d8", bg: "#09090b", surface: "#17171b", surface2: "#24242b", text: "#fcfcfc" },
 ];
 
 // Accent colors that can override the theme accent. "" = keep the theme color.
@@ -244,7 +248,6 @@ export const DEFAULT_SETTINGS = {
   homeSections: DEFAULT_HOME_SECTIONS.slice(),
   homeHidden: DEFAULT_HOME_HIDDEN.slice(),
   viewMode: "rails", // rails | grid
-  appLanguage: "system", // system | en (UI is English today)
   featured: true, // show the featured hero on home
   imageLogos: true, // show title logo images on the hero
   carouselLimit: 20, // max items per home carousel
@@ -359,7 +362,6 @@ function sanitizeSettings(raw) {
   else if (oldHomeDefaults) s.homeHidden = d.homeHidden.slice();
   s.homeHidden = s.homeHidden.filter((id, i, arr) => HOME_SECTION_DEFS.some((x) => x.id === id) && arr.indexOf(id) === i);
   if (s.viewMode !== "grid") s.viewMode = "rails";
-  if (s.appLanguage !== "en") s.appLanguage = "system";
   s.featured = s.featured !== false;
   s.imageLogos = s.imageLogos !== false;
   s.carouselLimit = Math.round(clamp(s.carouselLimit, 5, 40, d.carouselLimit));
@@ -392,6 +394,7 @@ export const store = {
     const raw = loadJSON(UPDATE_KEY, {});
     return {
       url: raw && typeof raw.url === "string" ? raw.url.trim() : "",
+      channel: raw && raw.channel === "experimental" ? "experimental" : "stable",
       lastCheck: Number(raw && raw.lastCheck) || 0,
       seenCode: Number(raw && raw.seenCode) || 0,
     };
@@ -442,7 +445,8 @@ export const store = {
   saveUpdate() {
     saveJSON(UPDATE_KEY, this.update);
   },
-  updateUrl() {
+  updateUrl(channel = this.update.channel) {
+    if (channel === "experimental") return EXPERIMENTAL_UPDATE_URL;
     return String(this.update.url || DEFAULT_UPDATE_URL || "").trim();
   },
   saveMyList() {
@@ -666,6 +670,16 @@ function hexA(hex, a) {
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
 
+/** Mix a hex color toward white to make a readable focus ring. */
+function lighten(hex, amount) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  if (!m) return "#cfb6ff";
+  const n = parseInt(m[1], 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  const f = (c) => Math.round(c + (255 - c) * amount);
+  return `#${[f(r), f(g), f(b)].map((c) => c.toString(16).padStart(2, "0")).join("")}`;
+}
+
 /** Apply theme, accent color, font, poster size and performance mode. */
 export function applyTheme() {
   const s = store.settings;
@@ -681,13 +695,20 @@ export function applyTheme() {
     r.setProperty("--accent", accent);
     r.setProperty("--accent-ink", inkFor(accent));
     r.setProperty("--accent-soft", hexA(accent, 0.2));
+    r.setProperty("--focus", lighten(accent, 0.42));
   } else {
     r.removeProperty("--accent");
     r.removeProperty("--accent-ink");
     r.removeProperty("--accent-soft");
+    r.removeProperty("--focus");
   }
   const cs = CARD_SIZES.find((x) => x.id === s.cardSize) || CARD_SIZES[1];
   r.setProperty("--card-scale", String(cs.scale));
+  try {
+    const meta = document.querySelector('meta[name="theme-color"]');
+    const bg = getComputedStyle(root).getPropertyValue("--bg").trim();
+    if (meta && bg) meta.setAttribute("content", bg);
+  } catch {}
 }
 
 const SUB_FONT_STACKS = {

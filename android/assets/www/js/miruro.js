@@ -510,6 +510,78 @@ export async function findMiruroForItem(item) {
   return null;
 }
 
+const SEASON_NUM_WORDS = {
+  one: "1", two: "2", three: "3", four: "4", five: "5", six: "6",
+  seven: "7", eight: "8", nine: "9", ten: "10", eleven: "11", twelve: "12",
+  first: "1", second: "2", third: "3", fourth: "4", fifth: "5", sixth: "6",
+};
+
+function seasonNorm(s) {
+  return String(s || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, " ")
+    .trim()
+    .split(" ")
+    .map((w) => SEASON_NUM_WORDS[w] || w)
+    .join(" ");
+}
+
+/** Return the real season name (e.g. "STONE OCEAN"), or "" when it is only "Season 5". */
+export function seasonDisplayName(name, number) {
+  const raw = String(name || "").trim();
+  if (!raw) return "";
+  const n = seasonNorm(raw);
+  if (!n || n === "specials") return "";
+  if (/^season \d+$/.test(n) || /^s \d+$/.test(n) || n === String(number || "")) return "";
+  return raw;
+}
+
+/**
+ * Anime sites often list each named season/cour as its own show
+ * ("JoJo's Bizarre Adventure: Stone Ocean") instead of one long show.
+ * Search for "show title + season name" and only accept a hit whose title
+ * contains both the season name and part of the show title.
+ */
+export async function findMiruroForSeason(item, seasonName) {
+  const sn = seasonNorm(seasonName);
+  if (!sn || sn.length < 3) return null;
+  const bases = [item.title, item.originalTitle].map(seasonNorm).filter(Boolean);
+  if (!bases.length) return null;
+  const queries = [];
+  for (const b of [item.title, item.originalTitle]) {
+    const q = `${String(b || "").trim()} ${String(seasonName).trim()}`.trim();
+    if (q && !queries.includes(q)) queries.push(q);
+  }
+  if (seasonName && !queries.includes(seasonName)) queries.push(seasonName);
+  const STOP = new Set(["season", "part", "the", "and", "with", "from"]);
+  const baseWords = new Set();
+  for (const b of bases) for (const w of b.split(" ")) if (w.length >= 4 && !STOP.has(w)) baseWords.add(w);
+  const words = [...baseWords];
+  const namesOf = (r) => [r.titleEnglish, r.titleRomaji, r.titleNative].map(seasonNorm).filter(Boolean);
+  for (const q of queries) {
+    let results;
+    try {
+      results = await miruroSearch(q);
+    } catch {
+      continue;
+    }
+    for (const r of results || []) {
+      if (!r || !r.slug) continue;
+      for (const n of namesOf(r)) {
+        if (!n.includes(sn)) continue;
+        const nw = new Set(n.split(" "));
+        let hits = 0;
+        for (const w of baseWords) if (nw.has(w)) hits++;
+        const singleBaseInside = words.length === 1 && n.includes(words[0]);
+        if (hits >= 1 || singleBaseInside) return r;
+      }
+    }
+  }
+  return null;
+}
+
 async function fetchWatch(mediaId, slug, episode, audio) {
   const url = `${BASE}/watch/${mediaId}/${slug}?ep=${episode}&audio=${audio}`;
   const html = await httpText(url, { headers: HEADERS });

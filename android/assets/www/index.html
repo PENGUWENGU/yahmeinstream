@@ -64,27 +64,13 @@
 
         <div id="player-top" class="player-top hidden" hidden>
           <button id="player-back" class="pt-btn" type="button" aria-label="Close player">
-            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M19 12H5M11 6l-6 6 6 6" /></svg>
+            <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
           </button>
-          <div class="pt-crumb">
-            <span class="pt-slash" aria-hidden="true">/</span>
-            <div class="player-titles">
-              <strong id="player-title"></strong>
-              <span id="player-sub"></span>
-            </div>
+          <div class="player-titles">
+            <strong id="player-title"></strong>
+            <span id="player-sub"></span>
           </div>
-          <div class="pt-right">
-            <div id="player-badges" class="player-badges"></div>
-            <button id="pt-info" class="pt-btn" type="button" aria-label="Video settings">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9" /><path d="M9.6 9.3a2.5 2.5 0 1 1 3.6 2.3c-.8.4-1.2.9-1.2 1.9M12 16.8v.2" /></svg>
-            </button>
-            <button id="pt-bookmark" class="pt-btn" type="button" aria-label="Add to Bookmarks">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M6.5 4h11a1 1 0 0 1 1 1v15l-6.5-4.2L5.5 20V5a1 1 0 0 1 1-1z" /></svg>
-            </button>
-            <button id="pt-party" class="pt-btn" type="button" aria-label="Watch Party">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18v11H3z" /><path d="M8 20h8M12 16v4" /></svg>
-            </button>
-          </div>
+          <div id="player-badges" class="player-badges"></div>
         </div>
 
         <div id="player-dock" class="player-dock hidden" hidden>
@@ -117,7 +103,7 @@
             </button>
             <span class="dock-sep" aria-hidden="true"></span>
             <button class="dock-btn" type="button" data-sheet="subtitles" id="dock-subs">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M7 11.5h4M7 15h6M14.5 11.5H17M14.5 15H17" /></svg>
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="M10 10.5c-.5-.7-1.2-1-2-1-1.4 0-2.3 1.1-2.3 2.5S6.6 14.5 8 14.5c.8 0 1.5-.3 2-1M18 10.5c-.5-.7-1.2-1-2-1-1.4 0-2.3 1.1-2.3 2.5s.9 2.5 2.3 2.5c.8 0 1.5-.3 2-1" /></svg>
               <span>Subtitles</span>
             </button>
             <button class="dock-btn" type="button" data-sheet="audio" id="dock-audio">
@@ -136,33 +122,27 @@
               <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10" /><path d="M17 15.5l4 2.5-4 2.5z" fill="currentColor" /></svg>
               <span>Episodes</span>
             </button>
-            <button class="dock-btn" type="button" data-sheet="video" id="dock-video">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>
-              <span>Video</span>
-            </button>
-            <button class="dock-btn" type="button" data-act="cycle-fill" id="dock-fillmode">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 5h16v14H4z" /><path d="M8 9l8 6M16 9l-8 6" /></svg>
-              <span>Fill</span>
-            </button>
+            <span class="dock-sep" aria-hidden="true"></span>
             <button class="dock-btn" type="button" data-sheet="more" id="dock-more">
-              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none" /></svg>
-              <span>More</span>
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h10M18 7h2M4 17h2M10 17h10" /><circle cx="16" cy="7" r="2" /><circle cx="8" cy="17" r="2" /></svg>
+              <span>Settings</span>
             </button>
           </div>
         </div>
 
         <div id="sheet-backdrop" class="sheet-backdrop hidden" hidden></div>
         <aside id="player-sheet" class="player-sheet hidden" hidden role="dialog" aria-modal="true" aria-labelledby="sheet-title">
-          <div class="sheet-handle" aria-hidden="true"></div>
           <div class="sheet-head">
-            <button id="sheet-back" class="sheet-back" type="button" aria-label="Back">
+            <button id="sheet-back" class="sheet-back hidden" type="button" aria-label="Back" hidden>
               <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7" /></svg>
             </button>
             <h2 id="sheet-title">Sources</h2>
             <button id="sheet-reset" class="sheet-reset hidden" type="button" hidden>Reset</button>
+            <button id="sheet-close" class="sheet-close-x" type="button" aria-label="Close">
+              <svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            </button>
           </div>
           <div id="sheet-list" class="sheet-list"></div>
-          <button id="sheet-close" class="sheet-close-pill" type="button">Close</button>
         </aside>
       </div>
     </div>

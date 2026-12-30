@@ -122,6 +122,8 @@ export class Player {
     this.dockVisible = false;
     this._dockPeek = false;
     this._dockTimer = 0;
+    this._drag = null;
+    this._justDraggedAt = 0;
     this._closing = false;
     this._peekOnPlay = false;
     this._pulseTimer = 0;
@@ -249,6 +251,7 @@ export class Player {
     this.dockProgressEl.addEventListener("click", (e) => this._seekFromClick(e));
     this.dockProgressEl.addEventListener("focus", () => this._enterScrub());
     this.dockProgressEl.addEventListener("blur", () => this._leaveScrub());
+    this._bindSeekDrag();
     window.addEventListener("keyup", (e) => {
       if (e.key === "ArrowLeft" || e.key === "ArrowRight") this._scrubHoldStop();
     });
@@ -1237,8 +1240,11 @@ export class Player {
     this.topEl.classList.remove("hidden");
     this.root.classList.add("dock-open");
     this.root.classList.toggle("dock-peek", peek);
-    // The top bar stays out of D-pad reach while controls are open (remote Back closes the player).
-    this.topEl.setAttribute("data-nav-skip", "1");
+    // The top bar stays in D-pad reach while controls are open, so Up from the
+    // dock reaches the Back button and title. Remote Back still closes the player.
+    this.topEl.removeAttribute("data-nav-skip");
+    this.topEl.removeAttribute("aria-hidden");
+    this.topEl.inert = false;
     if (peek) this.dockEl.setAttribute("data-nav-skip", "1");
     else this.dockEl.removeAttribute("data-nav-skip");
     this._lastDock = { cur: "", dur: "", pct: -1 };
@@ -1295,6 +1301,11 @@ export class Player {
       this._dockTimer = 0;
       if (!this.isOpen || !this.dockVisible || this.sheetOpen || this._errorShown || this.nextOverlayVisible) return;
       if (this.video.paused || this.video.ended) return;
+      // Keep the controls up while the remote focus is on the top bar.
+      if (this.topEl && this.topEl.contains(document.activeElement)) {
+        this._armDockAutoHide();
+        return;
+      }
       this.hideDock();
     }, ms);
   }
@@ -1407,8 +1418,88 @@ export class Player {
     else if (act === "seek-bar") this._startScrub();
   }
 
+  /** Drag the seek bar with a finger or mouse: press, drag, release. */
+  _bindSeekDrag() {
+    const el = this.dockProgressEl;
+    if (!el) return;
+    const ratioAt = (clientX) => {
+      const bar = this.dockFillEl.parentElement;
+      const r = bar.getBoundingClientRect();
+      if (!r.width) return null;
+      return Math.max(0, Math.min(1, (clientX - r.left) / r.width));
+    };
+    const moveTo = (clientX) => {
+      const v = this.video;
+      if (!this.current || !isFinite(v.duration) || v.duration <= 0) return;
+      const ratio = ratioAt(clientX);
+      if (ratio == null) return;
+      const t = ratio * v.duration;
+      try {
+        v.currentTime = t;
+      } catch {}
+      if (this._drag) this._drag.target = t;
+      if (this._scrub) this._scrub.target = t;
+      this._updateDockMeta(true);
+    };
+    el.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "mouse" && e.button !== 0) return;
+      const v = this.video;
+      if (!this.current || !isFinite(v.duration) || v.duration <= 0) return;
+      this._clearDockTimer();
+      this._drag = {
+        id: e.pointerId,
+        wasPlaying: !v.paused && !v.ended,
+        moved: false,
+        target: v.currentTime || 0,
+      };
+      try {
+        el.setPointerCapture(e.pointerId);
+      } catch {}
+      this.root.classList.add("scrubbing");
+      if (this.dockScrubTip) {
+        this.dockScrubTip.hidden = true;
+        this.dockScrubTip.classList.add("hidden");
+      }
+      if (!v.paused && !v.ended) {
+        try {
+          v.pause();
+        } catch {}
+      }
+      moveTo(e.clientX);
+      e.preventDefault();
+    });
+    el.addEventListener("pointermove", (e) => {
+      const d = this._drag;
+      if (!d || e.pointerId !== d.id) return;
+      d.moved = true;
+      moveTo(e.clientX);
+      e.preventDefault();
+    });
+    const end = (e) => {
+      const d = this._drag;
+      if (!d || e.pointerId !== d.id) return;
+      this._drag = null;
+      try {
+        el.releasePointerCapture(e.pointerId);
+      } catch {}
+      this.root.classList.remove("scrubbing");
+      this._justDraggedAt = performance.now();
+      this._updateDockMeta(true);
+      if (d.wasPlaying && this.video.paused && !this.video.ended && this.isOpen && !this._errorShown && !this.sheetOpen) {
+        try {
+          const p = this.video.play();
+          if (p && p.catch) p.catch(() => {});
+        } catch {}
+      }
+      if (this.dockVisible && !this.sheetOpen) this._armDockAutoHide();
+    };
+    el.addEventListener("pointerup", end);
+    el.addEventListener("pointercancel", end);
+  }
+
   _seekFromClick(e) {
     const v = this.video;
+    if (this._drag || performance.now() - (this._justDraggedAt || 0) < 400) return;
     if (!this.current || !isFinite(v.duration) || v.duration <= 0) return;
     const bar = this.dockFillEl.parentElement;
     const r = bar.getBoundingClientRect();
@@ -1445,6 +1536,7 @@ export class Player {
   /** Progress bar gets focus: pause and let Left/Right move slowly through the video. */
   _enterScrub() {
     if (!this.isOpen || this.sheetOpen || this._errorShown || !this.current) return;
+    if (this._drag) return;
     if (this._scrub && this._scrub.active) return;
     const v = this.video;
     if (!isFinite(v.duration) || v.duration <= 0) return;
@@ -1599,6 +1691,11 @@ export class Player {
       this.sheetResetBtn.hidden = !built.reset;
       this.sheetResetBtn.classList.toggle("hidden", !built.reset);
     }
+    if (this.sheetBackBtn) {
+      const canGoBack = !!this._sheetParent;
+      this.sheetBackBtn.hidden = !canGoBack;
+      this.sheetBackBtn.classList.toggle("hidden", !canGoBack);
+    }
     if (typeof built.wire === "function") {
       try {
         built.wire(this.sheetListEl, this);
@@ -1658,7 +1755,7 @@ export class Player {
     if (opts.restoreDock) {
       if (this._errorShown) spatial.focus(this.errRetryBtn, { instant: true });
       else {
-        const dockKind = ["speed", "qualitypref", "options", "upscaler", "spatial", "customsubs", "video", "watchparty"].includes(kind) ? "video" : kind;
+        const dockKind = ["speed", "qualitypref", "options", "upscaler", "spatial", "customsubs", "video", "watchparty", "more"].includes(kind) ? "more" : kind;
         const sel = `[data-sheet='${dockKind}']`;
         this.showDock(this.root.querySelector(sel) ? sel : null);
       }

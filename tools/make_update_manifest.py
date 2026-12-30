@@ -19,9 +19,11 @@ def main():
     with open(apk, "rb") as f:
         for chunk in iter(lambda: f.read(1024 * 1024), b""):
             h.update(chunk)
+    channel = os.environ.get("ZS_UPDATE_CHANNEL", "stable").strip()
     manifest = {
         "versionCode": int(code),
         "versionName": name,
+        "channel": "experimental" if channel == "experimental" else "stable",
         "apkUrl": os.environ.get("ZS_APK_URL", "").strip() or os.path.basename(apk),
         "sha256": h.hexdigest(),
         "size": os.path.getsize(apk),

@@ -93,14 +93,11 @@ function boolValue(key) {
   const s = store.settings;
   const defTrue = ["autoplayNext", "autoQuality", "subSdhOnly", "subAutoSync", "subBgBlur", "useMiruro", "useMeowTV", "useCatflix", "hoverThumbs", "featured", "imageLogos"];
   if (key === "subLang") return s.subLang !== "off";
-  if (key === "carouselView") return s.viewMode !== "grid";
-  if (key === "minimalCards") return s.cardStyle === "minimal";
   if (defTrue.includes(key)) return s[key] !== false;
   return !!s[key];
 }
 
 const CYCLE_KEYS = {
-  appLanguage: { list: ["system", "en"], fmt: (v) => (v === "en" ? "English" : "System default"), label: "Application Language" },
   switchWhen: { list: SWITCH_WHEN_STEPS, fmt: (v) => `${v} s before the end`, label: "Next episode prompt" },
   speed: { list: SPEED_STEPS, fmt: (v) => (Number(v) === 1 ? "1× (Normal)" : `${v}×`), label: "Default playback speed" },
   qualityPref: { list: ["auto", "2160", "1080", "720", "480", "360"], fmt: (v) => (v === "auto" ? "Auto" : v === "2160" ? "4K" : `${v}p`), label: "Preferred quality" },
@@ -667,8 +664,6 @@ function settingsAppearance() {
     `<div class="panel">` +
     toggleRow("featured", "Featured", "Show featured content in discover") +
     toggleRow("imageLogos", "Image Logos", "Show logo images for media") +
-    toggleRow("carouselView", "Carousel View", "Switch between a carousel and grid view for continue watching and bookmarks") +
-    toggleRow("minimalCards", "Minimal Cards", "Compact card display") +
     rangeRow("carouselLimit", "Carousel item limit", 5, 40, 1, (v) => String(v)) +
     `<button type="button" class="set-row" data-act="edit-home-sections"><span class="set-text"><span class="set-label">Edit home sections</span></span><span class="set-val set-chev" aria-hidden="true">›</span></button>` +
     `</div>` +
@@ -695,19 +690,12 @@ function settingsAppearance() {
 }
 
 function settingsPreferences() {
-  const s = store.settings;
-  const lang = s.appLanguage === "en" ? "English" : "System default";
   return (
-    `<div class="set-sec-label">Language</div>` +
-    `<div class="panel"><button type="button" class="set-row" data-act="set-cycle" data-key="appLanguage">` +
-    `<span class="set-text"><span class="set-label">Application Language</span></span>` +
-    `<span class="set-val">${esc(lang)} <span class="set-caret" aria-hidden="true">▾</span></span></button></div>` +
     `<div class="set-sec-label">Playback</div>` +
     `<div class="panel">` +
     toggleRow("autoplayNext", "Autoplay", "Automatically play the next episode") +
     toggleRow("autoSkip", "Skip Credits", "Auto-skip opening credits") +
     toggleRow("lowPerf", "Low Performance Mode", "Disable animations and visual effects") +
-    toggleRow("subNative", "Native Subtitles", "Use native subtitle renderer") +
     `</div>`
   );
 }
@@ -751,7 +739,7 @@ function settingsPlayback() {
     `</div>` +
     `<div class="panel"><div class="panel-title">${icon("fill")}<span>Picture defaults</span></div>` +
     segRow("fillMode", "Fill mode", FILL_MODES, "Fit keeps the whole picture. Crop trims edges to fill. Stretch fills without trimming.") +
-    segRow("holdFill", "Hold Fullscreen: fill mode", [{ id: "crop", name: "Crop" }, { id: "stretch", name: "Stretch" }], "Used by the Fill button in the player. Crop trims the edges; Stretch fills the screen without trimming but changes proportions.") +
+    segRow("holdFill", "Hold Fullscreen: fill mode", [{ id: "crop", name: "Crop" }, { id: "stretch", name: "Stretch" }], "Used when playback holds fullscreen. Crop trims the edges; Stretch fills without trimming but changes proportions.") +
     rangeRow("brightness", "Brightness", 40, 160, 5, (v) => `${Math.round(v)}%`) +
     rangeRow("volumeBoost", "Volume booster", 100, 300, 5, (v) => `${Math.round(v)}%${v > 100 ? ` (+${(20 * Math.log10(v / 100)).toFixed(1)} dB)` : ""}`, "Boost engine: idle (starts above 100%). Works with spatial audio.") +
     `<p class="panel-note">The player’s Video settings sheet can override fill, brightness and volume for just one title or for every viewing of a title.</p></div>`
@@ -826,21 +814,43 @@ function settingsData() {
   );
 }
 
+function updateOfferList(app) {
+  const u = app.state.updates || {};
+  if (Array.isArray(u.offers) && u.offers.length) return u.offers.filter((o) => o && o.manifest);
+  const m = u.available;
+  if (!m) return [];
+  return [{ channel: m.channel === "experimental" ? "experimental" : "stable", manifest: m }];
+}
+
 function settingsUpdates(app) {
   const info = updaterInfo();
   const u = app.state.updates || {};
-  const avail = u.available;
-  const source = store.update.url || "";
+  const channel = store.update.channel === "experimental" ? "experimental" : "stable";
+  const source = store.updateUrl(channel);
+  const offers = updateOfferList(app);
   return (
     `<div class="panel"><div class="panel-title">${icon("refresh")}<span>Updates</span></div>` +
+    `<div class="set-block"><div class="set-block-head"><span class="set-label">Update channel</span><span class="set-desc">Stable gets tested releases. Experimental gets test builds first. Switching back to Stable does not downgrade.</span></div>` +
+    `<div class="seg-wrap" role="group" aria-label="Update channel">` +
+    `<button type="button" class="seg-btn${channel === "stable" ? " active" : ""}" data-act="set-update-channel" data-channel="stable" aria-pressed="${channel === "stable"}">Stable</button>` +
+    `<button type="button" class="seg-btn${channel === "experimental" ? " active" : ""}" data-act="set-update-channel" data-channel="experimental" aria-pressed="${channel === "experimental"}">Experimental</button>` +
+    `</div></div>` +
     `<div class="set-row static"><span class="set-text"><span class="set-label">Installed version</span><span class="set-desc">Cinecat ${esc(info.versionName || APP_VERSION)}${info.versionCode ? ` · build ${info.versionCode}` : " · browser preview"}</span></span></div>` +
     `<div class="set-row static"><span class="set-text"><span class="set-label">Last checked</span><span class="set-desc">${store.update.lastCheck ? esc(timeAgo(store.update.lastCheck)) : "Not checked yet"}</span></span></div>` +
     `<div class="set-row static"><span class="set-text"><span class="set-label">Update source</span><span class="set-desc">${esc(source || DEFAULT_UPDATE_URL)}</span></span></div>` +
-    (avail
-      ? `<div class="update-banner"><div><b>Cinecat ${esc(avail.versionName)} is ready</b><span>${avail.size ? `${esc(formatBytes(avail.size))} · ` : ""}You have ${esc(info.versionName || APP_VERSION)}.</span></div><button type="button" class="btn primary" data-act="install-update">Install update</button></div>`
+    offers
+      .map((o) => {
+        const m = o.manifest || {};
+        const exp = o.channel === "experimental";
+        return `<div class="update-banner"><div><b>Cinecat ${esc(m.versionName || "new version")}${exp ? " · Experimental" : ""} is ready</b><span>${m.size ? `${esc(formatBytes(m.size))} · ` : ""}You have ${esc(info.versionName || APP_VERSION)}.</span></div><button type="button" class="btn primary" data-act="install-update" data-channel="${exp ? "experimental" : "stable"}">${exp ? "Install experimental" : "Install update"}</button></div>`;
+      })
+      .join("") +
+    `<div class="row-actions"><button type="button" class="btn primary" data-act="check-updates"${u.checking ? " disabled" : ""}>${u.checking ? "Checking…" : "Check for updates"}</button>` +
+    (channel === "stable"
+      ? `<button type="button" class="btn" data-act="edit-update-source">Change source</button>${store.update.url ? `<button type="button" class="btn" data-act="reset-update-source">Use default</button>` : ""}`
       : "") +
-    `<div class="row-actions"><button type="button" class="btn primary" data-act="check-updates"${u.checking ? " disabled" : ""}>${u.checking ? "Checking…" : "Check for updates"}</button><button type="button" class="btn" data-act="edit-update-source">Change source</button>${source ? `<button type="button" class="btn" data-act="reset-update-source">Use default</button>` : ""}</div>` +
-    `<p class="panel-note">New versions come from GitHub releases (PENGUWENGU/yahmeinstream). The app downloads the APK, checks its signature and checksum, then opens the Android installer. Your profiles and synced accounts stay the same.</p>` +
+    `</div>` +
+    `<p class="panel-note">The app checks for updates at launch and asks if you want to install a new build. Stable comes from GitHub releases. Experimental comes from the experimental branch of PENGUWENGU/yahmeinstream. The app downloads the APK, checks its signature and checksum, then opens the Android installer. Your profiles and synced accounts stay the same.</p>` +
     `</div>`
   );
 }
@@ -853,7 +863,7 @@ function settingsAbout() {
     [
       "Browse page with filters: type (movies, TV, anime), genre, year, rating and order, with more titles on demand. Genre chips on every title open it.",
       "Title pages with seasons and episodes, a cast row with actor profiles and filmography, and “More like this” suggestions.",
-      "Classic bottom-sheet player: Sources, Quality, Audio, Subtitles, Episodes, Video settings, Watch Party and More.",
+      "Classic Cinecat player with top bar, seek bar, floating dock, right-side sheets on TV and bottom sheets on phones.",
       "Continue Watching, Bookmarks and History that really load from and save to Catflix and MeowTV.",
       "Anime first: Miruro search, episode lists, SDH subtitles, intro/outro skip times and sub/dub choice.",
       "Custom subtitles: delay, capitalization fix, exact size up to 1000%, opacity, blur, font, spacing, position and colours.",
@@ -1040,11 +1050,8 @@ export async function handleSettingsAction(act, el, app) {
     case "set-toggle": {
       const key = el.dataset.key;
       if (key === "subLang") s.subLang = s.subLang === "off" ? "en" : "off";
-      else if (key === "carouselView") s.viewMode = s.viewMode === "grid" ? "rails" : "grid";
-      else if (key === "minimalCards") s.cardStyle = s.cardStyle === "minimal" ? "full" : "minimal";
       else s[key] = !boolValue(key);
       store.saveSettings();
-      if (key === "minimalCards") document.documentElement.dataset.cards = s.cardStyle === "minimal" ? "minimal" : "full";
       if (key === "lowPerf") toast(s.lowPerf ? "Low performance mode on" : "Low performance mode off");
       if (key === "imageLogos" || key === "featured") toast(s[key] ? "On" : "Off", 1200);
       app.render({ focus: `[data-act="set-toggle"][data-key="${key}"]` });
@@ -1218,13 +1225,35 @@ export async function handleSettingsAction(act, el, app) {
       app.render();
       return true;
     }
+    case "set-update-channel": {
+      const next = el.dataset.channel === "experimental" ? "experimental" : "stable";
+      if (store.update.channel === next) return true;
+      store.update.channel = next;
+      store.saveUpdate();
+      const u = app.state.updates || (app.state.updates = {});
+      u.available = null;
+      u.offers = [];
+      u.pendingOffers = null;
+      u.notifiedKey = "";
+      toast(next === "experimental" ? "Experimental updates are on" : "Stable updates are on");
+      app.render();
+      await checkUpdates(app, { quiet: false });
+      return true;
+    }
     case "check-updates": {
       await checkUpdates(app, { quiet: false });
       return true;
     }
     case "install-update": {
-      const avail = app.state.updates && app.state.updates.available;
+      const u = app.state.updates || {};
+      const want = el.dataset.channel === "experimental" ? "experimental" : el.dataset.channel === "stable" ? "stable" : "";
+      const offers = Array.isArray(u.offers) ? u.offers : [];
+      const activeChannel = u.activeChannel || (u.available && u.available.channel) || store.update.channel;
+      const offer = want ? offers.find((o) => o && o.channel === want) : offers.find((o) => o && o.channel === activeChannel) || offers[0];
+      const avail = offer ? offer.manifest : u.available;
       if (!avail) return true;
+      u.available = avail;
+      u.activeChannel = offer ? offer.channel : avail.channel || store.update.channel;
       const res = startUpdateInstall(avail);
       if (!res.ok) {
         app.modal.open(
@@ -1258,10 +1287,52 @@ export async function handleSettingsAction(act, el, app) {
 
 let updateApp = null;
 let updateCheckSeq = 0;
+let updatePromptTimer = 0;
+
+function updateBusy(app) {
+  try {
+    if (app.state.modal) return true;
+    if (typeof app.playerOpen === "function" && app.playerOpen()) return true;
+  } catch {}
+  return false;
+}
+
+function updateOfferKey(offers) {
+  return (offers || [])
+    .map((o) => `${o.channel}:${o.manifest && o.manifest.versionCode}`)
+    .sort()
+    .join(",");
+}
+
+function queueUpdatePrompt(app, delay = 1200) {
+  if (updatePromptTimer) clearTimeout(updatePromptTimer);
+  updatePromptTimer = setTimeout(() => {
+    updatePromptTimer = 0;
+    const u = app.state.updates || {};
+    if (!u.pendingOffers || !u.pendingOffers.length) return;
+    if (updateBusy(app)) {
+      queueUpdatePrompt(app, 1500);
+      return;
+    }
+    const offers = u.pendingOffers;
+    u.pendingOffers = null;
+    showUpdatePrompt(app, offers, { auto: true });
+  }, delay);
+}
 
 export function initUpdates(app) {
   updateApp = app;
-  app.state.updates = app.state.updates || { available: null, checking: false, active: null, notifiedCode: 0 };
+  const cur = app.state.updates && typeof app.state.updates === "object" ? app.state.updates : {};
+  app.state.updates = {
+    available: cur.available || null,
+    offers: Array.isArray(cur.offers) ? cur.offers : [],
+    checking: false,
+    active: cur.active || null,
+    activeChannel: cur.activeChannel || "",
+    notifiedCode: Number(cur.notifiedCode) || 0,
+    notifiedKey: cur.notifiedKey || "",
+    pendingOffers: null,
+  };
   setUpdateProgressHandler((ev) => {
     if (updateApp && updateApp.state.modal && updateApp.state.modal.kind === "update" && updateApp.state.modal.progressStage) {
       showUpdateProgress(ev, updateApp);
@@ -1273,7 +1344,7 @@ function openUpdateSourceModal(app, fromCheck) {
   const current = store.update.url || "";
   app.modal.open(
     `<div class="kicker">Updates</div><h2 class="modal-title">Update source</h2>` +
-      `<p class="modal-status">Updates are checked automatically from GitHub releases. You only need a link here if you host your own update.json (or the folder that holds update.json and YahStream.apk).</p>` +
+      `<p class="modal-status">Updates are checked automatically at launch. The Stable channel uses GitHub releases by default. Set a link here only if you host your own stable update.json (or the folder that holds update.json and YahStream.apk).</p>` +
       `<label class="field"><span class="field-label">Update link</span><input class="field-input" id="update-url-input" type="url" inputmode="url" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="${esc(DEFAULT_UPDATE_URL || "https://example.com/yahstream/update.json")}" value="${esc(current)}"></label>` +
       `<p class="form-error" id="update-source-error" role="alert" hidden></p>` +
       `<div class="modal-actions">${DEFAULT_UPDATE_URL && current ? `<button type="button" class="btn" data-act="upd-source-reset">Use default</button>` : ""}<button type="button" class="btn" data-act="upd-close">Cancel</button><button type="button" class="btn primary" data-act="upd-source-save">Save</button></div>`,
@@ -1282,20 +1353,67 @@ function openUpdateSourceModal(app, fromCheck) {
   app.state.updates.afterSource = !!fromCheck;
 }
 
-export async function checkUpdates(app, { quiet = false } = {}) {
-  const u = app.state.updates;
+function showUpdatePrompt(app, offers, { auto = false } = {}) {
+  const list = (offers || []).filter((o) => o && o.manifest);
+  if (!list.length) return;
+  const u = app.state.updates || (app.state.updates = {});
+  if (updatePromptTimer) {
+    clearTimeout(updatePromptTimer);
+    updatePromptTimer = 0;
+  }
+  const info = updaterInfo();
+  const installed = info.versionName || APP_VERSION;
+  const stable = list.find((o) => o.channel === "stable");
+  const exp = list.find((o) => o.channel === "experimental");
+  const main = stable || exp;
+  const m = main.manifest;
+  const expM = exp && exp !== main ? exp.manifest : (main.channel === "experimental" ? m : null);
+  const isExperimentalMain = main.channel === "experimental";
+  const sizeText = m.size > 0 ? `${formatBytes(m.size)} · ` : "";
+  const title = isExperimentalMain ? `Cinecat ${esc(m.versionName)}` : `Cinecat ${esc(m.versionName)} is ready`;
+  const kicker = isExperimentalMain ? "Experimental update available" : "Update available";
+  const notes = esc(m.notes || "The app will download the update, check it, and open the system installer.");
+  const expNote = isExperimentalMain
+    ? `<p class="modal-status">This is an experimental build. It can have bugs. You can switch back to Stable in Settings, but the app does not downgrade to an older version.</p>`
+    : "";
+  const expLine =
+    !isExperimentalMain && expM
+      ? `<div class="update-banner"><div><b>Experimental build: Cinecat ${esc(expM.versionName)}</b><span>${expM.size > 0 ? `${esc(formatBytes(expM.size))} · ` : ""}${esc(expM.notes || "Test new changes before they reach the stable release.")}</span></div><button type="button" class="btn" data-act="upd-install" data-channel="experimental">Install experimental</button></div>`
+      : "";
+  const primaryLabel = isExperimentalMain ? "Install experimental" : "Install update";
+  const laterLabel = isExperimentalMain ? "Not now" : "Later";
+  const primaryChannel = isExperimentalMain ? "experimental" : "stable";
+  u.available = m;
+  u.activeChannel = main.channel;
+  u.offers = list;
+  u.pendingOffers = null;
+  u.notifiedKey = updateOfferKey(list);
+  app.modal.open(
+    `<div class="kicker">${esc(kicker)}</div><h2 class="modal-title">${title}</h2>` +
+      `<p class="modal-status">${esc(sizeText)}You have Cinecat ${esc(installed)}. Install the new version here. Your profiles load their bookmarks, Continue Watching and history from your connected accounts after the update.</p>` +
+      `<p class="modal-status">${notes}</p>${expNote}${expLine}` +
+      `<div class="modal-actions"><button type="button" class="btn" data-act="upd-close">${esc(laterLabel)}</button><button type="button" class="btn primary" data-act="upd-install" data-channel="${primaryChannel}">${esc(primaryLabel)}</button></div>`,
+    { kind: "update", focus: `[data-act="upd-install"][data-channel="${primaryChannel}"]` }
+  );
+  if (app.state.tab === "settings") app.render();
+}
+
+export async function checkUpdates(app, { quiet = false, auto = false } = {}) {
+  const u = app.state.updates || (app.state.updates = {});
+  if (quiet) auto = true;
   if (u.checking) return;
   const info = updaterInfo();
-  const source = normalizeUpdateSource(store.updateUrl());
+  const channel = store.update.channel === "experimental" ? "experimental" : "stable";
+  const source = normalizeUpdateSource(store.updateUrl(channel));
   if (!source) {
-    if (!quiet) openUpdateSourceModal(app, true);
+    if (!auto) openUpdateSourceModal(app, true);
     return;
   }
   const seq = ++updateCheckSeq;
   u.checking = true;
-  if (!quiet) {
+  if (!auto) {
     app.modal.open(
-      `<div class="kicker">Updates</div><h2 class="modal-title">Checking for updates</h2><p class="modal-status">Looking for a newer version of Cinecat…</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Cancel</button></div>`,
+      `<div class="kicker">Updates</div><h2 class="modal-title">Checking for updates</h2><p class="modal-status">Looking for a newer version on the ${channel === "experimental" ? "Experimental" : "Stable"} channel…</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Cancel</button></div>`,
       {
         kind: "update",
         focus: '[data-act="upd-close"]',
@@ -1312,55 +1430,80 @@ export async function checkUpdates(app, { quiet = false } = {}) {
     );
   }
   if (app.state.tab === "settings") app.render();
-  const res = await fetchUpdateManifest();
+  let mainRes;
+  let expRes = null;
+  try {
+    if (channel === "stable") {
+      const results = await Promise.all([
+        fetchUpdateManifest("stable").catch((e) => ({ ok: false, error: String((e && e.message) || e || "Network error") })),
+        fetchUpdateManifest("experimental").catch(() => ({ ok: false })),
+      ]);
+      mainRes = results[0];
+      expRes = results[1];
+    } else {
+      mainRes = await fetchUpdateManifest("experimental").catch((e) => ({ ok: false, error: String((e && e.message) || e || "Network error") }));
+    }
+  } catch (e) {
+    mainRes = { ok: false, error: String((e && e.message) || e || "Network error") };
+  }
   if (seq !== updateCheckSeq) return;
   u.checking = false;
-  if (!res.ok) {
-    if (quiet) {
+  const offers = [];
+  const addOffer = (res, fallbackChannel) => {
+    if (!res || !res.ok || res.upToDate || !res.manifest) return;
+    const m = res.manifest;
+    const ch = m.channel === "experimental" ? "experimental" : m.channel === "stable" ? "stable" : fallbackChannel;
+    if (offers.some((o) => o.channel === ch && o.manifest.versionCode === m.versionCode)) return;
+    offers.push({ channel: ch, manifest: m });
+  };
+  addOffer(mainRes, channel);
+  if (channel === "stable") addOffer(expRes, "experimental");
+  offers.sort((a, b) => (a.channel === "stable" ? 0 : 1) - (b.channel === "stable" ? 0 : 1));
+  if (!offers.length) {
+    if (!mainRes || !mainRes.ok) {
+      if (auto) {
+        if (app.state.tab === "settings") app.render();
+        return;
+      }
+      app.modal.open(
+        `<div class="kicker">Updates</div><h2 class="modal-title">Could not check for updates</h2><p class="modal-status">${esc((mainRes && mainRes.error) || "Network error")}</p><p class="modal-status">Updates are checked by themselves, so try again when the device is online. You can also change the update link.</p>` +
+          `<div class="modal-actions"><button type="button" class="btn" data-act="upd-source">Update source</button><button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="upd-retry">Try again</button></div>`,
+        { kind: "update", focus: '[data-act="upd-retry"]' }
+      );
       if (app.state.tab === "settings") app.render();
       return;
     }
-    app.modal.open(
-      `<div class="kicker">Updates</div><h2 class="modal-title">Could not check for updates</h2><p class="modal-status">${esc(res.error)}</p><p class="modal-status">Updates are checked by themselves, so try again when the device is online. You can also change the update link.</p>` +
-        `<div class="modal-actions"><button type="button" class="btn" data-act="upd-source">Update source</button><button type="button" class="btn" data-act="upd-close">Close</button><button type="button" class="btn primary" data-act="upd-retry">Try again</button></div>`,
-      { kind: "update", focus: '[data-act="upd-retry"]' }
-    );
-    if (app.state.tab === "settings") app.render();
-    return;
-  }
-  const m = res.manifest;
-  if (res.upToDate) {
     u.available = null;
-    if (quiet) {
+    u.offers = [];
+    if (auto) {
       if (app.state.tab === "settings") app.render();
       return;
     }
     app.modal.open(
-      `<div class="kicker">Updates</div><h2 class="modal-title">Cinecat is up to date</h2><p class="modal-status">You have the newest version: Cinecat ${esc(info.versionName || APP_VERSION)}.</p><div class="modal-actions"><button type="button" class="btn primary" data-act="upd-close">Close</button></div>`,
+      `<div class="kicker">Updates</div><h2 class="modal-title">Cinecat is up to date</h2><p class="modal-status">You have the newest version on the ${channel === "experimental" ? "Experimental" : "Stable"} channel: Cinecat ${esc(info.versionName || APP_VERSION)}.</p><div class="modal-actions"><button type="button" class="btn primary" data-act="upd-close">Close</button></div>`,
       { kind: "update", focus: '[data-act="upd-close"]' }
     );
     return;
   }
-  u.available = m;
-  store.update.seenCode = m.versionCode;
+  u.offers = offers;
+  u.available = offers[0].manifest;
+  store.update.seenCode = offers[0].manifest.versionCode;
   store.saveUpdate();
-  if (quiet) {
-    if (u.notifiedCode !== m.versionCode) {
-      u.notifiedCode = m.versionCode;
-      toast(`Cinecat ${m.versionName} is ready. Open Settings › Account to install it.`, 6000);
+  if (app.state.tab === "settings") app.render();
+  const key = updateOfferKey(offers);
+  if (auto) {
+    if (u.notifiedKey === key) return;
+    u.notifiedKey = key;
+    u.notifiedCode = offers[0].manifest.versionCode;
+    if (updateBusy(app)) {
+      u.pendingOffers = offers;
+      queueUpdatePrompt(app, 1200);
+      return;
     }
-    if (app.state.tab === "settings") app.render();
+    showUpdatePrompt(app, offers, { auto: true });
     return;
   }
-  const sizeText = m.size > 0 ? `${formatBytes(m.size)} · ` : "";
-  app.modal.open(
-    `<div class="kicker">Update available</div><h2 class="modal-title">Cinecat ${esc(m.versionName)}</h2>` +
-      `<p class="modal-status">${esc(sizeText)}You have Cinecat ${esc(info.versionName || APP_VERSION)}. Install the new version here. Your profiles load their bookmarks, Continue Watching and history from your connected accounts after the update.</p>` +
-      `<p class="modal-status">${esc(m.notes || "The app will download the update, check it, and open the system installer.")}</p>` +
-      `<div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Later</button><button type="button" class="btn primary" data-act="upd-install">Install update</button></div>`,
-    { kind: "update", focus: '[data-act="upd-install"]' }
-  );
-  if (app.state.tab === "settings") app.render();
+  showUpdatePrompt(app, offers, { auto: false });
 }
 
 export function showUpdateProgress(ev = {}, app = updateApp) {
@@ -1700,11 +1843,18 @@ export async function handleModalAction(act, el, app) {
       return true;
     }
     case "upd-install": {
-      if (!u.available) {
+      const want = el.dataset.channel === "experimental" ? "experimental" : el.dataset.channel === "stable" ? "stable" : "";
+      const offers = Array.isArray(u.offers) ? u.offers : [];
+      const activeChannel = u.activeChannel || (u.available && u.available.channel) || store.update.channel;
+      const offer = want ? offers.find((o) => o && o.channel === want) : offers.find((o) => o && o.channel === activeChannel) || offers[0];
+      const avail = offer ? offer.manifest : u.available;
+      if (!avail) {
         app.modal.close();
         return true;
       }
-      const res = startUpdateInstall(u.available);
+      u.available = avail;
+      u.activeChannel = offer ? offer.channel : avail.channel || store.update.channel;
+      const res = startUpdateInstall(avail);
       if (!res.ok) {
         app.modal.open(
           `<div class="kicker">Updates</div><h2 class="modal-title">Updates on Android only</h2><p class="modal-status">${esc(res.error)}</p><div class="modal-actions"><button type="button" class="btn primary" data-act="upd-close">Close</button></div>`,

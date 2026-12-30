@@ -26,10 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-23}"
-VERSION_NAME="${VERSION_NAME:-2.1.2}"
-UPDATE_NOTES="${UPDATE_NOTES:-YahStream 2.1.2: classic Cinecat phone and TV layout scaled to the screen, Android 10 and 11 WebView fixes for startup, dialogs and the player, Settings tab spacing, larger carousel dots and a named Live search field, MeowTV ticket and stream retries, and Catflix support on older WebViews with the right request headers.}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/latest/download/YahStream.apk}"
+VERSION_CODE="${VERSION_CODE:-24}"
+VERSION_NAME="${VERSION_NAME:-2.2.0-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.0: TV scaling fixes, old player UI with D-pad top bar and touch seek, JoJo named seasons, theme and accent colors, and automatic update prompts with a stable or experimental choice.}"
+ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
+ZS_APK_URL="${ZS_APK_URL:-https://raw.githubusercontent.com/PENGUWENGU/yahmeinstream/experimental/dist/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac
@@ -83,7 +84,7 @@ echo "[7/8] verify"
 ls -l "$APK"
 
 echo "[8/8] update manifest"
-ZS_APK_URL="$ZS_APK_URL" "${PYTHON:-python}" tools/make_update_manifest.py \
+ZS_APK_URL="$ZS_APK_URL" ZS_UPDATE_CHANNEL="$ZS_UPDATE_CHANNEL" "${PYTHON:-python}" tools/make_update_manifest.py \
   "$APK" "$VERSION_CODE" "$VERSION_NAME" "$DIST/update.json" "$UPDATE_NOTES"
 ls -l "$DIST/update.json"
 echo "APK ready: $APK"
