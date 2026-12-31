@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-34}"
-VERSION_NAME="${VERSION_NAME:-2.2.10-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.10: New YahStream Account, an app-only account for YahStream. Sign in or make an account on the Account page. Each profile you sign in on keeps its bookmarks, Continue Watching, watch history, themes and settings saved to your account and merged across devices. Your ElevenLabs key stays on your device. Sign-in is optional; the app works the same without an account.}"
+VERSION_CODE="${VERSION_CODE:-35}"
+VERSION_NAME="${VERSION_NAME:-2.2.11-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.11: Catflix sources are updated for the current Catflix site. Catflix now uses the new Catflix engine with the current sources, and keeps the older engine as a fallback. Movies and TV shows from Catflix can play again.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.10-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.11-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

@@ -420,7 +420,15 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
   if (tmdbRef && order.includes("catflix")) {
     jobs.push(
       job("catflix", "Catflix", async () => {
-        const r = await catflixSources({ type: tmdbRef.type, tmdb: tmdbRef.id, season: tmdbSeason, episode });
+        const r = await catflixSources({
+          type: tmdbRef.type,
+          tmdb: tmdbRef.id,
+          season: tmdbSeason,
+          episode,
+          title: item.title || "",
+          year: item.year || null,
+          imdbId: item.imdbId || "",
+        });
         return {
           ok: r.streams.length > 0,
           error: r.streams.length ? null : "No streams",

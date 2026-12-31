@@ -1,9 +1,9 @@
 {
-  "versionCode": 34,
-  "versionName": "2.2.10-experimental",
+  "versionCode": 35,
+  "versionName": "2.2.11-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.10-experimental/YahStream.apk",
-  "sha256": "103732542dbd0561dbd748006bbac440e390b283fc29fdd88934f453ad10da39",
-  "size": 1323033,
-  "notes": "Experimental build 2.2.10: New YahStream Account, an app-only account for YahStream. Sign in or make an account on the Account page. Each profile you sign in on keeps its bookmarks, Continue Watching, watch history, themes and settings saved to your account and merged across devices. Your ElevenLabs key stays on your device. Sign-in is optional; the app works the same without an account."
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.11-experimental/YahStream.apk",
+  "sha256": "fec0ba647389e41592b5abb25d6d87a4ab9b94a5aa73aea1a23002af4767acb4",
+  "size": 3461386,
+  "notes": "Experimental build 2.2.11: Catflix sources are updated for the current Catflix site. Catflix now uses the new Catflix engine with the current sources, and keeps the older engine as a fallback. Movies and TV shows from Catflix can play again."
 }
