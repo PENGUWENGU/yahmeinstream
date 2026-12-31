@@ -30,6 +30,7 @@ import {
 } from "./core.js";
 import { account, PROFILE_ICONS, PROFILE_COLORS, profileIconMarkup } from "./account.js";
 import { sync } from "./sync.js";
+import { ysAccount } from "./ys_account.js";
 import { httpJson } from "./api.js";
 import { endpoint } from "./endpoints.js";
 import { updaterInfo, fetchUpdateManifest, startUpdateInstall, normalizeUpdateSource, formatBytes, setUpdateProgressHandler } from "./updater.js";
@@ -79,6 +80,10 @@ function ui(state) {
       mwMsg: "",
       cfDraft: null,
       mwDraft: null,
+      ysMode: "login",
+      ysError: "",
+      ysMsg: "",
+      ysDraft: null,
       edit: null,
       error: "",
     };
@@ -241,6 +246,37 @@ export function renderAccount(app) {
 
   const statusLine = cfOn || mwOn ? (st.state === "syncing" ? "Syncing your library…" : st.lastSync ? `Last synced ${timeAgo(st.lastSync)}` : "Not synced yet") : "Connect a service to sync your library.";
 
+  const ysOn = ysAccount.signedIn;
+  const ysUser = ysAccount.user;
+  const ysSt = ysAccount.status || {};
+  const ysDraft = u.ysDraft || {};
+  const ysSyncText = ysSt.state === "syncing" ? "Syncing…" : ysSt.state === "error" ? "Sync error" : ysSt.lastSync ? `Last synced ${timeAgo(ysSt.lastSync)}` : "Not synced yet";
+  const ysForm =
+    u.ysMode === "register"
+      ? `<label class="field"><span class="field-label">Email</span><input id="ys-email" class="field-input" type="email" autocomplete="email" autocapitalize="none" spellcheck="false" placeholder="you@example.com" value="${draftValue(ysDraft, "email")}"></label>` +
+        `<label class="field"><span class="field-label">Username</span><input id="ys-user" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="3–20 letters, numbers, . _ -" value="${draftValue(ysDraft, "user")}"></label>` +
+        `<label class="field"><span class="field-label">Password</span><input id="ys-pass" class="field-input" type="password" autocomplete="new-password" placeholder="At least 6 characters" value="${draftValue(ysDraft, "pass")}"></label>` +
+        `<label class="field"><span class="field-label">Confirm password</span><input id="ys-pass2" class="field-input" type="password" autocomplete="new-password" value="${draftValue(ysDraft, "pass2")}"></label>`
+      : `<label class="field"><span class="field-label">Email or username</span><input id="ys-login" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="you@example.com or username" value="${draftValue(ysDraft, "login")}"></label>` +
+        `<label class="field"><span class="field-label">Password</span><input id="ys-pass" class="field-input" type="password" autocomplete="current-password" value="${draftValue(ysDraft, "pass")}"></label>`;
+  const ysPanel =
+    `<div class="panel service-panel"><div class="svc-head"><span class="svc-logo ys" aria-hidden="true">Y</span><div class="svc-info"><div class="svc-name">YahStream Account</div><div class="svc-desc">App-only account · bookmarks, Continue Watching, watch history, themes and settings</div></div><span class="svc-state ${ysOn && ysSt.state !== "error" ? "ok" : "off"}">${esc(ysOn ? (ysSt.state === "error" ? "Sync error" : ysSt.state === "syncing" ? "Syncing…" : "Signed in") : "Not signed in")}</span></div>` +
+    (ysOn
+      ? `<div class="svc-account"><div><div class="svc-user">${esc((ysUser && (ysUser.username || ysUser.email)) || "Signed in")}</div><div class="svc-sub">${esc((ysUser && ysUser.email) || "")}${active ? ` · Profile: ${esc(active.name)}` : " · Profile: Guest"}</div></div><button type="button" class="btn" data-act="ys-signout"${u.busy ? " disabled" : ""}>Sign out</button></div>` +
+        `<p class="panel-note">Everything in this profile (bookmarks, Continue Watching, watch history) and your themes and settings are saved to your account. ${esc(ysSyncText)}.</p>` +
+        (u.ysError || ysSt.error ? `<p class="form-error" role="alert">${esc(u.ysError || ysSt.error)}</p>` : "") +
+        `<div class="row-actions"><button type="button" class="btn primary" data-act="ys-sync"${u.busy || ysSt.state === "syncing" ? " disabled" : ""}>${icon("refresh")} ${ysSt.state === "syncing" ? "Syncing…" : "Sync now"}</button></div>`
+      : `<div class="seg-row" role="tablist">` +
+        `<button type="button" class="seg-btn${u.ysMode === "login" ? " active" : ""}" data-act="ys-mode" data-mode="login" role="tab" aria-selected="${u.ysMode === "login"}">Sign in</button>` +
+        `<button type="button" class="seg-btn${u.ysMode === "register" ? " active" : ""}" data-act="ys-mode" data-mode="register" role="tab" aria-selected="${u.ysMode === "register"}">Create account</button>` +
+        `</div>` +
+        `<div class="form-grid">${ysForm}</div>` +
+        (u.ysError || ysSt.error ? `<p class="form-error" role="alert">${esc(u.ysError || ysSt.error)}</p>` : "") +
+        (u.ysMsg ? `<p class="form-ok">${esc(u.ysMsg)}</p>` : "") +
+        `<div class="row-actions"><button type="button" class="btn primary" data-act="ys-submit"${u.busy ? " disabled" : ""}>${u.busy && u.busySvc === "yahstream" ? "Please wait…" : u.ysMode === "register" ? "Create YahStream account" : "Sign in to YahStream"}</button></div>` +
+        `<p class="panel-note">This account is only for YahStream. It saves bookmarks, Continue Watching, watch history, themes and settings for each profile you sign in on. It is separate from Catflix and MeowTV.</p>`) +
+    `</div>`;
+
   const cfDraft = u.cfDraft || {};
   const mwDraft = u.mwDraft || {};
   const cfForm =
@@ -263,6 +299,7 @@ export function renderAccount(app) {
   return (
     `<section class="view page account-view">` +
     `<div class="page-head"><h1 class="page-title">Account</h1><p class="page-lead">Profiles, connected services and sync for your bookmarks, Continue Watching and watch history.</p></div>` +
+    ysPanel +
     // Profiles
     `<div class="panel"><div class="panel-title">${icon("user")}<span>Who’s watching</span></div>` +
     `<div class="profile-row">${profileChips}<button type="button" class="profile-chip add" data-act="profile-add"><span class="avatar add-art">${icon("plus")}</span><span class="pc-name">Add profile</span></button></div>` +
@@ -393,6 +430,8 @@ export async function handleAccountAction(act, el, app) {
       u.cfError = u.mwError = u.cfMsg = u.mwMsg = "";
       u.cfDraft = null;
       u.mwDraft = null;
+      u.ysError = u.ysMsg = "";
+      u.ysDraft = null;
       u.edit = null;
       app.go("home");
       const p = account.active();
@@ -478,6 +517,97 @@ export async function handleAccountAction(act, el, app) {
           app.render();
         },
       });
+      return true;
+    }
+    case "ys-mode": {
+      u.ysMode = el.dataset.mode === "register" ? "register" : "login";
+      u.ysError = "";
+      u.ysMsg = "";
+      u.ysDraft = null;
+      app.render({ focus: `[data-act="ys-mode"][data-mode="${u.ysMode}"]` });
+      return true;
+    }
+    case "ys-submit": {
+      if (u.busy) return true;
+      const register = u.ysMode === "register";
+      const email = String(($("#ys-email") || {}).value || "").trim();
+      const username = String(($("#ys-user") || {}).value || "").trim();
+      const loginName = String(($("#ys-login") || {}).value || "").trim();
+      const password = String(($("#ys-pass") || {}).value || "");
+      const confirmPw = String(($("#ys-pass2") || {}).value || "");
+      // Keep the typed values across validation errors and the busy re-render.
+      u.ysDraft = { email, user: username, login: loginName, pass: password, pass2: confirmPw };
+      u.ysError = "";
+      u.ysMsg = "";
+      const fail = (msg, focus) => {
+        u.ysError = msg;
+        app.render({ focus });
+        return true;
+      };
+      if (register) {
+        if (!email) return fail("Type your email address.", "#ys-email");
+        if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return fail("Type a valid email address.", "#ys-email");
+        if (!username) return fail("Type a username.", "#ys-user");
+        if (!/^[A-Za-z0-9._-]{3,20}$/.test(username)) return fail("Use 3 to 20 letters, numbers, dots, dashes or underscores for the username.", "#ys-user");
+        if (password.length < 6) return fail("Password must be at least 6 characters.", "#ys-pass");
+        if (password !== confirmPw) return fail("The passwords do not match.", "#ys-pass2");
+      } else {
+        if (!loginName) return fail("Type your email or username.", "#ys-login");
+        if (!password) return fail("Type your password.", "#ys-pass");
+      }
+      u.busy = true;
+      u.busySvc = "yahstream";
+      app.render();
+      try {
+        if (register) await ysAccount.signup({ email, username, password });
+        else await ysAccount.login({ login: loginName, password });
+        u.ysDraft = null;
+        u.busy = false;
+        u.busySvc = "";
+        u.ysMsg = "Signed in. Syncing your bookmarks, history, themes and settings…";
+        app.render();
+        const res = await ysAccount.syncNow();
+        u.ysMsg = "";
+        if (res && res.ok) toast(register ? "Account made. Your bookmarks, history, themes and settings are saved." : "Signed in. Your bookmarks, history, themes and settings are synced.", 3600);
+        else toast(`Signed in, but sync failed: ${(res && res.error) || "press Sync now to try again."}`, 5500);
+        app.render();
+      } catch (e) {
+        u.busy = false;
+        u.busySvc = "";
+        u.ysError = (e && e.message) || "Sign in failed.";
+        app.render({ focus: register ? "#ys-email" : "#ys-login" });
+      }
+      return true;
+    }
+    case "ys-signout": {
+      if (u.busy) return true;
+      u.busy = true;
+      u.busySvc = "yahstream";
+      app.render();
+      try {
+        await ysAccount.logout();
+      } catch {}
+      u.busy = false;
+      u.busySvc = "";
+      u.ysError = "";
+      u.ysMsg = "";
+      u.ysDraft = null;
+      toast("YahStream account signed out");
+      app.render();
+      return true;
+    }
+    case "ys-sync": {
+      if (u.busy) return true;
+      u.busy = true;
+      u.busySvc = "yahstream";
+      u.ysError = "";
+      app.render();
+      const res = await ysAccount.syncNow();
+      u.busy = false;
+      u.busySvc = "";
+      if (res && res.ok) toast("Account synced", 2600);
+      else toast(`Sync failed: ${(res && res.error) || "Try again."}`, 5000);
+      app.render();
       return true;
     }
     case "cf-mode": {

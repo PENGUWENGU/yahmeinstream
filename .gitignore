@@ -16,3 +16,7 @@ test_account.md
 *_private.pem
 __pycache__/
 *.pyc
+
+# YahStream account server local tools
+account-server/node_modules/
+account-server/.wrangler/

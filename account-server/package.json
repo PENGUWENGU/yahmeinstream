@@ -1,0 +1,14 @@
+{
+  "name": "yahstream-accounts",
+  "private": true,
+  "version": "1.0.0",
+  "description": "YahStream app account and sync API (Cloudflare Workers + D1)",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev --local --port 8787 -c wrangler.jsonc",
+    "test": "node test.mjs"
+  },
+  "devDependencies": {
+    "wrangler": "4.148.0"
+  }
+}

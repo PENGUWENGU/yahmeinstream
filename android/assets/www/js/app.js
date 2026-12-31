@@ -15,6 +15,7 @@ import {
 } from "./core.js";
 import { account } from "./account.js";
 import { sync, syncBookmarkGroups } from "./sync.js";
+import { ysAccount } from "./ys_account.js";
 import { tmdb, normalizeList, normalizeItem, seasonsOf, img } from "./tmdb.js";
 import { resolveSources, sourcePlan } from "./resolver.js";
 import { findMiruroForItem, seasonDisplayName } from "./miruro.js";
@@ -3130,6 +3131,24 @@ function bindEvents() {
       void node;
     }
   });
+
+  // YahStream account: keep the Account page in step with sign-in and sync.
+  ysAccount.init({
+    onStatus() {
+      if (state.tab !== "account" || state.gateOpen || state.modal || state.menuOpen) return;
+      if (player && player.isOpen) return;
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT")) return;
+      render();
+    },
+    onApply() {
+      if (state.gateOpen || state.modal || (player && player.isOpen)) return;
+      const ae = document.activeElement;
+      if (ae && (ae.tagName === "INPUT" || ae.tagName === "TEXTAREA" || ae.tagName === "SELECT")) return;
+      if (state.tab === "mylist") refreshMyList();
+      else if (state.tab === "home" || state.tab === "settings" || state.tab === "discover") render();
+    },
+  });
 }
 
 const PHONE_VIEWPORT = "width=device-width, initial-scale=1, viewport-fit=cover";
@@ -3217,6 +3236,7 @@ window.__ys = {
   store,
   account,
   sync,
+  ysAccount,
   go,
   openDetail,
   startPlayback,

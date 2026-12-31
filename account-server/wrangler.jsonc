@@ -1,0 +1,17 @@
+// Local test configuration only. The hosted site uses the Freebuff Sites manifest (freebuff-site.json).
+{
+  "name": "yahstream-accounts-local",
+  "main": "worker.js",
+  "compatibility_date": "2026-10-01",
+  "dev": {
+    "ip": "127.0.0.1",
+    "port": 8787
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "yahstream-accounts-local",
+      "database_id": "00000000-0000-0000-0000-000000000000"
+    }
+  ]
+}

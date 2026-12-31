@@ -332,6 +332,7 @@ input[type="range"].set-range { width: 100%; accent-color: var(--accent); height
 .svc-logo.catflix { background: linear-gradient(135deg, #ffb057, #ff5c7a); }
 .svc-logo.meowtv { background: linear-gradient(135deg, #38bdf8, #818cf8); }
 .svc-logo.miruro { background: linear-gradient(135deg, var(--accent), #f472b6); }
+.svc-logo.ys { background: linear-gradient(135deg, #a78bfa, #38bdf8); }
 .svc-info { flex: 1; min-width: 0; }
 .svc-name { font-size: 16px; font-weight: 750; }
 .svc-desc { font-size: 12.5px; color: var(--muted); line-height: 1.4; }

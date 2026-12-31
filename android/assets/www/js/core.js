@@ -31,7 +31,7 @@ export function saveJSON(key, value) {
 }
 
 // Shown in Settings -> About. Keep it equal to the versionName in tools/build_apk.sh.
-export const APP_VERSION = "2.2.9-experimental";
+export const APP_VERSION = "2.2.10-experimental";
 
 // Built-in update link. The app checks this by itself at launch and from
 // Settings; the user never has to enter a link. The value points to update.json
@@ -303,8 +303,16 @@ export function loadScopeData(scope) {
 }
 
 const storeEvents = new Set();
+const settingsEvents = new Set();
 function emitStore(evt) {
   for (const fn of storeEvents) {
+    try {
+      fn(evt);
+    } catch {}
+  }
+}
+function emitSettings(evt) {
+  for (const fn of settingsEvents) {
     try {
       fn(evt);
     } catch {}
@@ -447,6 +455,13 @@ export const store = {
     return () => storeEvents.delete(fn);
   },
 
+  /** Listen for settings changes (used by the YahStream account sync). */
+  onSettings(fn) {
+    if (typeof fn !== "function") return () => {};
+    settingsEvents.add(fn);
+    return () => settingsEvents.delete(fn);
+  },
+
   /** Show the cached data of another profile scope ("guest" or a profile id). */
   switchScope(scope) {
     const next = String(scope || GUEST_SCOPE) || GUEST_SCOPE;
@@ -481,6 +496,20 @@ export const store = {
   saveSettings() {
     saveJSON(SETTINGS_KEY, this.settings);
     applyTheme();
+    emitSettings({ type: "settings" });
+  },
+  /** Settings that are safe to store on the account server (no personal API keys). */
+  cloudSettings() {
+    return sanitizeSettings({ ...this.settings, elevenLabsKey: "" });
+  },
+  /** Apply settings from the account server. The local ElevenLabs key stays as it is. */
+  adoptSettings(raw) {
+    if (!raw || typeof raw !== "object") return;
+    const next = sanitizeSettings({ ...raw, elevenLabsKey: this.settings.elevenLabsKey || "" });
+    this.settings = next;
+    saveJSON(SETTINGS_KEY, next);
+    applyTheme();
+    emitSettings({ type: "settings", remote: true });
   },
   saveUpdate() {
     saveJSON(UPDATE_KEY, this.update);
