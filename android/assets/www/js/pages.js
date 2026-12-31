@@ -979,6 +979,53 @@ document.addEventListener("input", (e) => {
   if (hx) hx.textContent = hex;
 });
 
+// Holding Left/Right on an HSV slider moves one step at first, then a bit more
+// every 0.4 s, up to a small cap. A quick tap still moves only one step.
+let ctHold = { el: null, key: "", start: 0 };
+function ctHoldKey(e) {
+  const kc = Number(e.keyCode || e.which || 0);
+  if (e.key === "ArrowLeft" || kc === 37) return "ArrowLeft";
+  if (e.key === "ArrowRight" || kc === 39) return "ArrowRight";
+  return "";
+}
+function ctHoldStop() {
+  ctHold = { el: null, key: "", start: 0 };
+}
+document.addEventListener(
+  "keydown",
+  (e) => {
+    const t = e.target;
+    if (!t || !t.matches || !t.matches("[data-ct-hsv]")) return;
+    if (e.altKey || e.ctrlKey || e.metaKey) return;
+    const key = ctHoldKey(e);
+    if (!key) return;
+    if (!themeEditor || !document.getElementById("ct-picker")) return;
+    const now = performance.now();
+    if (ctHold.el !== t || ctHold.key !== key) ctHold = { el: t, key, start: now };
+    const max = Number(t.max) || 100;
+    const min = Number(t.min) || 0;
+    const cap = max > 100 ? 6 : 3;
+    const held = Math.max(0, now - ctHold.start);
+    const step = Math.min(cap, 1 + Math.floor(held / 400));
+    const cur = Number(t.value) || 0;
+    const next = Math.max(min, Math.min(max, cur + (key === "ArrowRight" ? step : -step)));
+    e.preventDefault();
+    if (next === cur) return;
+    t.value = String(next);
+    t.dispatchEvent(new Event("input", { bubbles: true }));
+  },
+  true
+);
+document.addEventListener(
+  "keyup",
+  (e) => {
+    if (ctHold.key && ctHoldKey(e) === ctHold.key) ctHoldStop();
+  },
+  true
+);
+document.addEventListener("pointerdown", ctHoldStop, true);
+document.addEventListener("focusout", ctHoldStop, true);
+
 function customThemesPanelHtml() {
   const s = store.settings;
   const list = s.customThemes || [];

@@ -121,7 +121,18 @@ function reveal(el) {
       const pr = p.getBoundingClientRect();
       const er2 = el.getBoundingClientRect();
       const pad = 14;
-      if (er2.top < pr.top + pad) p.scrollTop -= pr.top + pad - er2.top;
+      // A sticky subtitle preview (player sheet) covers the top of the list:
+      // keep the focused row below it, also when focus moves back up.
+      let padTop = pad;
+      const sp = p.querySelector && p.querySelector(".sheet-sub-preview, .settings-view .sub-preview-panel");
+      if (sp && sp.getClientRects().length) {
+        const sr = sp.getBoundingClientRect();
+        const scs = getComputedStyle(sp);
+        if ((scs.position === "sticky" || scs.position === "fixed") && sr.top <= pr.top + 4 && sr.bottom > pr.top + 4) {
+          padTop = Math.max(pad, sr.bottom - pr.top + 12);
+        }
+      }
+      if (er2.top < pr.top + padTop) p.scrollTop -= pr.top + padTop - er2.top;
       else if (er2.bottom > pr.bottom - pad) p.scrollTop += er2.bottom - pr.bottom + pad;
     }
     p = p.parentElement;
@@ -133,6 +144,16 @@ function reveal(el) {
     const tr = topbar.getBoundingClientRect();
     const cs = getComputedStyle(topbar);
     if (cs.position === "fixed" || cs.position === "sticky") topSafe = Math.max(12, tr.bottom + 10);
+  }
+  // The Settings subtitle preview sticks under the top bar while scrolling.
+  // Treat it as part of the top edge so rows above it scroll back into view.
+  const sp = document.querySelector(".settings-view .sub-preview-panel");
+  if (sp && sp.getClientRects().length) {
+    const sr = sp.getBoundingClientRect();
+    const scs = getComputedStyle(sp);
+    if ((scs.position === "sticky" || scs.position === "fixed") && sr.top <= topSafe + 2 && sr.bottom > topSafe) {
+      topSafe = sr.bottom + 12;
+    }
   }
   const bottomSafe = window.innerHeight - 18;
   const r = el.getBoundingClientRect();

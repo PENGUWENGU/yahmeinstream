@@ -1,9 +1,9 @@
 {
-  "versionCode": 32,
-  "versionName": "2.2.8-experimental",
+  "versionCode": 33,
+  "versionName": "2.2.9-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.8-experimental/YahStream.apk",
-  "sha256": "0124b83bf355347ba8d89b8fe165d195a29fca2c920ffde2723672f1df3db829",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.9-experimental/YahStream.apk",
+  "sha256": "87cf4336a00165424bff357ad8dbcf659d5cb58c2aff0971a4edb41fef188dac",
   "size": 1314768,
-  "notes": "Experimental build 2.2.8: Search and Browse are now one page. The top bar has a single Search or browse button. Browse has a search box at the top: type two or more letters to see search results with All, Movies, TV Shows and Anime chips; clear the box to go back to the Browse filters and titles."
+  "notes": "Experimental build 2.2.9: The Hue, Saturation and Brightness sliders in the theme editor now speed up bit by bit while you hold Left or Right, with a small cap. The Live preview in Settings > Subtitles and the preview in the player Custom subtitles sheet no longer hide rows behind them when you move focus back up."
 }
