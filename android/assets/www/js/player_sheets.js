@@ -952,7 +952,15 @@ function sheetVideo(player) {
     onChange: (v) => {
       s.extendedBuffering = v;
       store.saveSettings();
-      toast(v ? "Extended buffering: next source load" : "Standard buffering: next source load");
+      if (player.hls && player.hls.config) {
+        try {
+          player.hls.config.backBufferLength = v ? 90 : 30;
+          player.hls.config.maxBufferLength = v ? 60 : 30;
+          player.hls.config.maxMaxBufferLength = v ? 180 : 60;
+          player.hls.config.maxBufferSize = v ? 120 * 1000 * 1000 : 60 * 1000 * 1000;
+        } catch {}
+      }
+      toast(v ? "Extended buffering on" : "Standard buffering on");
     },
   });
   if (player._titleKey && Object.keys(store.getTitlePrefs(player._titleKey)).length) {
@@ -1082,12 +1090,17 @@ function sheetAudio(player) {
   const info = player.audioInfo || { tracks: [] };
   const tracks = info.tracks || [];
   if (!tracks.length) {
-    b.note(player._audioProbeDone ? "This stream has one audio track (English)." : "Looking for audio tracks…");
-    b.choice({ label: "English", sub: "Default audio", active: true, onSelect: () => {} });
+    b.note(player._audioProbeDone ? "This stream has one audio track." : "Looking for audio tracks…");
+    if (player._audioProbeDone) b.choice({ label: "Default audio", sub: "Only track in this stream", active: true, onSelect: () => {} });
     return b.done("Audio");
   }
   for (const t of tracks) {
-    const active = info.mode === "renditions" && player.hls ? player.hls.audioTrack === t.idx : info.selected === t.code;
+    const active =
+      info.mode === "renditions" && player.hls
+        ? player.hls.audioTrack === t.idx
+        : info.mode === "ts" && Number.isInteger(info.selectedIdx) && info.selectedIdx >= 0
+          ? info.selectedIdx === t.idx
+          : info.selected === t.code;
     const tIdx = b.add({
       active,
       html: `<span class="row-text"><span class="row-label">${esc(t.label || "Audio")}</span>${t.code && normLang(t.code) === "en" ? `<span class="row-desc">English</span>` : ""}</span>${active ? check() : ""}`,

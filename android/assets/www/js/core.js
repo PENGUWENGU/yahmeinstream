@@ -31,7 +31,7 @@ export function saveJSON(key, value) {
 }
 
 // Shown in Settings -> About. Keep it equal to the versionName in tools/build_apk.sh.
-export const APP_VERSION = "2.2.13-experimental";
+export const APP_VERSION = "2.2.14-experimental";
 
 // Built-in update link. The app checks this by itself at launch and from
 // Settings; the user never has to enter a link. The value points to update.json
@@ -868,7 +868,7 @@ export function fixCaps(text) {
     .map((line) => {
       const letters = line.replace(/[^A-Za-z]/g, "");
       if (!letters) return line;
-      const upper = line.replace(/[a-z]/g, "").length;
+      const upper = line.replace(/[^A-Z]/g, "").length;
       // Only touch lines that are mostly capitals (at least 4 letters).
       if (letters.length < 4 || upper / letters.length < 0.8) return line;
       const lower = line.toLowerCase();

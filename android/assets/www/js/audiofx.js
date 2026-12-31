@@ -80,17 +80,21 @@ export class AudioFX {
   }
 
   _teardown() {
-    if (!this.chain) return;
-    try {
-      this.source.disconnect();
-    } catch {}
-    try {
-      this.source.connect(this.boostGain || this.ctx.destination);
-    } catch {}
-    try {
-      this.chain.dispose();
-    } catch {}
-    this.chain = null;
+    // Always restore the direct path, even when no chain was connected yet.
+    if (this.source) {
+      try {
+        this.source.disconnect();
+      } catch {}
+      try {
+        this.source.connect(this.boostGain || (this.ctx && this.ctx.destination));
+      } catch {}
+    }
+    if (this.chain) {
+      try {
+        this.chain.dispose();
+      } catch {}
+      this.chain = null;
+    }
   }
 
   /** Apply a spatial mode id; returns true when the mode is active. */
@@ -116,6 +120,8 @@ export class AudioFX {
       built = null;
     }
     if (!built) {
+      // Remove any old effect so the sound does not stay changed while the UI says Off.
+      this._teardown();
       this.mode = "off";
       return false;
     }
@@ -127,6 +133,8 @@ export class AudioFX {
       try {
         built.dispose();
       } catch {}
+      // Restore the direct path so a failed switch never leaves the video silent.
+      this._teardown();
       this.mode = "off";
       return false;
     }

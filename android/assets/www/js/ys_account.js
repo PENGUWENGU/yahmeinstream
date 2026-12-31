@@ -239,14 +239,13 @@ function buildLocalDoc() {
 }
 
 function applyDoc(pid, doc) {
+  if (pid !== curPid()) return;
   const lib = cleanLibrary(doc && doc.library);
-  if (pid === curPid()) {
-    store.replaceData({ myList: lib.myList, progress: lib.progress, history: lib.history });
-    if (isObj(doc.settings)) {
-      // Keep the local clock from jumping ahead when another device's clock is fast.
-      state.settingsAt = Math.min(Number(doc.settingsAt) || 0, Date.now());
-      store.adoptSettings(doc.settings);
-    }
+  store.replaceData({ myList: lib.myList, progress: lib.progress, history: lib.history });
+  if (isObj(doc.settings)) {
+    // Keep the local clock from jumping ahead when another device's clock is fast.
+    state.settingsAt = Math.min(Number(doc.settingsAt) || 0, Date.now());
+    store.adoptSettings(doc.settings);
   }
   if (typeof hooks.onApply === "function") {
     try {
@@ -257,6 +256,8 @@ function applyDoc(pid, doc) {
 
 /** Save local changes first. If another device saved before us, merge and save again. */
 async function pushWithMerge(pid, sess, baseOverride) {
+  // Never build a document from another profile's data after a profile switch.
+  if (pid !== curPid()) return { ok: true, skipped: true };
   let base = baseOverride != null ? Number(baseOverride) || 0 : sess.baseUpdatedAt || 0;
   let doc = buildLocalDoc();
   for (let attempt = 0; attempt < 3; attempt++) {
@@ -299,6 +300,7 @@ async function syncOnce() {
       res = await pushWithMerge(pid, sess);
     } else {
       const remote = await api("/api/data", { token: sess.token });
+      if (pid !== curPid()) return { ok: true, skipped: true };
       const remoteAt = Number(remote.updatedAt) || 0;
       const remoteDoc = isObj(remote.data) && remote.data.v === DOC_VERSION ? remote.data : null;
       if (!remoteDoc) {
@@ -415,6 +417,26 @@ async function logout() {
   notifyStatus();
 }
 
+/** Drop the saved YahStream sign-in of a deleted profile and end its server session. */
+function forgetProfile(pid) {
+  const id = String(pid || "");
+  if (!id) return;
+  const s = state.profiles[id];
+  if (s) {
+    try {
+      api("/api/logout", { method: "POST", token: s.token }).catch(() => {});
+    } catch {}
+    delete state.profiles[id];
+  }
+  delete state.libChangedAt[id];
+  persist();
+  if (id === curPid()) {
+    clearPush();
+    status = { state: "idle", error: "", expired: false, lastSync: 0 };
+    notifyStatus();
+  }
+}
+
 function init(opts = {}) {
   hooks = { ...hooks, ...(opts || {}) };
   if (inited) return;
@@ -490,5 +512,6 @@ export const ysAccount = {
   signup,
   login,
   logout,
+  forgetProfile,
   syncNow,
 };

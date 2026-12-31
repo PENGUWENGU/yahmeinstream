@@ -18,11 +18,11 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -53,7 +53,15 @@ final class LocalServer {
 
   private final AssetManager assets;
   private final ExecutorService pool = Executors.newCachedThreadPool();
-  private final Map<String, Reg> headerSets = new ConcurrentHashMap<>();
+  // LRU map capped so long sessions cannot grow the header registry without limit.
+  private static final int MAX_HEADER_SETS = 2048;
+  private final Map<String, Reg> headerSets = Collections.synchronizedMap(
+      new LinkedHashMap<String, Reg>(64, 0.75f, true) {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, Reg> eldest) {
+          return size() > MAX_HEADER_SETS;
+        }
+      });
   private final AtomicInteger seq = new AtomicInteger();
   private ServerSocket server;
   private volatile boolean running;

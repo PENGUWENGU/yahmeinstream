@@ -106,7 +106,12 @@ final class TsAudio {
         return 0;
       }
     }
-    // English is the only audio language the app uses; fall back to the first track when there is none.
+    // A language code or name ("hi", "Hindi") picks the matching track; English is the default.
+    String code = normAudioCode(raw);
+    if (!code.isEmpty()) {
+      int picked = indexOfCode(audios, code);
+      if (picked >= 0) return picked;
+    }
     int idx = indexOfCode(audios, "en");
     return idx >= 0 ? idx : 0;
   }

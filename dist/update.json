@@ -1,9 +1,9 @@
 {
-  "versionCode": 37,
-  "versionName": "2.2.13-experimental",
+  "versionCode": 38,
+  "versionName": "2.2.14-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.13-experimental/YahStream.apk",
-  "sha256": "bd3b568f72578b6b0aeba0e93c684df1fd074e290b05249d01490de953b5c599",
-  "size": 3465482,
-  "notes": "Experimental build 2.2.13: Catflix now checks that the video parts of a stream load, so dead sources show red instead of green. Audio tracks named Audio 1 are no longer treated as non-English, which fixes TV episodes that were hidden before. Stream errors now fall back faster. The app now blocks other websites from using its local proxy."
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.14-experimental/YahStream.apk",
+  "sha256": "3761e2a316d400bd3d65049d8a73ea0833d370a12117a6a75451edc4c9345669",
+  "size": 3469578,
+  "notes": "Experimental build 2.2.14: The Audio sheet now really switches non-English tracks on multi-audio MPEG-TS streams, and Extended buffering now gives HLS a larger buffer. A cancelled or replaced source search can no longer open the player by itself. Exact-size number prompts no longer close the sheet or toggle playback on Enter or Escape. Live TV tuning stops when cancelled, backup import cleans every setting and leaves out the ElevenLabs key, and a WebView renderer crash now rebuilds the view. Proxy memory use is bounded and subtitle audio sync stops when the player closes."
 }

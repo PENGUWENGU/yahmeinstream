@@ -377,7 +377,7 @@ function blobToBase64(blob) {
 }
 
 /** Record `seconds` of the video's audio (the video keeps playing). */
-export async function captureAudioChunk(video, seconds = 10) {
+export async function captureAudioChunk(video, seconds = 10, signal) {
   if (!video) return { ok: false, error: "no_video" };
   let stream = null;
   try {
@@ -440,7 +440,23 @@ export async function captureAudioChunk(video, seconds = 10) {
     stopTracks();
     return { ok: false, error: "recorder_failed" };
   }
-  await new Promise((r) => setTimeout(r, ms));
+  // Sleep in short steps so a closed player or a new stream stops recording at once.
+  const waitUntil = Date.now() + ms;
+  while (Date.now() < waitUntil) {
+    if (signal && signal.aborted) break;
+    await new Promise((r) => setTimeout(r, Math.min(200, Math.max(1, waitUntil - Date.now()))));
+  }
+  if (signal && signal.aborted) {
+    try {
+      if (rec.state !== "inactive") rec.stop();
+    } catch {}
+    try {
+      rec.ondataavailable = null;
+      rec.onstop = null;
+    } catch {}
+    stopTracks();
+    return { ok: false, error: "aborted" };
+  }
   try {
     if (rec.state !== "inactive") rec.stop();
   } catch {}
@@ -461,13 +477,15 @@ export async function captureAudioChunk(video, seconds = 10) {
 }
 
 /** POST /api/elevenlabs/transcribe -> {ok, words, text, simulated, error}. */
-export async function transcribeChunk({ audio, mime, key, language }) {
+export async function transcribeChunk({ audio, mime, key, language, signal }) {
   try {
-    const res = await fetch("/api/elevenlabs/transcribe", {
+    const init = {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({ audio, mime, key: key || "", language: language || "en" }),
-    });
+    };
+    if (signal) init.signal = signal;
+    const res = await fetch("/api/elevenlabs/transcribe", init);
     if (!res.ok) return { ok: false, error: `proxy_${res.status}`, words: [] };
     const data = await res.json();
     if (!data || !data.ok) return { ok: false, error: (data && data.error) || "transcribe_failed", words: [] };
@@ -514,7 +532,9 @@ export async function segmentsFromBlob(blob, startAt = 0) {
  * above so the same code runs in the app and in tests.
  * deps: {capture(), transcribe(audioB64, mime), segments(blob), simulate?}
  */
-export async function runAudioSync({ video, cues, key, language = "en", seconds = 10, startAt, onStage, deps = {} }) {
+export async function runAudioSync({ video, cues, key, language = "en", seconds = 10, startAt, onStage, signal, deps = {} }) {
+  const stop = () => !!(signal && signal.aborted);
+  if (stop()) return { ok: false, error: "aborted" };
   const stage = (s) => {
     try {
       onStage && onStage(s);
@@ -528,19 +548,23 @@ export async function runAudioSync({ video, cues, key, language = "en", seconds 
     return r.ok ? { ...r, method: "elevenlabs", simulated: true } : { ok: false, error: "No matching speech was found in subtitles.", ...r };
   }
   stage("listening");
-  const capFn = deps.capture || (() => captureAudioChunk(video, seconds));
+  const capFn = deps.capture || (() => captureAudioChunk(video, seconds, signal));
   const chunk = await capFn();
+  if (stop()) return { ok: false, error: "aborted" };
   if (!chunk || !chunk.ok) {
+    if (chunk && chunk.error === "aborted") return { ok: false, error: "aborted" };
     return { ok: false, error: "Audio capture is not available for this stream. Use Subtitle sync for a manual offset." };
   }
   stage("transcribing");
   let tr = { ok: false, words: [] };
   try {
     const audio = deps.transcribe ? chunk.audio : await blobToBase64(chunk.blob);
-    tr = await (deps.transcribe ? deps.transcribe(audio, chunk.mime, key, language) : transcribeChunk({ audio, mime: chunk.mime, key, language }));
+    if (stop()) return { ok: false, error: "aborted" };
+    tr = await (deps.transcribe ? deps.transcribe(audio, chunk.mime, key, language) : transcribeChunk({ audio, mime: chunk.mime, key, language, signal }));
   } catch {
     tr = { ok: false, words: [] };
   }
+  if (stop()) return { ok: false, error: "aborted" };
   let best = null;
   if (tr && tr.ok && tr.words && tr.words.length) {
     const abs = tr.words.map((w) => ({ text: w.text, start: w.start + chunk.startAt, end: w.end + chunk.startAt }));
@@ -550,6 +574,7 @@ export async function runAudioSync({ video, cues, key, language = "en", seconds 
     if (best && best.strong !== false) return best;
   }
   // Fallback: speech energy in the same chunk.
+  if (stop()) return { ok: false, error: "aborted" };
   stage("analysing audio");
   let segs = [];
   try {

@@ -31,6 +31,8 @@ final class Proxy {
       "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
       "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
   private static final Pattern URI_ATTR = Pattern.compile("URI=\"([^\"]+)\"");
+  private static final int API_MAX_BYTES = 16 * 1024 * 1024;
+  private static final int SNIFF_BYTES = 64 * 1024;
 
   private Proxy() {}
 
@@ -144,7 +146,7 @@ final class Proxy {
         int status = conn.getResponseCode();
         InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
         if (is == null) is = conn.getErrorStream();
-        String body = is == null ? "" : new String(readAll(is), StandardCharsets.UTF_8);
+        String body = is == null ? "" : new String(readCapped(is, API_MAX_BYTES), StandardCharsets.UTF_8);
         isClosed(is);
         JSONObject h = new JSONObject();
         Map<String, List<String>> hf = conn.getHeaderFields();
@@ -213,18 +215,25 @@ final class Proxy {
       InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
       if (is == null) is = conn.getErrorStream();
 
-      // Some hosts serve playlists as text/plain from extensionless URLs: peek at those.
+      // Some hosts serve playlists as text/plain from extensionless URLs: peek at
+      // the first bytes so a whole movie or segment is never buffered in memory.
       byte[] sniffed = null;
       String sniffedText = null;
+      boolean sniffedEof = false;
       if (!looksM3u8 && is != null && status < 400
           && (ct.isEmpty() || ct.startsWith("text/plain") || ct.contains("octet-stream"))) {
-        sniffed = readAll(is);
-        isClosed(is);
-        is = null;
+        sniffed = readUpTo(is, SNIFF_BYTES);
+        sniffedEof = sniffed.length < SNIFF_BYTES;
         String peek = new String(sniffed, 0, Math.min(sniffed.length, 16), StandardCharsets.UTF_8);
         if (peek.trim().startsWith("#EXTM3U")) {
           looksM3u8 = true;
-          sniffedText = new String(sniffed, StandardCharsets.UTF_8);
+          String rest = is == null ? "" : new String(readAll(is), StandardCharsets.UTF_8);
+          isClosed(is);
+          is = null;
+          sniffedText = new String(sniffed, StandardCharsets.UTF_8) + rest;
+        } else if (sniffedEof) {
+          isClosed(is);
+          is = null;
         }
       }
 
@@ -251,10 +260,18 @@ final class Proxy {
       if (pickAudio && status < 400) {
         byte[] bytes;
         if (sniffed != null) {
-          bytes = sniffed;
+          ByteArrayOutputStream bos = new ByteArrayOutputStream(sniffed.length + 64 * 1024);
+          bos.write(sniffed);
+          if (is != null) {
+            bos.write(readAll(is));
+            isClosed(is);
+            is = null;
+          }
+          bytes = bos.toByteArray();
         } else {
           bytes = is == null ? new byte[0] : readAll(is);
           isClosed(is);
+          is = null;
         }
         byte[] picked = null;
         try {
@@ -289,20 +306,17 @@ final class Proxy {
         }
       }
       String outCt = conn.getContentType() == null ? "application/octet-stream" : conn.getContentType();
-      if (sniffed != null) {
-        started = true;
-        writeHead(rawOut, status, outCt, sniffed.length, extra.toString());
-        rawOut.write(sniffed);
-        rawOut.flush();
-        return;
-      }
       started = true;
-      writeHead(rawOut, status, outCt, contentLength, extra.toString());
+      long outLen = contentLength;
+      if (sniffed != null && sniffedEof && outLen < 0) outLen = sniffed.length;
+      writeHead(rawOut, status, outCt, outLen, extra.toString());
+      if (sniffed != null && sniffed.length > 0) rawOut.write(sniffed);
       if (is != null) {
         byte[] buf = new byte[64 * 1024];
         int n;
         while ((n = is.read(buf)) > 0) rawOut.write(buf, 0, n);
         isClosed(is);
+        is = null;
       }
       rawOut.flush();
     } catch (Exception e) {
@@ -343,7 +357,7 @@ final class Proxy {
           int status = conn.getResponseCode();
           String finalUrl = conn.getURL().toString();
           InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
-          byte[] data = is == null ? new byte[0] : readAll(is);
+          byte[] data = is == null ? new byte[0] : readUpTo(is, 2 * 1024 * 1024);
           isClosed(is);
           if (status < 200 || status >= 300) break;
           String text = new String(data, StandardCharsets.UTF_8);
@@ -458,20 +472,29 @@ final class Proxy {
   static String reason(int status) {
     switch (status) {
       case 200: return "OK";
+      case 201: return "Created";
+      case 202: return "Accepted";
       case 204: return "No Content";
       case 206: return "Partial Content";
       case 301: return "Moved Permanently";
       case 302: return "Found";
       case 304: return "Not Modified";
       case 400: return "Bad Request";
+      case 401: return "Unauthorized";
       case 403: return "Forbidden";
       case 404: return "Not Found";
       case 405: return "Method Not Allowed";
+      case 408: return "Request Timeout";
+      case 409: return "Conflict";
       case 413: return "Payload Too Large";
       case 416: return "Range Not Satisfiable";
+      case 422: return "Unprocessable Entity";
+      case 429: return "Too Many Requests";
       case 500: return "Internal Server Error";
       case 502: return "Bad Gateway";
-      default: return "OK";
+      case 503: return "Service Unavailable";
+      case 504: return "Gateway Timeout";
+      default: return status >= 200 && status < 300 ? "OK" : "Error";
     }
   }
 
@@ -643,6 +666,16 @@ final class Proxy {
     byte[] buf = new byte[16 * 1024];
     int n;
     while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+    return bos.toByteArray();
+  }
+
+  /** Read a whole response up to `max` bytes; throw when it is larger (memory safety). */
+  static byte[] readCapped(InputStream is, int max) throws IOException {
+    ByteArrayOutputStream bos = new ByteArrayOutputStream(8192);
+    byte[] buf = new byte[16 * 1024];
+    int n;
+    while (bos.size() <= max && (n = is.read(buf, 0, Math.min(buf.length, max + 1 - bos.size()))) > 0) bos.write(buf, 0, n);
+    if (bos.size() > max) throw new IOException("response too large");
     return bos.toByteArray();
   }
 

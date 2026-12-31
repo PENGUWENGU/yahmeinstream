@@ -77,7 +77,18 @@ const state = {
   modal: null,
   itemMap: new Map(),
   mylistTab: "continue",
-  search: { q: "", filter: "all", results: [], loading: false, error: "", token: 0, recent: loadJSON("zstream.search.recent", []) },
+  search: {
+    q: "",
+    filter: "all",
+    results: [],
+    loading: false,
+    error: "",
+    token: 0,
+    recent: (() => {
+      const raw = loadJSON("zstream.search.recent", []);
+      return Array.isArray(raw) ? raw.filter((x) => typeof x === "string" && x.trim()).slice(0, 8) : [];
+    })(),
+  },
   anime: { filter: "popular", items: [], loading: false, error: "", token: 0 },
   discover: { type: "movie", genre: 0, year: "", rating: "", sort: "popular", page: 1, items: [], genres: [], loading: false, error: "", more: false, token: 0 },
   home: { token: 0, error: "" },
@@ -1075,7 +1086,7 @@ function searchResultsHtml() {
   if (s.error) return `<div class="state-card"><div class="state-ico">${icon("search")}</div><h3>Search failed</h3><p>${esc(s.error)}</p><div class="row-actions"><button type="button" class="btn primary" data-act="retry-search">${icon("refresh")} Try again</button></div></div>`;
   const q = s.q.trim();
   if (q.length < 2) {
-    const recent = s.recent || [];
+    const recent = Array.isArray(s.recent) ? s.recent.filter((r) => typeof r === "string" && r) : [];
     return (
       `<div class="search-empty"><div class="state-ico">${icon("search")}</div><h3>What do you want to watch?</h3><p>Search movies, TV shows and anime. Miruro, MeowTV and Catflix are checked when you press Play.</p>` +
       (recent.length
@@ -1130,7 +1141,8 @@ async function runSearch() {
   s.loading = false;
   if (token !== s.token) return;
   // Remember the search.
-  const rec = [q, ...(s.recent || []).filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 8);
+  const prevRecent = Array.isArray(s.recent) ? s.recent.filter((x) => typeof x === "string" && x) : [];
+  const rec = [q, ...prevRecent.filter((x) => x.toLowerCase() !== q.toLowerCase())].slice(0, 8);
   s.recent = rec;
   saveJSON(SEARCH_RECENT_KEY, rec);
   renderSearchResults();
@@ -1913,7 +1925,8 @@ function detailBack() {
 // ---------------------------------------------------------------------------
 
 function openFinding(item, season, episode, seasonName = "") {
-  finding = { cancelled: false, item, season, episode, seasonName, retry: null };
+  const f = { cancelled: false, item, season, episode, seasonName, retry: null };
+  finding = f;
   const sched = sourcePlan(item);
   const names = { miruro: "Miruro", meowtv: "MeowTV", catflix: "Catflix" };
   const rows = sched.length
@@ -1926,6 +1939,7 @@ function openFinding(item, season, episode, seasonName = "") {
       `<div class="modal-actions"><button type="button" class="btn" data-act="find-cancel">Cancel</button></div>`,
     { kind: "finding", focus: '[data-act="find-cancel"]' }
   );
+  return f;
 }
 
 function updateFinding(sec) {
@@ -2025,7 +2039,7 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
   const seasonOffset = (s) => (isTv && isAnime && allSeasons.length ? allSeasons.filter((x) => Number(x.number) < Number(s)).reduce((a, x) => a + (Number(x.episodeCount) || 0), 0) : 0);
   const nextSeasonAfter = (s) => (isTv && allSeasons.length ? allSeasons.find((x) => Number(x.number) > Number(s)) || null : null);
   const progressKey = item.key;
-  openFinding(playItem, sNum, eNum, seasonName);
+  const myFinding = openFinding(playItem, sNum, eNum, seasonName);
   let result;
   try {
     result = await resolveSources({
@@ -2034,14 +2048,15 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
       episode: eNum,
       miruroEpisode: eNum + seasonOffset(sNum),
       seasonEpisodes: episodesList,
-      onSection: (sec) => updateFinding(sec),
+      onSection: (sec) => {
+        if (finding === myFinding) updateFinding(sec);
+      },
     });
   } catch (e) {
     result = { sections: [], error: (e && e.message) || String(e) };
   }
-  if (finding.cancelled || !state.modal || state.modal.kind !== "finding") {
-    if (finding.cancelled) return;
-  }
+  // A newer Play press, Cancel, Back or another dialog replaced this search.
+  if (finding !== myFinding || myFinding.cancelled || !state.modal || state.modal.kind !== "finding") return;
   if (!result || !result.best) {
     failFinding(result || {});
     return;

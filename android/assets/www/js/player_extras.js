@@ -146,6 +146,14 @@ export function installPlayerExtras(Player) {
   };
 
   p._onCloseExtras = function () {
+    if (typeof this._numPromptClose === "function") {
+      try {
+        this._numPromptClose(false);
+      } catch {}
+    }
+    this._numPromptClose = null;
+    const np = this.root && this.root.querySelector("#num-prompt");
+    if (np) np.remove();
     this.leaveParty(true);
     this._hideActorCard();
     this._hideThumb();
@@ -421,24 +429,28 @@ export function installPlayerExtras(Player) {
     if (this.subtitleLayer) this.subtitleLayer.style.display = "";
     const input = wrap.querySelector("#num-input");
     const close = (apply) => {
+      if (this._numPromptClose === close) this._numPromptClose = null;
       let out = null;
       if (apply) {
         let v = Math.round(Number(input.value));
         if (!Number.isFinite(v)) v = Number(value) || min;
         out = Math.max(min, Math.min(max, v));
       }
-      wrap.remove();
+      if (wrap.parentNode) wrap.remove();
       spatial.setScope(this.sheetOpen ? this.sheetEl : this.root);
       if (apply && out != null) cb(out);
     };
+    this._numPromptClose = close;
     wrap.querySelector("#num-ok").addEventListener("click", () => close(true));
     wrap.querySelector("#num-cancel").addEventListener("click", () => close(false));
     input.addEventListener("keydown", (e) => {
       if (e.key === "Enter") {
         e.preventDefault();
+        e.stopPropagation();
         close(true);
       } else if (e.key === "Escape") {
         e.preventDefault();
+        e.stopPropagation();
         close(false);
       }
     });
@@ -496,6 +508,12 @@ export function installPlayerExtras(Player) {
   };
 
   p._destroyThumb = function (keepBroken) {
+    if (this._thumbCancel) {
+      try {
+        this._thumbCancel();
+      } catch {}
+      this._thumbCancel = null;
+    }
     if (this._thumbHls) {
       try {
         this._thumbHls.destroy();
@@ -579,11 +597,23 @@ export function installPlayerExtras(Player) {
     this._thumbVideo = tv;
     this._thumbLoading = new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
+        this._thumbTimer = 0;
+        this._thumbCancel = null;
         this._thumbBroken = true;
         reject(new Error("thumb timeout"));
       }, 12000);
+      this._thumbTimer = timer;
+      this._thumbCancel = () => {
+        clearTimeout(timer);
+        this._thumbTimer = 0;
+        this._thumbCancel = null;
+        this._thumbBroken = true;
+        reject(new Error("thumb destroyed"));
+      };
       const ready = () => {
         clearTimeout(timer);
+        this._thumbTimer = 0;
+        this._thumbCancel = null;
         this._thumbReady = true;
         resolve();
       };
@@ -594,6 +624,8 @@ export function installPlayerExtras(Player) {
       });
       const fail = () => {
         clearTimeout(timer);
+        this._thumbTimer = 0;
+        this._thumbCancel = null;
         this._thumbBroken = true;
         reject(new Error("thumb failed"));
       };
@@ -695,6 +727,7 @@ export function installPlayerExtras(Player) {
     const v = this.video;
     if (!v.paused || v.ended || v.readyState < 2) return;
     if (this.sheetOpen) return;
+    const ctx0 = this.ctx;
     const item = this.ctx.item || {};
     if (!item.id || item.source === "miruro") return;
     const type = item.type === "tv" ? "tv" : "movie";
@@ -711,8 +744,10 @@ export function installPlayerExtras(Player) {
       } catch {
         return;
       }
+      if (this.ctx !== ctx0) return;
     }
     if (!cast || !cast.length) return;
+    if (this.ctx !== ctx0) return;
     if (!v.paused || this.sheetOpen || !store.settings.actorLookup) return;
     const el = this.actorCardEl;
     if (!el) return;

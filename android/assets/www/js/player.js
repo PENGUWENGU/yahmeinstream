@@ -350,6 +350,12 @@ export class Player {
     } catch {}
     this._resetUi();
     this.subToken++;
+    if (this._subSyncAbort) {
+      try {
+        this._subSyncAbort.abort();
+      } catch {}
+      this._subSyncAbort = null;
+    }
     this.subCues = [];
     this.subTrack = null;
     this._lastSubText = "";
@@ -649,14 +655,21 @@ export class Player {
     if (!stream) return;
     const keepTime = opts.keepTime && isFinite(this.video.currentTime) && this.video.currentTime > 0 ? this.video.currentTime : 0;
     const startAt = opts.startAt != null ? opts.startAt : keepTime;
-    // English is the only audio language the app uses.
-    const audioLang = "en";
+    // English is the default audio. A track picked in the Audio sheet is kept across the reload.
+    const audioLang = this._audioManual && this._audioWanted ? this._audioWanted : "en";
+    if (this._subSyncAbort) {
+      try {
+        this._subSyncAbort.abort();
+      } catch {}
+      this._subSyncAbort = null;
+    }
     const isHlsStream = stream.kind === "hls" || /\.m3u8(\?|$)/i.test(stream.url);
     this.current = { section, index, stream };
     if (!opts.keepAudio) {
-      this.audioInfo = { mode: "", tracks: [], selected: "" };
+      this.audioInfo = { mode: "", tracks: [], selected: "", selectedIdx: -1 };
       this._audioProbeDone = false;
       this._audioManual = false;
+      this._audioWanted = "";
     }
     // Ask the proxy for the audio tracks first. Only a multi-audio MPEG-TS stream needs the
     // proxy to rebuild its audio; every other stream passes through untouched (Range and streaming stay intact).
@@ -700,12 +713,14 @@ export class Player {
       const isHls = stream.kind === "hls" || /\.m3u8(\?|$)/i.test(stream.url);
       const Hls = window.Hls;
       if (isHls && Hls && Hls.isSupported()) {
+        const extBuf = !!store.settings.extendedBuffering;
         const hls = new Hls({
           enableWorker: true,
           lowLatencyMode: false,
-          backBufferLength: 30,
-          maxBufferLength: 30,
-          maxMaxBufferLength: 60,
+          backBufferLength: extBuf ? 90 : 30,
+          maxBufferLength: extBuf ? 60 : 30,
+          maxMaxBufferLength: extBuf ? 180 : 60,
+          maxBufferSize: extBuf ? 120 * 1000 * 1000 : 60 * 1000 * 1000,
           manifestLoadingTimeOut: 20000,
           manifestLoadingMaxRetry: 1,
           levelLoadingTimeOut: 12000,
@@ -932,12 +947,12 @@ export class Player {
           // A track with no language tag is picked by its position ("#0" is the first audio track).
           const code = real || `#${i}`;
           const label = (real && langName(real)) || (t.raw ? String(t.raw).toUpperCase() : `Track ${i + 1}`);
-          return { code, label, raw: t.raw || "" };
+          return { idx: i, code, label, raw: t.raw || "" };
         });
-        // Follow the proxy's pick (it falls back to the first track when there is no English track).
-        const selIdx = Number.isInteger(info.selectedIndex) ? info.selectedIndex : -1;
-        const selected = selIdx >= 0 && tracks[selIdx] ? tracks[selIdx].code : info.selected || audioLang;
-        this.audioInfo = { mode: "ts", tracks, selected };
+        // Follow the proxy's pick (the wanted track, English, or the first track).
+        const selIdx = Number.isInteger(info.selectedIndex) && info.selectedIndex >= 0 && info.selectedIndex < tracks.length ? info.selectedIndex : -1;
+        const selected = selIdx >= 0 ? tracks[selIdx].code : info.selected || audioLang;
+        this.audioInfo = { mode: "ts", tracks, selected, selectedIdx: selIdx };
         this._updateBadges();
         if (this.sheetOpen === "audio") this.openSheet("audio", { focusIdx: this._sheetFocusIdx });
         return info;
@@ -1025,6 +1040,9 @@ export class Player {
       const t = info.tracks.find((x) => x.idx === this.hls.audioTrack) || info.tracks.find((x) => x.code === info.selected);
       return t ? t.label : "";
     }
+    if (info.mode === "ts" && Number.isInteger(info.selectedIdx) && info.selectedIdx >= 0 && info.tracks[info.selectedIdx]) {
+      return info.tracks[info.selectedIdx].label;
+    }
     const t = info.tracks.find((x) => x.code === info.selected);
     return t ? t.label : "";
   }
@@ -1060,15 +1078,19 @@ export class Player {
       return;
     }
     if (info.mode === "ts") {
-      if (track.code === info.selected) return;
+      const curIdx = Number.isInteger(info.selectedIdx) ? info.selectedIdx : -1;
+      if (track.idx != null ? track.idx === curIdx : track.code === info.selected) return;
       const cur = this.current;
       if (!cur) return;
       const t = isFinite(this.video.currentTime) ? this.video.currentTime : 0;
       this._audioManual = true;
+      // "#<index>" asks the proxy for that exact track, even when two tracks share a language code.
+      this._audioWanted = track.idx != null ? `#${track.idx}` : track.code;
       info.selected = track.code;
+      if (track.idx != null) info.selectedIdx = track.idx;
       this._updateBadges();
       toast(`Audio: ${track.label}`);
-      // Reload through the proxy, which keeps only the English audio track in the MPEG-TS.
+      // Reload through the proxy, which keeps only the chosen audio track in the MPEG-TS.
       this.loadStream(cur.section, cur.index, { startAt: t, keepAudio: true });
     }
   }
@@ -1260,6 +1282,8 @@ export class Player {
     if (this._syncingSubs) return { ok: false, error: "busy" };
     this._syncingSubs = true;
     const token = this.subToken;
+    const abort = typeof AbortController === "function" ? new AbortController() : null;
+    this._subSyncAbort = abort;
     if (manual) toast("Listening to the audio… (about 12 s)");
     let res;
     try {
@@ -1269,11 +1293,14 @@ export class Player {
         key: store.settings.elevenLabsKey || "",
         language: "en",
         seconds: 12,
+        signal: abort ? abort.signal : undefined,
       });
     } catch (e) {
       res = { ok: false, error: "Audio sync failed" };
     }
     this._syncingSubs = false;
+    if (this._subSyncAbort === abort) this._subSyncAbort = null;
+    if (res && res.error === "aborted") return { ok: false, error: "aborted" };
     if (token !== this.subToken || !this.subTrack || this.subTrack.file !== sub.file) return { ok: false, error: "changed" };
     // Only a clear, confident match is applied and saved. A weak match no longer
     // replaces a good timing or gets stuck in storage.
@@ -1288,7 +1315,7 @@ export class Player {
       return res;
     }
     if (res && res.ok) res = { ...res, ok: false, error: "The match was not clear enough. Try again a few seconds later." };
-    if (manual) toast((res && res.error) || "Could not sync the subtitles", 4500);
+    if (manual && !(res && (res.error === "changed" || res.error === "aborted"))) toast((res && res.error) || "Could not sync the subtitles", 4500);
     return res || { ok: false, error: "Audio sync failed" };
   }
 
@@ -2162,6 +2189,10 @@ export class Player {
   /** Android / Fire TV Back button: close the topmost layer, or exit the player. */
   handleBack() {
     if (!this.isOpen) return false;
+    if (typeof this._numPromptClose === "function") {
+      this._numPromptClose(false);
+      return true;
+    }
     if (this.sheetOpen) {
       this.closeSheet({ restoreDock: true, back: true });
       return true;
@@ -2219,7 +2250,7 @@ export class Player {
         return;
       }
       const controlFocused =
-        ae && ae.closest && ae.closest("#player-dock, #player-top, #player-sheet, #skip-btn, #next-overlay, #player-error, #sheet-backdrop");
+        ae && ae.closest && ae.closest("#player-dock, #player-top, #player-sheet, #skip-btn, #next-overlay, #player-error, #sheet-backdrop, #num-prompt");
       if (controlFocused) return; // native button activation
       if (this.sheetOpen) {
         e.preventDefault();
@@ -2252,7 +2283,7 @@ export class Player {
       (this.dockVisible && !this._dockPeek) ||
       this.nextOverlayVisible ||
       this._errorShown ||
-      (ae && ae.closest && ae.closest("#player-dock, #player-top, #next-overlay, #player-error"));
+      (ae && ae.closest && ae.closest("#player-dock, #player-top, #next-overlay, #player-error, #num-prompt"));
     if (inControl) return false;
     if (dir === "left") {
       this.seekBy(-10);

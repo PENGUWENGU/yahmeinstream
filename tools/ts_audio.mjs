@@ -53,7 +53,12 @@ function chooseIndex(audios, pref) {
     const i = Number(byIdx[1]);
     return i >= 0 && i < audios.length ? i : 0;
   }
-  // English is the only audio language the app uses; fall back to the first track when there is none.
+  // A language code or name ("hi", "Hindi") picks the matching track; English is the default.
+  const code = normAudioCode(raw);
+  if (code) {
+    const picked = audios.findIndex((a) => a.code === code);
+    if (picked >= 0) return picked;
+  }
   const idx = audios.findIndex((a) => a.code === "en");
   return idx >= 0 ? idx : 0;
 }

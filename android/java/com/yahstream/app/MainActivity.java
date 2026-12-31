@@ -5,6 +5,7 @@ import android.app.UiModeManager;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.util.Log;
@@ -12,6 +13,7 @@ import android.view.View;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
+import android.webkit.RenderProcessGoneDetail;
 import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import android.webkit.WebResourceError;
@@ -47,6 +49,17 @@ public class MainActivity extends Activity {
       Log.e(TAG, "Local server failed to start", e);
     }
 
+    updater = new AppUpdater(this);
+    AppUpdater.attach(updater);
+    setupWebView();
+  }
+
+  /**
+   * Build the WebView from scratch. Also called after a renderer crash: the
+   * activity and the local server (same port, same origin) stay alive, so
+   * localStorage keeps every profile, sign-in and setting.
+   */
+  private void setupWebView() {
     // WebView debugging stays available on devices that the owner is already
     // debugging over adb (emulators, test boxes), and is off for normal users.
     boolean adbOn = false;
@@ -55,9 +68,10 @@ public class MainActivity extends Activity {
     } catch (Throwable ignored) {
     }
     WebView.setWebContentsDebuggingEnabled(adbOn);
-    webView = new WebView(this);
-    webView.setBackgroundColor(0xFF000000);
-    WebSettings s = webView.getSettings();
+    WebView wv = new WebView(this);
+    webView = wv;
+    wv.setBackgroundColor(0xFF000000);
+    WebSettings s = wv.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
     s.setDatabaseEnabled(true);
@@ -72,35 +86,56 @@ public class MainActivity extends Activity {
     s.setJavaScriptCanOpenWindowsAutomatically(false);
     s.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
 
-    webView.setWebChromeClient(new WebChromeClient() {
+    wv.setWebChromeClient(new WebChromeClient() {
       @Override
       public boolean onConsoleMessage(ConsoleMessage m) {
         Log.d(TAG, "console: " + m.message() + " (" + m.sourceId() + ":" + m.lineNumber() + ")");
         return true;
       }
     });
-    webView.setWebViewClient(new WebViewClient() {
-      @Override
-      public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
-        String u = request.getUrl() != null ? request.getUrl().toString() : "";
-        // Only the local app is allowed; external links do nothing.
-        return !(u.startsWith("http://127.0.0.1:" + port + "/") || u.startsWith("about:"));
-      }
+    // RenderProcessGoneDetail exists from Android 8 (API 26); minSdk is 24, so
+    // only the API 26+ client class references it and older devices never load it.
+    wv.setWebViewClient(Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+        ? new RenderSafeClient()
+        : new BaseWebViewClient());
+    wv.addJavascriptInterface(new UpdaterBridge(), "YahStreamUpdater");
+    wv.addJavascriptInterface(new DeviceBridge(), "YahStreamDevice");
 
-      @Override
-      public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
-        Log.w(TAG, "web error: " + error.getDescription() + " " + request.getUrl());
-      }
-    });
-
-    updater = new AppUpdater(this);
-    AppUpdater.attach(updater);
-    webView.addJavascriptInterface(new UpdaterBridge(), "YahStreamUpdater");
-    webView.addJavascriptInterface(new DeviceBridge(), "YahStreamDevice");
-
-    setContentView(webView);
+    setContentView(wv);
     if (port > 0) {
-      webView.loadUrl("http://127.0.0.1:" + port + "/index.html");
+      wv.loadUrl("http://127.0.0.1:" + port + "/index.html");
+    }
+  }
+
+  /** WebView client for every Android version. */
+  private class BaseWebViewClient extends WebViewClient {
+    @Override
+    public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+      String u = request.getUrl() != null ? request.getUrl().toString() : "";
+      // Only the local app is allowed; external links do nothing.
+      return !(u.startsWith("http://127.0.0.1:" + port + "/") || u.startsWith("about:"));
+    }
+
+    @Override
+    public void onReceivedError(WebView view, WebResourceRequest request, WebResourceError error) {
+      Log.w(TAG, "web error: " + error.getDescription() + " " + request.getUrl());
+    }
+  }
+
+  /** Android 8+ client: rebuild the WebView when its renderer process dies. */
+  private final class RenderSafeClient extends BaseWebViewClient {
+    @Override
+    public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+      Log.w(TAG, "WebView renderer gone (crashed=" + (detail != null && detail.didCrash()) + "); recreating WebView");
+      if (view == webView) {
+        webView = null;
+        try {
+          view.destroy();
+        } catch (Exception ignored) {
+        }
+        setupWebView();
+      }
+      return true;
     }
   }
 

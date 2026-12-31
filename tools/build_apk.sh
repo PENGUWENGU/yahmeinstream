@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-37}"
-VERSION_NAME="${VERSION_NAME:-2.2.13-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.13: Catflix now checks that the video parts of a stream load, so dead sources show red instead of green. Audio tracks named Audio 1 are no longer treated as non-English, which fixes TV episodes that were hidden before. Stream errors now fall back faster. The app now blocks other websites from using its local proxy.}"
+VERSION_CODE="${VERSION_CODE:-38}"
+VERSION_NAME="${VERSION_NAME:-2.2.14-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.14: The Audio sheet now really switches non-English tracks on multi-audio MPEG-TS streams, and Extended buffering now gives HLS a larger buffer. A cancelled or replaced source search can no longer open the player by itself. Exact-size number prompts no longer close the sheet or toggle playback on Enter or Escape. Live TV tuning stops when cancelled, backup import cleans every setting and leaves out the ElevenLabs key, and a WebView renderer crash now rebuilds the view. Proxy memory use is bounded and subtitle audio sync stops when the player closes.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.13-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.14-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

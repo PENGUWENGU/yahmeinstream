@@ -510,6 +510,9 @@ export async function handleAccountAction(act, el, app) {
         danger: true,
         onOk: () => {
           account.removeProfile(id);
+          try {
+            ysAccount.forgetProfile(id);
+          } catch {}
           store.switchScope(account.scopeId());
           sync.reset();
           u.edit = null;
@@ -1503,7 +1506,7 @@ function backupData() {
       app: "YahStream",
       version: 1,
       exportedAt: new Date().toISOString(),
-      settings: store.settings,
+      settings: { ...store.settings, elevenLabsKey: "" },
       myList: store.myList,
       progress: store.progress,
       history: store.history,
@@ -1541,16 +1544,18 @@ function importBackup(text) {
     if (!old || (v.updatedAt || 0) >= (old.updatedAt || 0)) mergedHistory[k] = v;
   }
   store.replaceData({ myList: mergedList, progress: mergedProgress, history: mergedHistory });
-  if (data.settings && typeof data.settings === "object") {
+  if (data.settings && typeof data.settings === "object" && !Array.isArray(data.settings)) {
     const cur = store.settings;
+    const next = { ...cur };
     for (const k of Object.keys(cur)) {
-      if (k === "titlePrefs") {
-        if (data.settings.titlePrefs && typeof data.settings.titlePrefs === "object") cur.titlePrefs = { ...cur.titlePrefs, ...data.settings.titlePrefs };
-        continue;
-      }
-      if (data.settings[k] !== undefined) cur[k] = data.settings[k];
+      // The local API key stays on this device and is never restored from a backup.
+      if (k === "elevenLabsKey" || k === "titlePrefs") continue;
+      if (data.settings[k] !== undefined) next[k] = data.settings[k];
     }
-    store.saveSettings();
+    const tp = data.settings.titlePrefs;
+    if (tp && typeof tp === "object" && !Array.isArray(tp)) next.titlePrefs = { ...(cur.titlePrefs || {}), ...tp };
+    // adoptSettings cleans every value (themes, colors, ranges), applies the theme and saves.
+    store.adoptSettings(next);
     applySubtitleStyle();
   }
   return { ok: true, list: list.length, history: Object.keys(history).length };
@@ -2349,6 +2354,7 @@ async function liveResolveAndOpen(app, name, title) {
     if (app.state.modal && app.state.modal.kind === "live") liveFailModal(app, name, title, `MeowTV’s channel details did not load (${(e && e.message) || "network error"}).`);
     return;
   }
+  if (!app.state.modal || app.state.modal.kind !== "live") return; // the user cancelled
   const streams = info.streams.length ? info.streams : [{ index: 0, quality: "Auto", vip: false }];
   lv.serverOrder = streams.map((s) => s.index);
   if (streams.length > 1) {
@@ -2384,6 +2390,7 @@ async function livePlayStream(app, { name, title, index, order }) {
     if (st) st.textContent = candidates.length > 1 ? `Trying stream ${idx + 1} (${i + 1} of ${candidates.length})…` : "Asking MeowTV for the stream link…";
     try {
       const res = await fetchLiveStreamUrl(name, idx);
+      if (!app.state.modal || app.state.modal.kind !== "live") return; // the user cancelled
       app.modal.close();
       app.openLive({ name, title, url: res.url });
       return;
