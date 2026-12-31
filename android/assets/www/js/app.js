@@ -273,9 +273,8 @@ const MENU_ITEMS = [
 
 const PAGE_META = {
   settings: { title: "Settings" },
-  search: { title: "Search" },
   anime: { title: "Anime" },
-  discover: { title: "Browse" },
+  discover: { title: "Search & Browse" },
   live: { title: "Live TV" },
   mylist: { title: () => (state.mylistTab === "history" ? "Watch History" : "My List") },
   account: { title: "Sync to Cloud", sub: "Log in, sync and manage your profiles" },
@@ -382,8 +381,7 @@ function renderChrome() {
       `<button type="button" class="brand-pill" data-act="nav" data-tab="home" aria-label="YahStream home">` +
       `<img class="brand-logo" src="img/skull.svg" alt=""><span class="brand-name">YahStream</span></button>` +
       `<div class="top-center">` +
-      `<button type="button" class="top-search" data-act="nav" data-tab="search" aria-label="Search movies, TV shows and anime" title="Search">${icon("search")}<span>Search movies, TV shows, anime…</span></button>` +
-      `<button type="button" class="top-browse-btn" data-act="nav" data-tab="discover" aria-label="Browse" title="Browse">${icon("compass")}<span>Browse</span></button>` +
+      `<button type="button" class="top-search" data-act="nav" data-tab="discover" aria-label="Search or browse movies, TV shows and anime" title="Search or browse">${icon("search")}<span>Search or browse titles…</span></button>` +
       `</div>` +
       `<div class="home-pills">` +
       `<button type="button" class="glass-btn top-settings-btn" data-act="nav" data-tab="settings" aria-label="Settings" title="Settings">${icon("settings")}<span class="btn-label">Settings</span></button>` +
@@ -451,7 +449,7 @@ function initDiscoverAutoMore() {
   const nearEnd = () => {
     if (state.tab !== "discover") return;
     const d = state.discover;
-    if (!d.more || d.loading) return;
+    if (!d.more || d.loading || state.search.q.trim().length >= 2) return;
     const y = Math.max(window.scrollY || 0, mainEl.scrollTop || 0);
     const h = Math.max(document.documentElement.scrollHeight || 0, mainEl.scrollHeight || 0);
     const vh = window.innerHeight || document.documentElement.clientHeight || 0;
@@ -472,7 +470,7 @@ function initDiscoverAutoMore() {
   viewsEl.addEventListener("focusin", (e) => {
     if (state.tab !== "discover") return;
     const d = state.discover;
-    if (!d.more || d.loading) return;
+    if (!d.more || d.loading || state.search.q.trim().length >= 2) return;
     const card = e.target && e.target.closest ? e.target.closest(".poster-grid .card-wrap") : null;
     if (!card) return;
     const cards = $$("#discover-results .poster-grid .card-wrap");
@@ -1022,21 +1020,17 @@ function searchResultsHtml() {
   return `<div class="poster-grid">${items.map((it) => cardHtml(it)).join("")}</div>`;
 }
 
+/** Show search results in place of the Browse filters while the query has 2 or more characters. */
 function renderSearchResults() {
+  const searching = state.search.q.trim().length >= 2;
+  const panel = document.getElementById("search-panel");
+  const browse = document.getElementById("disc-browse");
+  if (panel) panel.classList.toggle("hidden", !searching);
+  if (browse) browse.classList.toggle("hidden", searching);
+  $$('[data-act="search-filter"]').forEach((c) => c.classList.toggle("active", c.dataset.filter === state.search.filter));
+  if (!searching) return;
   const box = document.getElementById("search-results");
   if (box) box.innerHTML = searchResultsHtml();
-}
-
-function renderSearchView() {
-  const s = state.search;
-  setView(
-    `<section class="view page search-view">` +
-      `<div class="page-head"><h1 class="page-title">Search</h1><p class="page-lead">Movies, TV shows and anime. The same search works across all three sites.</p></div>` +
-      `<div class="search-bar"><span class="search-ico">${icon("search")}</span><input id="search-input" class="search-input" type="search" placeholder="Search movies, TV shows, anime…" value="${esc(s.q)}" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="Search"><button type="button" class="search-clear${s.q ? "" : " hidden"}" id="search-clear" data-act="search-clear" aria-label="Clear search">${icon("close")}</button></div>` +
-      `<div class="chips">${SEARCH_FILTERS.map((f) => `<button type="button" class="chip${s.filter === f.id ? " active" : ""}" data-act="search-filter" data-filter="${f.id}">${esc(f.name)}</button>`).join("")}</div>` +
-      `<div id="search-results">${searchResultsHtml()}</div><div class="footer-space"></div></section>`
-  );
-  spatial.focus(document.getElementById("search-input"), { scroll: false });
 }
 
 async function runSearch() {
@@ -1158,6 +1152,8 @@ function discGroup(label, act, options) {
 
 function discoverHtml() {
   const d = state.discover;
+  const s = state.search;
+  const searching = s.q.trim().length >= 2;
   const genres = (d.genres || []).filter((g) => !(d.type === "anime" && Number(g.id) === 16));
   let results = "";
   if (d.loading && !d.items.length) {
@@ -1185,11 +1181,21 @@ function discoverHtml() {
     ) +
     discGroup("Year", "discover-year", DISCOVER_YEARS.map((y) => ({ value: y, label: y || "Any year", active: String(d.year || "") === y }))) +
     discGroup("Rating", "discover-rating", DISCOVER_RATINGS.map((r) => ({ value: r.id, label: r.name, active: String(d.rating || "") === r.id })));
+  const searchBar =
+    `<div class="search-bar browse-search"><span class="search-ico">${icon("search")}</span><input id="search-input" class="search-input" type="search" placeholder="Search movies, TV shows, anime…" value="${esc(s.q)}" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="Search or browse"><button type="button" class="search-clear${s.q ? "" : " hidden"}" id="search-clear" data-act="search-clear" aria-label="Clear search">${icon("close")}</button></div>`;
+  const searchPanel =
+    `<div id="search-panel"${searching ? "" : ` class="hidden"`}>` +
+    `<div class="chips">${SEARCH_FILTERS.map((f) => `<button type="button" class="chip${s.filter === f.id ? " active" : ""}" data-act="search-filter" data-filter="${f.id}">${esc(f.name)}</button>`).join("")}</div>` +
+    `<div id="search-results">${searching ? searchResultsHtml() : ""}</div>` +
+    `</div>`;
   return (
     `<section class="view page discover-view">` +
-    `<div class="page-head"><div><h1 class="page-title">${icon("compass")} Browse</h1><p class="page-lead">Pick filters on the left. Scroll the titles on the right.</p></div>` +
-    (discoverHasFilters(d) ? `<button type="button" class="btn small" data-act="discover-reset">${icon("close")} Reset filters</button>` : "") +
+    `<div class="page-head"><div><h1 class="page-title">${icon("compass")} Search &amp; Browse</h1><p class="page-lead">Search titles at the top, or pick filters on the left.</p></div>` +
+    (!searching && discoverHasFilters(d) ? `<button type="button" class="btn small" data-act="discover-reset">${icon("close")} Reset filters</button>` : "") +
     `</div>` +
+    searchBar +
+    searchPanel +
+    `<div id="disc-browse"${searching ? ` class="hidden"` : ""}>` +
     `<div class="disc-layout">` +
     `<aside class="disc-panel disc-side" aria-label="Browse filters">` +
     `<div class="disc-side-head"><span class="disc-side-title">Filters</span>${discoverHasFilters(d) ? `<button type="button" class="disc-reset-link" data-act="discover-reset">Reset</button>` : ""}</div>` +
@@ -1198,6 +1204,7 @@ function discoverHtml() {
     `<div class="disc-results-col">` +
     `<div class="disc-summary"><span>${esc(discoverSummary(d))}</span>${d.items.length ? `<span class="disc-count">${d.items.length} title${d.items.length === 1 ? "" : "s"} loaded</span>` : ""}</div>` +
     `<div id="discover-results">${results}</div>` +
+    `</div>` +
     `</div>` +
     `</div>` +
     `<div class="footer-space"></div></section>`
@@ -1254,6 +1261,13 @@ function renderDiscoverPage() {
 /** Open Browse with optional filters (genre chips on a detail page, or a clean start). */
 function openDiscover(opts = {}) {
   const d = state.discover;
+  // Genre links open Browse in filter mode, so drop any search text that was left in the box.
+  clearTimeout(searchTimer);
+  state.search.token++;
+  state.search.q = "";
+  state.search.results = [];
+  state.search.loading = false;
+  state.search.error = "";
   if (opts.type && DISCOVER_TYPES.some((x) => x.id === opts.type) && opts.type !== d.type) {
     d.type = opts.type;
     d.genre = 0;
@@ -2193,7 +2207,10 @@ function focusTopOfTab(tab) {
     if (el) spatial.focus(el, { scroll: false, instant: true });
     return;
   }
-  const el = viewsEl.querySelector(".discover-view .disc-opt");
+  const el =
+    (state.search.q.trim().length >= 2 && viewsEl.querySelector("#search-input")) ||
+    viewsEl.querySelector(".discover-view .disc-opt") ||
+    viewsEl.querySelector("#search-input");
   if (el) spatial.focus(el, { scroll: false, instant: true });
 }
 
@@ -2253,7 +2270,7 @@ function initTopBackRestore() {
       const fromTop =
         state.tab === "home"
           ? !!(ae && topbarEl.contains(ae))
-          : !!(ae && ae.classList && ae.classList.contains("disc-opt") && ae === viewsEl.querySelector(".discover-view .disc-opt"));
+          : !!(ae && ((ae.classList && ae.classList.contains("disc-opt") && ae === viewsEl.querySelector(".discover-view .disc-opt")) || ae.id === "search-input"));
       if (fromTop && restoreTopTabSpot()) {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -2264,13 +2281,14 @@ function initTopBackRestore() {
 }
 
 function go(tab, opts = {}) {
-  const allowed = ["home", "anime", "live", "search", "discover", "mylist", "account", "settings", "collection"];
+  if (tab === "search") tab = "discover"; // Search now lives inside Browse.
+  const allowed = ["home", "anime", "live", "discover", "mylist", "account", "settings", "collection"];
   if (!allowed.includes(tab)) tab = "home";
   clearTopBack();
   state.tab = tab;
   state.menuOpen = false;
   if (tab !== "detail") state.detail = null;
-  if (tab !== "search") state.search.token++;
+  if (tab !== "discover") state.search.token++;
   mainEl.scrollTop = 0;
   window.scrollTo(0, 0);
   spatial.setScope(null);
@@ -2278,10 +2296,7 @@ function go(tab, opts = {}) {
   if (tab === "home") renderHome({ focusTopbar: opts.focusTopbar || "" });
   else if (tab === "anime") renderAnime();
   else if (tab === "live") setView(renderLive(app));
-  else if (tab === "search") {
-    renderSearchView();
-    if (state.search.q.trim().length >= 2) runSearch();
-  } else if (tab === "mylist") renderMyList();
+  else if (tab === "mylist") renderMyList();
   else if (tab === "account") setView(renderAccount(app));
   else if (tab === "settings") setView(renderSettings(app));
   else if (tab === "discover") renderDiscoverPage();
@@ -2295,7 +2310,7 @@ function go(tab, opts = {}) {
     // Never leave a fresh page with no remote focus. Restore wins when a page comes back.
     const ae = document.activeElement;
     const hasFocus = !!(ae && ae !== document.body && viewsEl.contains(ae));
-    if (!restored && !hasFocus && tab !== "detail" && tab !== "search") {
+    if (!restored && !hasFocus && tab !== "detail") {
       const sel =
         tab === "settings"
           ? ".settings-view .set-tab.active"
@@ -2324,11 +2339,7 @@ async function render(opts = {}) {
   else if (state.tab === "settings") setView(renderSettings(app));
   else if (state.tab === "live") setView(renderLive(app));
   else if (state.tab === "discover") setView(discoverHtml());
-  else if (state.tab === "search") {
-    const hadFocus = document.activeElement && document.activeElement.id === "search-input";
-    renderSearchView();
-    if (!hadFocus && document.activeElement && document.activeElement.id === "search-input") document.activeElement.blur();
-  } else if (state.tab === "detail") renderDetail();
+  else if (state.tab === "detail") renderDetail();
   if (tok !== renderToken) return;
   if (opts.focus) {
     const el = viewsEl.querySelector(opts.focus);
@@ -2401,10 +2412,7 @@ async function onViewClick(e) {
     case "nav": {
       const tab = el.dataset.tab;
       state.backTo = state.tab === "settings" && tab === "account" ? "settings" : "home";
-      if (tab === "search") {
-        state.tab = "search";
-        go("search");
-      } else go(tab);
+      go(tab);
       break;
     }
     case "nav-home":
@@ -2561,21 +2569,25 @@ async function onViewClick(e) {
       }
       break;
     }
-    // Search
+    // Search (shown in place of the Browse filters while the query has 2+ characters)
     case "search-filter": {
       state.search.filter = el.dataset.filter || "all";
-      $$(".search-view .chips .chip").forEach((c) => c.classList.toggle("active", c.dataset.filter === state.search.filter));
+      $$('[data-act="search-filter"]').forEach((c) => c.classList.toggle("active", c.dataset.filter === state.search.filter));
       renderSearchResults();
       spatial.focus(el, { instant: true });
       break;
     }
     case "search-clear": {
+      clearTimeout(searchTimer);
       state.search.q = "";
       state.search.results = [];
+      state.search.loading = false;
+      state.search.error = "";
+      state.search.token++;
       const inp = document.getElementById("search-input");
       if (inp) {
         inp.value = "";
-        inp.focus();
+        inp.focus({ preventScroll: true });
       }
       const clr = document.getElementById("search-clear");
       if (clr) clr.classList.add("hidden");
@@ -2911,7 +2923,15 @@ function bindEvents() {
     const el = e.target.closest("[data-act]");
     if (!el) return;
     const act = el.dataset.act;
-    if (act === "nav") go(el.dataset.tab, { focusTopbar: el.dataset.tab === "home" ? ".brand-pill" : "" });
+    if (act === "nav") {
+      const tab = el.dataset.tab;
+      go(tab, { focusTopbar: tab === "home" ? ".brand-pill" : "" });
+      // The top bar search pill opens Browse with the search field ready.
+      if (tab === "discover" && el.classList.contains("top-search")) {
+        const inp = document.getElementById("search-input");
+        if (inp) spatial.focus(inp, { scroll: false, instant: true });
+      }
+    }
     else if (act === "menu-toggle") setMenuOpen(!state.menuOpen);
     else if (act === "page-back") {
       state.menuOpen = false;
@@ -2986,7 +3006,15 @@ function bindEvents() {
       state.search.q = t.value;
       const clr = document.getElementById("search-clear");
       if (clr) clr.classList.toggle("hidden", !t.value);
-      scheduleSearch();
+      if (t.value.trim().length < 2) {
+        // Back under two letters: cancel any search and show Browse again at once.
+        clearTimeout(searchTimer);
+        state.search.token++;
+        state.search.loading = false;
+        state.search.error = "";
+        state.search.results = [];
+        renderSearchResults();
+      } else scheduleSearch();
       return;
     }
     if (t.id === "live-q") {
@@ -3060,12 +3088,7 @@ function bindEvents() {
     }
     if (state.tab !== "home" && state.tab !== "discover") {
       const from = state.tab;
-      const focusTopbar =
-        from === "settings"
-          ? '[data-act="nav"][data-tab="settings"]'
-          : from === "search"
-          ? '[data-act="nav"][data-tab="search"]'
-          : ".brand-pill";
+      const focusTopbar = from === "settings" ? '[data-act="nav"][data-tab="settings"]' : ".brand-pill";
       go("home", { focusTopbar });
       return true;
     }

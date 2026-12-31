@@ -1,9 +1,9 @@
 {
-  "versionCode": 31,
-  "versionName": "2.2.7-experimental",
+  "versionCode": 32,
+  "versionName": "2.2.8-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.7-experimental/YahStream.apk",
-  "sha256": "4e8ba22503749f96ad514f96aac0bfc8cbdfaf46062c0faf63fcc094222c046f",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.8-experimental/YahStream.apk",
+  "sha256": "0124b83bf355347ba8d89b8fe165d195a29fca2c920ffde2723672f1df3db829",
   "size": 1314768,
-  "notes": "Experimental build 2.2.7: on any page, pressing Down on the last item now wraps focus back to the first item at the top and scrolls the page to the start."
+  "notes": "Experimental build 2.2.8: Search and Browse are now one page. The top bar has a single Search or browse button. Browse has a search box at the top: type two or more letters to see search results with All, Movies, TV Shows and Anime chips; clear the box to go back to the Browse filters and titles."
 }

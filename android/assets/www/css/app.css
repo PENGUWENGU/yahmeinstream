@@ -827,6 +827,9 @@ body.player-open { overflow: hidden; }
 .disc-count { color: var(--accent); }
 .disc-more { justify-content: center; margin-top: 16px; }
 .disc-end { text-align: center; margin-top: 14px; }
+/* Search + Browse on one page: the search field sits above the filters, and search results replace them while typing. */
+.discover-view .browse-search { max-width: 760px; margin: 0 0 14px; }
+#search-panel .chips { margin: 0 0 14px; }
 .spinner.tiny { width: 16px; height: 16px; border-width: 2px; display: inline-block; vertical-align: -3px; }
 .chip.genre-link { cursor: pointer; color: #e8e8ee; }
 .chip.genre-link:hover, .chip.genre-link:focus-visible { border-color: var(--accent); color: #fff; }

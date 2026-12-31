@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-31}"
-VERSION_NAME="${VERSION_NAME:-2.2.7-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.7: on any page, pressing Down on the last item now wraps focus back to the first item at the top and scrolls the page to the start.}"
+VERSION_CODE="${VERSION_CODE:-32}"
+VERSION_NAME="${VERSION_NAME:-2.2.8-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.8: Search and Browse are now one page. The top bar has a single Search or browse button. Browse has a search box at the top: type two or more letters to see search results with All, Movies, TV Shows and Anime chips; clear the box to go back to the Browse filters and titles.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.7-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.8-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

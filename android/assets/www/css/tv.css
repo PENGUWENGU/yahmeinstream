@@ -1128,6 +1128,9 @@ html.tv .disc-opt {
   font-size: calc(13.5 * var(--u)); gap: calc(8 * var(--u));
 }
 html.tv .disc-tick svg { width: calc(15 * var(--u)); height: calc(15 * var(--u)); }
+/* Search sits at the top of Browse on TV too; results replace the filters while typing. */
+html.tv .discover-view .browse-search { max-width: calc(560 * var(--u)); margin: 0 0 calc(12 * var(--u)); }
+html.tv #search-panel .chips { margin: 0 0 calc(12 * var(--u)); }
 html.tv .disc-opt.active {
   background: var(--accent) !important; color: var(--accent-ink) !important; border-color: transparent !important;
   box-shadow: 0 0 0 calc(2 * var(--u)) var(--accent-soft);
