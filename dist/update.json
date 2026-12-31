@@ -1,9 +1,9 @@
 {
-  "versionCode": 35,
-  "versionName": "2.2.11-experimental",
+  "versionCode": 36,
+  "versionName": "2.2.12-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.11-experimental/YahStream.apk",
-  "sha256": "fec0ba647389e41592b5abb25d6d87a4ab9b94a5aa73aea1a23002af4767acb4",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.12-experimental/YahStream.apk",
+  "sha256": "1e9553736ac37f2da6f381957d2b467b65ff77c16b21dfa72ae06e9a012c0904",
   "size": 3461386,
-  "notes": "Experimental build 2.2.11: Catflix sources are updated for the current Catflix site. Catflix now uses the new Catflix engine with the current sources, and keeps the older engine as a fallback. Movies and TV shows from Catflix can play again."
+  "notes": "Experimental build 2.2.12: Catflix now asks all of its sources, including the embedded players, so more working streams are found. The Sources sheet now shows each Catflix source with a faint green color when it works and a faint red color when it does not."
 }

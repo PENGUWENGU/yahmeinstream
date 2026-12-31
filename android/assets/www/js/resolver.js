@@ -112,7 +112,32 @@ function manifestAudioLangs(body) {
 
 async function probeStream(stream, timeoutMs = 3500) {
   if (!stream || !stream.url) return null;
-  if (stream.kind !== "hls" && !/\.m3u8(\?|$)/i.test(stream.url)) return null;
+  const isHls = stream.kind === "hls" || /\.m3u8(\?|$)/i.test(stream.url);
+  if (!isHls) {
+    // File streams (for example direct MP4): ask for headers only, then use the
+    // status to tell a working source from a dead one.
+    if (!/^https?:\/\//i.test(stream.url)) return null;
+    const f0 = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
+    let ftimer = 0;
+    try {
+      const data = await Promise.race([
+        httpRequest({ url: stream.url, method: "HEAD", headers: stream.headers || {} }),
+        new Promise((resolve) => {
+          ftimer = setTimeout(() => resolve({ timeout: true }), timeoutMs);
+        }),
+      ]);
+      const felapsed = () => Math.round((typeof performance !== "undefined" && performance.now ? performance.now() : Date.now()) - f0);
+      if (!data || data.timeout) return { ok: false, ms: timeoutMs, timeout: true, file: true };
+      const st = Number(data.status) || 0;
+      if (st >= 200 && st < 400) return { ok: true, ms: felapsed(), file: true };
+      if (st === 405 || st === 501) return { ok: true, ms: felapsed(), file: true, unverified: true };
+      return { ok: false, ms: felapsed(), status: st, file: true };
+    } catch {
+      return { ok: false, ms: timeoutMs, file: true };
+    } finally {
+      if (ftimer) clearTimeout(ftimer);
+    }
+  }
   const t0 = typeof performance !== "undefined" && performance.now ? performance.now() : Date.now();
   let timer = 0;
   try {
@@ -136,11 +161,52 @@ async function probeStream(stream, timeoutMs = 3500) {
   }
 }
 
-/** Probe the first streams of a section: mark health/latency and drop proven non-English audio. */
+/** Update the colored state of each listed provider from the real probe results. */
+function applyProviderHealth(sec) {
+  const providers = sec && Array.isArray(sec.providers) ? sec.providers : null;
+  if (!providers || !providers.length) return;
+  const byName = new Map();
+  for (const st of sec.streams || []) {
+    const name = st.provider || "";
+    if (!byName.has(name)) byName.set(name, []);
+    byName.get(name).push(st);
+  }
+  for (const p of providers) {
+    const list = byName.get(p.name) || [];
+    const wasOk = !!p.ok;
+    let ok = false;
+    if (list.length) {
+      const probed = list.filter((s) => s.probe);
+      const good = probed.some((s) => s.probe.ok === true);
+      const allFailed = probed.length === list.length && probed.length > 0 && probed.every((s) => s.probe.ok === false);
+      ok = good || (!allFailed && probed.length < list.length);
+    }
+    p.count = ok ? list.length : 0;
+    if (ok) {
+      p.ok = true;
+      p.error = "";
+      continue;
+    }
+    p.ok = false;
+    if (!p.error) {
+      const first = list.find((s) => s.probe);
+      if (!list.length && wasOk) p.error = "No English audio";
+      else if (first && first.probe && first.probe.status) p.error = `Stream answered ${first.probe.status}`;
+      else if (first && first.probe && first.probe.timeout) p.error = "Stream was too slow";
+      else if (first && first.probe) p.error = "Stream did not answer";
+      else p.error = "Not working";
+    }
+  }
+}
+
+/** Probe streams of a section: mark health/latency and drop proven non-English audio. */
 async function probeSectionStreams(sec) {
   const streams = sec.streams || [];
-  if (!streams.length) return;
-  const batch = streams.slice(0, 8);
+  if (!streams.length) {
+    applyProviderHealth(sec);
+    return;
+  }
+  const batch = streams.slice(0, 16);
   const results = await Promise.all(batch.map((s) => probeStream(s).catch(() => null)));
   batch.forEach((s, i) => {
     if (results[i]) s.probe = results[i];
@@ -148,6 +214,7 @@ async function probeSectionStreams(sec) {
   const kept = streams.filter((s) => !(s.probe && s.probe.ok && s.probe.english === false));
   // If every stream proved non-English, keep them all; the sorter puts them last.
   if (kept.length) sec.streams = kept;
+  applyProviderHealth(sec);
 }
 
 function probeRank(s, id) {
@@ -265,7 +332,9 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
       const sec = await fn();
       return notify({ id, name, ...sec });
     } catch (e) {
-      return notify(emptySection(id, name, (e && e.message) || String(e)));
+      const sec = emptySection(id, name, (e && e.message) || String(e));
+      if (e && Array.isArray(e.providers) && e.providers.length) sec.providers = e.providers;
+      return notify(sec);
     }
   };
 
@@ -436,6 +505,7 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
           subtitles: r.subtitles,
           episodes: [],
           skip: {},
+          providers: r.providers || [],
         };
       })
     );

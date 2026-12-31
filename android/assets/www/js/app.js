@@ -1873,6 +1873,24 @@ function updateFinding(sec) {
   if (note && (sec.streams || []).length) note.textContent = `${names[sec.id] || sec.name} answered with streams. Loading the player…`;
 }
 
+/** Per-source status rows under a failed site row (for example every Catflix source). */
+function findSourceRows(sec) {
+  const list = Array.isArray(sec && sec.providers) ? sec.providers.filter((p) => p && p.name) : [];
+  if (!list.length) return "";
+  return (
+    `<div class="find-sub-list">` +
+    list
+      .map((p) => {
+        const ok = !!p.ok;
+        const count = Number(p.count) || 0;
+        const state = ok ? `${count || 1} stream${(count || 1) === 1 ? "" : "s"}` : p.error || "Not working";
+        return `<div class="find-row find-sub ${ok ? "ok" : "err"}"><span class="find-dot"></span><span class="find-name">${esc(p.name)}</span><span class="find-state">${esc(state)}</span></div>`;
+      })
+      .join("") +
+    `</div>`
+  );
+}
+
 function failFinding(result) {
   const item = finding.item;
   const msg = (result && result.error) || "No working stream was found. The sites may be busy, or the title may not be on the sites that are turned on.";
@@ -1882,7 +1900,7 @@ function failFinding(result) {
     `<div class="kicker">No stream yet</div><h2 class="modal-title">${esc(item.title)}${item.type === "tv" ? ` · S${finding.season} E${finding.episode}${seasonLabel}` : ""}</h2>` +
       `<p class="modal-status">${esc(msg)}</p>` +
       (result && (result.sections || []).length
-        ? `<div class="find-list">${result.sections.map((s) => `<div class="find-row ${s.streams && s.streams.length ? "ok" : "err"}"><span class="find-dot"></span><span class="find-name">${esc(s.name || s.id)}</span><span class="find-state">${esc(s.streams && s.streams.length ? `${s.streams.length} streams` : s.error || "No streams")}</span></div>`).join("")}</div>`
+        ? `<div class="find-list">${result.sections.map((s) => `<div class="find-site"><div class="find-row ${s.streams && s.streams.length ? "ok" : "err"}"><span class="find-dot"></span><span class="find-name">${esc(s.name || s.id)}</span><span class="find-state">${esc(s.streams && s.streams.length ? `${s.streams.length} streams` : s.error || "No streams")}</span></div>${findSourceRows(s)}</div>`).join("")}</div>`
         : "") +
       `<p class="modal-status">Tips: try again in a moment, switch the first site in Settings › Connections, or pick another title.</p>` +
       (finding.seasonName ? `<p class="modal-status">The sites were also asked for “${esc(finding.seasonName)}” as its own show. Sources often list a named season separately, and may not have it yet.</p>` : "") +

@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-35}"
-VERSION_NAME="${VERSION_NAME:-2.2.11-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.11: Catflix sources are updated for the current Catflix site. Catflix now uses the new Catflix engine with the current sources, and keeps the older engine as a fallback. Movies and TV shows from Catflix can play again.}"
+VERSION_CODE="${VERSION_CODE:-36}"
+VERSION_NAME="${VERSION_NAME:-2.2.12-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.12: Catflix now asks all of its sources, including the embedded players, so more working streams are found. The Sources sheet now shows each Catflix source with a faint green color when it works and a faint red color when it does not.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.11-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.12-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

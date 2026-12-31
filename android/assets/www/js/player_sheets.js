@@ -311,6 +311,60 @@ function sheetMore(player) {
   return b.done("Player settings");
 }
 
+/**
+ * One source group in the Sources sheet. Sources with a colored state
+ * (Catflix) get a faint green (working) or faint red (not working) row.
+ */
+function addSourceGroup(player, b, sec, cur, name, status, list, reopen) {
+  const colored = !!status;
+  const working = colored ? !!status.ok : true;
+  const count = list.length;
+  const gid = `${sec.id}|${name}`;
+  const activeHere = list.some(({ st, i }) => cur && cur.section === sec && cur.index === i);
+  const open = working && count > 1 && player._srcOpen.has(gid);
+  const stateText = working ? `${count} stream${count === 1 ? "" : "s"}` : "Not working";
+  const desc = !working && status && status.error ? status.error : "";
+  const meta =
+    `<span class="row-state">${esc(stateText)}</span>` +
+    (working ? (count > 1 ? chevron() : activeHere ? check() : "") : "");
+  const idx = b.add({
+    active: working && activeHere && (open || count === 1),
+    disabled: !working,
+    cls:
+      "row-group" +
+      (colored ? (working ? " src-row src-ok" : " src-row src-err") : "") +
+      (open ? " is-open" : ""),
+    html: `<span class="row-text"><span class="row-label">${esc(name)}</span>${desc ? `<span class="row-desc">${esc(desc)}</span>` : ""}</span><span class="row-meta">${meta}</span>`,
+    onSelect: working
+      ? () => {
+          if (count === 1) {
+            player.closeSheet();
+            player.loadStream(sec, list[0].i, { keepTime: true });
+            return;
+          }
+          if (player._srcOpen.has(gid)) player._srcOpen.delete(gid);
+          else player._srcOpen.add(gid);
+          reopen(player, idx);
+        }
+      : null,
+  });
+  if (working && count > 1 && open) {
+    for (const { st, i } of list) {
+      const { main, sub } = streamTitle(st, name);
+      const sel = cur && cur.section === sec && cur.index === i;
+      b.add({
+        active: sel,
+        cls: "row-sub",
+        html: `<span class="row-text"><span class="row-label">${esc(main)}</span>${sub ? `<span class="row-desc">${esc(sub)}</span>` : ""}</span>${sel ? check() : ""}`,
+        onSelect: () => {
+          player.closeSheet();
+          player.loadStream(sec, i, { keepTime: true });
+        },
+      });
+    }
+  }
+}
+
 function sheetSources(player) {
   const b = new Builder(player);
   const res = player.result;
@@ -339,12 +393,31 @@ function sheetSources(player) {
   let lastSec = null;
   for (const sec of sections) {
     const streams = sec.streams || [];
-    if (!streams.length) continue;
+    const providers = Array.isArray(sec.providers) ? sec.providers.filter((p) => p && p.name) : [];
+    if (!streams.length && !providers.length) continue;
     if (sec !== lastSec) {
       lastSec = sec;
+      let shown = streams.length;
+      if (providers.length) {
+        const okByName = new Map(providers.map((p) => [p.name, !!p.ok]));
+        shown = streams.filter((st) => okByName.get(sourceName(st, sec)) !== false).length;
+      }
       b.raw(
-        `<div class="sheet-group site-group"><span class="site-badge ${esc(sec.id)}">${esc(sec.name || SITE_NAMES[sec.id] || sec.id)}</span><span class="group-count">${streams.length} stream${streams.length === 1 ? "" : "s"}</span></div>`
+        `<div class="sheet-group site-group"><span class="site-badge ${esc(sec.id)}">${esc(sec.name || SITE_NAMES[sec.id] || sec.id)}</span><span class="group-count">${shown} stream${shown === 1 ? "" : "s"}</span></div>`
       );
+    }
+    if (providers.length) {
+      // Group streams by provider (for example "Velora · Yoru") and keep every
+      // listed provider, working or not, in the sheet.
+      const groups = new Map();
+      for (const p of providers) groups.set(p.name, { name: p.name, status: p, list: [] });
+      streams.forEach((st, i) => {
+        const name = sourceName(st, sec);
+        if (!groups.has(name)) groups.set(name, { name, status: null, list: [] });
+        groups.get(name).list.push({ st, i });
+      });
+      for (const g of groups.values()) addSourceGroup(player, b, sec, cur, g.name, g.status, g.list, reopen);
+      continue;
     }
     const groups = new Map();
     streams.forEach((st, i) => {
@@ -353,39 +426,7 @@ function sheetSources(player) {
       groups.get(name).push({ st, i });
     });
     for (const [name, list] of groups) {
-      const gid = `${sec.id}|${name}`;
-      const activeHere = list.some(({ st, i }) => cur && cur.section === sec && cur.index === i);
-      const open = list.length === 1 || player._srcOpen.has(gid);
-      const idx = b.add({
-        active: activeHere && (open || list.length === 1),
-        cls: "row-group" + (open && list.length > 1 ? " is-open" : ""),
-        html: `<span class="row-label">${esc(name)}</span><span class="row-meta">${list.length > 1 ? `<span class="row-count">${list.length}</span>${chevron()}` : activeHere ? check() : ""}</span>`,
-        onSelect: () => {
-          if (list.length === 1) {
-            player.closeSheet();
-            player.loadStream(sec, list[0].i, { keepTime: true });
-            return;
-          }
-          if (player._srcOpen.has(gid)) player._srcOpen.delete(gid);
-          else player._srcOpen.add(gid);
-          reopen(player, idx);
-        },
-      });
-      if (list.length > 1 && open) {
-        for (const { st, i } of list) {
-          const { main, sub } = streamTitle(st, name);
-          const sel = cur && cur.section === sec && cur.index === i;
-          b.add({
-            active: sel,
-            cls: "row-sub",
-            html: `<span class="row-text"><span class="row-label">${esc(main)}</span>${sub ? `<span class="row-desc">${esc(sub)}</span>` : ""}</span>${sel ? check() : ""}`,
-            onSelect: () => {
-              player.closeSheet();
-              player.loadStream(sec, i, { keepTime: true });
-            },
-          });
-        }
-      }
+      addSourceGroup(player, b, sec, cur, name, null, list, reopen);
     }
   }
   return b.done("Sources");

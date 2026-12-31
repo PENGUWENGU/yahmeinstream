@@ -4,13 +4,19 @@
 // uBIymjUX.js). It is the current Vite chunk the Catflix player uses, lowered
 // to Chrome 74 syntax so Android 10/11 WebViews can parse it. The engine lists
 // its own sources (Aphrodite, ZCDN, Nesterov, Velora, Vienna, Chase, Tokyo,
-// Shibuya) and runSourceScraper({id, media}) returns stream URLs + captions.
-// All network calls go through the app's local /api/http proxy, because the
-// engine's fetcher contract needs headers and the source hosts need them too.
+// Shibuya) and runSourceScraper({id, media}) returns stream URLs, captions and
+// embedded players. Each embedded player (for example Nesterov's Moscow or
+// Velora's Yoru) is then asked for its stream with runEmbedScraper({id, url}),
+// the same way the Catflix site does it. All network calls go through the
+// app's local /api/http proxy, because the engine's fetcher contract needs
+// headers and the source hosts need them too.
 //
 // Fallback engine: assets/www/catflix/KD7yVcPu.js (older build, Aphrodite
 // only). It is used only when the current engine fails to start or finds no
 // streams, so older devices keep a working path.
+//
+// catflixSources() also returns a provider list with the state of every source
+// (ok, stream count, or error) so the Sources sheet can color each source.
 import { httpRequest } from "./api.js";
 
 // ---------------------------------------------------------------------------
@@ -18,8 +24,11 @@ import { httpRequest } from "./api.js";
 // helper chunks: structuredClone and String.prototype.replaceAll.
 // ---------------------------------------------------------------------------
 
+// Older WebViews do not have globalThis (Chrome < 71).
+const G = typeof globalThis !== "undefined" ? globalThis : typeof window !== "undefined" ? window : self;
+
 function polyfillStructuredClone() {
-  if (typeof globalThis.structuredClone === "function") return;
+  if (typeof G.structuredClone === "function") return;
   const clone = (value, seen) => {
     if (value === null || typeof value !== "object") return value;
     if (value instanceof Date) return new Date(value.getTime());
@@ -53,7 +62,7 @@ function polyfillStructuredClone() {
     for (const key of Object.keys(value)) out[key] = clone(value[key], seen);
     return out;
   };
-  globalThis.structuredClone = (value) => clone(value, new Map());
+  G.structuredClone = (value) => clone(value, new Map());
 }
 
 function polyfillReplaceAll() {
@@ -235,7 +244,7 @@ let oldEnginePromise = null;
 async function loadNewEngine() {
   if (!newEnginePromise) {
     newEnginePromise = (async () => {
-      globalThis.__CONFIG__ = { ...(globalThis.__CONFIG__ || {}), ...CATFLIX_CONFIG };
+      G.__CONFIG__ = { ...(G.__CONFIG__ || {}), ...CATFLIX_CONFIG };
       const mod = await import("../catflix_next/engine.js");
       const build = mod.a;
       if (typeof build !== "function") throw new Error("catflix engine export missing");
@@ -251,7 +260,7 @@ async function loadNewEngine() {
 async function loadOldEngine() {
   if (!oldEnginePromise) {
     oldEnginePromise = (async () => {
-      globalThis.__CONFIG__ = { ...(globalThis.__CONFIG__ || {}), ...CATFLIX_CONFIG };
+      G.__CONFIG__ = { ...(G.__CONFIG__ || {}), ...CATFLIX_CONFIG };
       const mod = await import("../catflix/KD7yVcPu.js");
       const build = mod.a;
       if (typeof build !== "function") throw new Error("catflix engine export missing");
@@ -325,8 +334,11 @@ function buildMedia({ type, tmdb, season, episode, title, year, imdbId }) {
   return media;
 }
 
-/** Run one source with a timeout; never rejects. */
-function scrapeSource(engine, id, media, timeoutMs) {
+const SOURCE_TIMEOUT_MS = 8000;
+const EMBED_TIMEOUT_MS = 8000;
+
+/** Run one engine call with a timeout; never rejects. */
+function scrapeWithTimeout(run, timeoutMs) {
   return new Promise((resolve) => {
     let done = false;
     const finish = (result) => {
@@ -338,7 +350,7 @@ function scrapeSource(engine, id, media, timeoutMs) {
     const timer = setTimeout(() => finish({ ok: false, error: "timeout" }), timeoutMs);
     let p;
     try {
-      p = engine.runSourceScraper({ id, media });
+      p = run();
     } catch (e) {
       finish({ ok: false, error: String((e && e.message) || e || "failed") });
       return;
@@ -350,52 +362,115 @@ function scrapeSource(engine, id, media, timeoutMs) {
   });
 }
 
+/** Short source error text for the Sources sheet. */
+function cleanError(msg) {
+  return String(msg || "")
+    .replace(/^Couldn't find a stream:\s*/i, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function cleanLabel(name) {
+  return String(name || "")
+    .replace(/[^\x20-\x7E]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
 function isNotFoundError(msg) {
   return /not published|found no|returned no|not built|no streams|not found|no playable|not available|404/i.test(
     String(msg || "")
   );
 }
 
+/**
+ * Ask every source the Catflix engine has, then ask the embedded players each
+ * source finds. Returns streams, errors and one provider status entry per
+ * source or embedded player so the app can show what works and what does not.
+ */
 async function runNewEngine(engine, media) {
-  const all = engine.listSources().filter(
+  const all = (engine.listSources() || []).filter(
     (s) => s && s.id && (!Array.isArray(s.mediaTypes) || s.mediaTypes.includes(media.type))
   );
   all.sort((a, b) => (Number(b.rank) || 0) - (Number(a.rank) || 0));
-  if (!all.length) return { streams: [], errors: [] };
+  if (!all.length) return { streams: [], errors: [], providers: [] };
 
-  const results = new Array(all.length);
-  const tasks = all.map((src, i) =>
-    scrapeSource(engine, src.id, media, 9000).then((r) => {
-      results[i] = { src, ...r };
-      return r;
-    })
+  const embedMap = new Map();
+  try {
+    for (const e of engine.listEmbeds() || []) if (e && e.id) embedMap.set(e.id, e);
+  } catch {}
+
+  const results = await Promise.all(
+    all.map((src) =>
+      scrapeWithTimeout(() => engine.runSourceScraper({ id: src.id, media }), SOURCE_TIMEOUT_MS).then((r) => ({ src, ...r }))
+    )
   );
-  // Wait for all sources, but once the first one succeeds give the rest a
-  // short grace period so a slow or dead source never delays playback.
-  const allDone = Promise.all(tasks);
-  const firstOk = new Promise((resolve) => {
-    tasks.forEach((t) => t.then((r) => r.ok && resolve()));
-  });
-  await Promise.race([allDone, firstOk.then(() => new Promise((r) => setTimeout(r, 900)))]);
 
   const out = [];
   const seen = new Set();
   const errors = [];
+  const providers = [];
+
   for (let i = 0; i < results.length; i++) {
     const r = results[i];
-    if (!r) continue; // still pending; ignore
     const src = r.src;
+    const base = providerName(src);
     if (!r.ok) {
-      errors.push(String(r.error || "failed"));
+      const msg = cleanError(r.error) || "Failed";
+      errors.push(msg);
+      providers.push({ id: src.id, name: base, ok: false, count: 0, error: msg });
       continue;
     }
-    const before = out.length;
-    addStreams(r.res, providerName(src), out, seen);
-    if (out.length === before && !(r.res && r.res.stream && r.res.stream.length)) {
+    const res = r.res || {};
+    const directBefore = out.length;
+    addStreams(res, base, out, seen);
+    const directCount = out.length - directBefore;
+    const hasDirect = Array.isArray(res.stream) && res.stream.length > 0;
+    const embeds = Array.isArray(res.embeds)
+      ? res.embeds.filter((e) => e && e.embedId && typeof e.url === "string" && e.url)
+      : [];
+    if (directCount > 0) {
+      providers.push({ id: src.id, name: base, ok: true, count: directCount });
+    } else if (!embeds.length) {
+      const msg = hasDirect ? "Stream not usable" : "No streams";
       errors.push("no streams");
+      providers.push({ id: src.id, name: base, ok: false, count: 0, error: msg });
+    }
+    if (!embeds.length) continue;
+
+    const embedRuns = await Promise.all(
+      embeds.map(async (em) => {
+        const meta = embedMap.get(em.embedId);
+        const sub = cleanLabel((meta && meta.name) || em.name || "");
+        const label = sub ? `${base} · ${sub}` : base;
+        const er = await scrapeWithTimeout(
+          () => engine.runEmbedScraper({ id: em.embedId, url: em.url }),
+          EMBED_TIMEOUT_MS
+        );
+        return { em, label, er };
+      })
+    );
+    for (const { em, label, er } of embedRuns) {
+      if (!er.ok) {
+        const msg = cleanError(er.error) || "Failed";
+        errors.push(msg);
+        providers.push({ id: em.embedId, name: label, ok: false, count: 0, error: msg });
+        continue;
+      }
+      const before = out.length;
+      addStreams(er.res, label, out, seen);
+      const got = out.length - before;
+      const listed = ((er.res && er.res.stream) || []).length;
+      if (got > 0) {
+        providers.push({ id: em.embedId, name: label, ok: true, count: got });
+      } else {
+        const msg = listed ? "Stream not usable" : "No streams";
+        errors.push("no streams");
+        providers.push({ id: em.embedId, name: label, ok: false, count: 0, error: msg });
+      }
     }
   }
-  return { streams: out, errors };
+  return { streams: out, errors, providers };
 }
 
 async function runOldEngine(media) {
@@ -405,11 +480,11 @@ async function runOldEngine(media) {
   try {
     const engine = await loadOldEngine();
     const res = await engine.runSourceScraper({ id: "aphrodite", media });
-    addStreams(res, "Aphrodite", out, seen);
+    addStreams(res, "Aphrodite (legacy)", out, seen);
   } catch (e) {
     error = String((e && e.message) || e || "failed");
   }
-  return { streams: out, errors: error ? [error] : [] };
+  return { streams: out, errors: error ? [cleanError(error)] : [] };
 }
 
 function collectSubtitles(streams) {
@@ -431,7 +506,7 @@ function collectSubtitles(streams) {
  */
 export async function catflixSources({ type, tmdb, season, episode, title, year, imdbId }) {
   const media = buildMedia({ type, tmdb, season, episode, title, year, imdbId });
-  let result = { streams: [], errors: [] };
+  let result = { streams: [], errors: [], providers: [] };
   let engineError = "";
 
   try {
@@ -446,22 +521,36 @@ export async function catflixSources({ type, tmdb, season, episode, title, year,
   if (!result.streams.length) {
     const old = await runOldEngine(media);
     if (old.streams.length) {
-      result = { streams: old.streams, subtitles: collectSubtitles(old.streams), errors: [] };
+      result.streams = old.streams;
+      result.providers = [
+        ...(result.providers || []),
+        { id: "aphrodite-legacy", name: "Aphrodite (legacy)", ok: true, count: old.streams.length },
+      ];
     } else {
-      result.errors = [...result.errors, ...old.errors, ...(engineError ? [engineError] : [])];
+      result.errors = [...(result.errors || []), ...old.errors, ...(engineError ? [cleanError(engineError)] : [])];
     }
   }
 
   if (result.streams.length) {
-    return { streams: result.streams, subtitles: collectSubtitles(result.streams) };
+    return {
+      streams: result.streams,
+      subtitles: collectSubtitles(result.streams),
+      providers: result.providers || [],
+    };
   }
 
   const errors = (result.errors || []).filter(Boolean);
+  let message;
   if (/unexpected token|syntaxerror/i.test(engineError)) {
-    throw new Error("Catflix engine could not start on this device");
+    message = "Catflix engine could not start on this device";
+  } else if (errors.some(isNotFoundError)) {
+    // If any source answered that it has no stream for this title, show the
+    // same message the app always used for titles Catflix does not carry.
+    message = "Not available on Catflix";
+  } else {
+    message = errors[0] || "No Catflix streams";
   }
-  // If any source answered that it has no stream for this title, show the same
-  // message the app always used for titles Catflix does not carry.
-  if (errors.some(isNotFoundError)) throw new Error("Not available on Catflix");
-  throw new Error(errors[0] || "No Catflix streams");
+  const err = new Error(message);
+  err.providers = result.providers || [];
+  throw err;
 }
