@@ -55,7 +55,13 @@ export class AudioFX {
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return false;
     try {
-      this.ctx = new AC();
+      try {
+        // Lowest-latency output the device offers, so the extra sound path
+        // keeps the sound as close to the picture as possible.
+        this.ctx = new AC({ latencyHint: "interactive" });
+      } catch {
+        this.ctx = new AC();
+      }
       this.source = this.ctx.createMediaElementSource(this.video);
       this.boostGain = this.ctx.createGain();
       this.boostGain.gain.value = this.boost || 1;

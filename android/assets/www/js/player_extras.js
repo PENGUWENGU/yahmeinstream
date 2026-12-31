@@ -99,22 +99,10 @@ export function installPlayerExtras(Player) {
       });
     }
 
-    const v = this.video;
-    // Re-apply size and picture when the stream reports its frame size or the window changes.
-    v.addEventListener("loadedmetadata", () => this._applyVideoLook());
+    this._bindVideoExtras(this.video);
     window.addEventListener("resize", () => {
       if (this.isOpen) this._applyVideoLook();
     });
-    v.addEventListener("pause", () => this._scheduleActorCard());
-    v.addEventListener("play", () => this._hideActorCard());
-    v.addEventListener("seeking", () => this._hideActorCard());
-    for (const ev of ["play", "pause", "seeked"]) {
-      v.addEventListener(ev, () => {
-        if (this._partyApplying) return;
-        if (this._party && this._party.host) this._partyPublishSoon();
-        else if (this._party && !this._party.host && ev !== "seeked") this._party.request(ev === "play" ? "play" : "pause");
-      });
-    }
 
     if (this.dockProgressEl) {
       this.dockProgressEl.addEventListener("pointermove", (e) => {
@@ -129,6 +117,23 @@ export function installPlayerExtras(Player) {
         if (this._isScrubbing && this._isScrubbing()) this._thumbAtCurrent(true);
       });
       this.dockProgressEl.addEventListener("blur", () => this._hideThumb());
+    }
+  };
+
+  /** Listeners on the <video> element; bound again when the element is replaced. */
+  p._bindVideoExtras = function (v) {
+    if (!v) return;
+    // Re-apply size and picture when the stream reports its frame size or the window changes.
+    v.addEventListener("loadedmetadata", () => this._applyVideoLook());
+    v.addEventListener("pause", () => this._scheduleActorCard());
+    v.addEventListener("play", () => this._hideActorCard());
+    v.addEventListener("seeking", () => this._hideActorCard());
+    for (const ev of ["play", "pause", "seeked"]) {
+      v.addEventListener(ev, () => {
+        if (this._partyApplying) return;
+        if (this._party && this._party.host) this._partyPublishSoon();
+        else if (this._party && !this._party.host && ev !== "seeked") this._party.request(ev === "play" ? "play" : "pause");
+      });
     }
   };
 
@@ -307,6 +312,9 @@ export function installPlayerExtras(Player) {
       }
       dim.style.background = color;
       dim.style.opacity = String(alpha);
+      // Keep the layer out of the player when it is not used, so Fire TV draws
+      // the video on its normal hardware layer.
+      dim.style.display = alpha > 0 ? "block" : "none";
     }
 
     const boost = Number(this._eff("volumeBoost")) || 100;

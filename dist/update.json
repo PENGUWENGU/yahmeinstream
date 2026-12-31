@@ -1,9 +1,9 @@
 {
-  "versionCode": 27,
-  "versionName": "2.2.3-experimental",
+  "versionCode": 28,
+  "versionName": "2.2.4-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.3-experimental/YahStream.apk",
-  "sha256": "87369ff07f7fb462201332b7fb85bbbcce0fa201770abe7a7ac47c9db90d7fab",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.4-experimental/YahStream.apk",
+  "sha256": "499a84791573c1f1f2a28493850a4fb5203248fa8240bf7ba06e430ab5d23580",
   "size": 1347536,
-  "notes": "Experimental build 2.2.3: season button and season list in the player, better episode matching (JoJo Steel Ball Run and other anime), English source check and stronger source probing, reworked Browse with filters on the left and results on the right, Back returns to your last spot and exits on double press, Fire TV crop/fill and brightness fixes, color and contrast controls, smaller player popup, steadier subtitle auto-sync, live subtitle preview in Settings, grid posters match row size, working Home layout order, custom themes in Settings, and the Settings bottom cut-off fix."
+  "notes": "Experimental build 2.2.4: sound delay fixes. Subtitle auto-sync now stops every audio and video capture track after each sample, so the player sound returns to the direct path. Volume booster and Spatial audio now use the lowest-latency output, release the Web Audio sound path after the player closes, and show a note when they are on. The Fire TV dim layer is only drawn when it is used."
 }

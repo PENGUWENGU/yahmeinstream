@@ -177,44 +177,7 @@ export class Player {
   // -------------------------------------------------------------------------
 
   _bind() {
-    const v = this.video;
-    v.addEventListener("playing", () => {
-      this._clearWatchdog();
-      this.setLoading(false);
-      this.root.classList.add("is-playing");
-      this._updatePlayBtn();
-      if (this.fx.mode !== "off") this.fx.resume();
-      if (this.current && !this.sheetOpen && !this._errorShown && !this.nextOverlayVisible) {
-        // First play of a new episode: show the control bar for a few seconds.
-        if (this._peekOnPlay) this.showDock(null, { peek: true });
-        else this._armDockAutoHide();
-      }
-      this._peekOnPlay = false;
-    });
-    v.addEventListener("waiting", () => {
-      if (this.current && !this._errorShown) this.setLoading(true, "Buffering…");
-    });
-    v.addEventListener("canplay", () => {
-      this._clearWatchdog();
-      this.setLoading(false);
-    });
-    v.addEventListener("play", () => {
-      if (this.fx.mode !== "off") this.fx.resume();
-      this._updatePlayBtn();
-    });
-    v.addEventListener("pause", () => {
-      this.root.classList.remove("is-playing");
-      this._updatePlayBtn();
-      this._onPause();
-    });
-    v.addEventListener("click", () => this._onVideoClick());
-    v.addEventListener("ended", () => this._onEnded());
-    v.addEventListener("error", () => {
-      if (this.hls || !this.current || !v.error) return;
-      this._clearWatchdog();
-      if (this._autoFallback("Playback failed")) return;
-      this.showError(`Playback failed (${v.error.message || "error code " + v.error.code}).`);
-    });
+    this._bindVideo(this.video);
 
     this.backBtn.addEventListener("click", () => this.close());
     this.skipBtn.addEventListener("click", () => this._skipNow());
@@ -287,6 +250,48 @@ export class Player {
     window.addEventListener("keydown", (e) => this._onKeyDown(e), true);
     window.addEventListener("resize", () => {
       if (this.isOpen) this.upscaler.resize();
+    });
+  }
+
+  /** Player events on the <video> element. Bound again when the element is replaced. */
+  _bindVideo(v) {
+    if (!v) return;
+    v.addEventListener("playing", () => {
+      this._clearWatchdog();
+      this.setLoading(false);
+      this.root.classList.add("is-playing");
+      this._updatePlayBtn();
+      if (this.fx.mode !== "off") this.fx.resume();
+      if (this.current && !this.sheetOpen && !this._errorShown && !this.nextOverlayVisible) {
+        // First play of a new episode: show the control bar for a few seconds.
+        if (this._peekOnPlay) this.showDock(null, { peek: true });
+        else this._armDockAutoHide();
+      }
+      this._peekOnPlay = false;
+    });
+    v.addEventListener("waiting", () => {
+      if (this.current && !this._errorShown) this.setLoading(true, "Buffering…");
+    });
+    v.addEventListener("canplay", () => {
+      this._clearWatchdog();
+      this.setLoading(false);
+    });
+    v.addEventListener("play", () => {
+      if (this.fx.mode !== "off") this.fx.resume();
+      this._updatePlayBtn();
+    });
+    v.addEventListener("pause", () => {
+      this.root.classList.remove("is-playing");
+      this._updatePlayBtn();
+      this._onPause();
+    });
+    v.addEventListener("click", () => this._onVideoClick());
+    v.addEventListener("ended", () => this._onEnded());
+    v.addEventListener("error", () => {
+      if (this.hls || !this.current || !v.error) return;
+      this._clearWatchdog();
+      if (this._autoFallback("Playback failed")) return;
+      this.showError(`Playback failed (${v.error.message || "error code " + v.error.code}).`);
     });
   }
 
@@ -406,6 +411,48 @@ export class Player {
       setTimeout(refocus, 140);
       setTimeout(refocus, 420);
     }
+    // Volume booster and spatial audio send the sound through Web Audio. A
+    // <video> element stays on that extra sound path once it is first used, so
+    // give the next playback a fresh element with the direct sound path.
+    if (this.fx && this.fx.ctx) {
+      try {
+        this._resetVideoElement();
+      } catch {}
+    }
+  }
+
+  /** Replace the video element and rebind its listeners so its sound is not held in Web Audio. */
+  _resetVideoElement() {
+    const old = this.video;
+    if (!old || !old.parentNode) return;
+    const v = document.createElement("video");
+    v.id = old.id || "video";
+    v.setAttribute("playsinline", "");
+    v.setAttribute("webkit-playsinline", "");
+    v.preload = "auto";
+    old.parentNode.replaceChild(v, old);
+    try {
+      old.pause();
+    } catch {}
+    old.removeAttribute("src");
+    try {
+      old.load();
+    } catch {}
+    try {
+      if (this.fx && this.fx.dispose) this.fx.dispose();
+    } catch {}
+    try {
+      if (this.upscaler && this.upscaler.destroy) this.upscaler.destroy();
+    } catch {}
+    this.video = v;
+    this.fx = new AudioFX(v);
+    this.upscaler = new Upscaler(this.canvas, v);
+    this._bindVideo(v);
+    if (typeof this._bindVideoExtras === "function") this._bindVideoExtras(v);
+    this._tickBound = false;
+    this._startTick();
+    if (typeof this._applyVideoLook === "function") this._applyVideoLook();
+    if (typeof this._updateFillBtn === "function") this._updateFillBtn();
   }
 
   _resetUi() {

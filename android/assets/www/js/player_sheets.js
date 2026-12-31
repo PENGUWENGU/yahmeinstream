@@ -826,6 +826,11 @@ function sheetVideo(player) {
       if (note) note.textContent = v > 100 ? `Boost engine: active (+${(20 * Math.log10(v / 100)).toFixed(1)} dB)` : "Boost engine: idle (starts above 100%)";
     },
   });
+  if (eff("volumeBoost") > 100 || s.spatial !== "off") {
+    b.note(
+      "Volume booster and Spatial audio mix the sound in Web Audio. On some TVs that adds a small delay to the sound. For the direct sound path, set Volume booster to 100% and Spatial audio to Off."
+    );
+  }
 
   b.choice({
     label: "Just this movie",

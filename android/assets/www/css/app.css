@@ -2248,7 +2248,7 @@ body.gate-open #app {
    YahStream 2.2.3: fixed poster grids, Browse filters, picture controls,
    subtitle preview, custom theme editor, settings end padding
    ===================================================================== */
-.video-dim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 1; pointer-events: none; background: #000; opacity: 0; transition: opacity .15s ease; }
+.video-dim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 1; pointer-events: none; background: #000; opacity: 0; display: none; transition: opacity .15s ease; }
 
 /* Fixed poster size: grid mode uses the same card width as row mode, so cards do not grow. */
 .rail-plain { display: grid; grid-template-columns: repeat(auto-fill, minmax(0, calc(148px * var(--card-scale)))); gap: 18px 14px; justify-content: start; align-items: start; }

@@ -386,11 +386,27 @@ export async function captureAudioChunk(video, seconds = 10) {
     stream = null;
   }
   const tracks = stream && stream.getAudioTracks ? stream.getAudioTracks() : [];
-  if (!tracks.length) return { ok: false, error: "no_audio_track" };
-  if (typeof window === "undefined" || typeof window.MediaRecorder !== "function") {
+  // Only the sound is needed. A live capture track keeps the browser tapping
+  // the player's audio and video output, which can hold the sound behind the
+  // picture, so stop the video track at once and every track when the sample
+  // is done.
+  const stopTracks = () => {
+    try {
+      const all = stream && stream.getTracks ? stream.getTracks() : tracks;
+      for (const t of all) t.stop();
+    } catch {}
     try {
       for (const t of tracks) t.stop();
     } catch {}
+  };
+  if (stream && stream.getVideoTracks) {
+    try {
+      for (const t of stream.getVideoTracks()) t.stop();
+    } catch {}
+  }
+  if (!tracks.length) return { ok: false, error: "no_audio_track" };
+  if (typeof window === "undefined" || typeof window.MediaRecorder !== "function") {
+    stopTracks();
     return { ok: false, error: "no_recorder" };
   }
   const audioStream = new MediaStream(tracks);
@@ -406,9 +422,7 @@ export async function captureAudioChunk(video, seconds = 10) {
   try {
     rec = new MediaRecorder(audioStream, mimeType ? { mimeType, audioBitsPerSecond: 64000 } : undefined);
   } catch (e) {
-    try {
-      for (const t of tracks) t.stop();
-    } catch {}
+    stopTracks();
     return { ok: false, error: "recorder_failed" };
   }
   const chunks = [];
@@ -423,17 +437,25 @@ export async function captureAudioChunk(video, seconds = 10) {
   try {
     rec.start(250);
   } catch {
+    stopTracks();
     return { ok: false, error: "recorder_failed" };
   }
   await new Promise((r) => setTimeout(r, ms));
   try {
     if (rec.state !== "inactive") rec.stop();
   } catch {}
-  const blob = await stopped;
-  // Release the captured tracks (the video's own audio keeps playing).
+  // Never wait forever if the recorder does not fire "stop".
+  const blob = await Promise.race([
+    stopped,
+    new Promise((r) => setTimeout(() => r(new Blob(chunks, { type: rec.mimeType || mimeType || "audio/webm" })), 3000)),
+  ]);
+  // Release the whole capture so the sound returns to the direct path (the
+  // video's own audio keeps playing).
   try {
-    for (const t of tracks) t.stop();
+    rec.ondataavailable = null;
+    rec.onstop = null;
   } catch {}
+  stopTracks();
   if (!blob || blob.size < 400) return { ok: false, error: "empty_audio" };
   return { ok: true, blob, mime: blob.type || "audio/webm", startAt, seconds: ms / 1000 };
 }
