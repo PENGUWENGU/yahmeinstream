@@ -6,6 +6,7 @@ import android.content.ContentValues;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.graphics.Color;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -13,7 +14,9 @@ import android.os.Environment;
 import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Log;
+import android.view.Gravity;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
 import android.webkit.ConsoleMessage;
 import android.webkit.JavascriptInterface;
@@ -25,6 +28,9 @@ import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.widget.Button;
+import android.widget.LinearLayout;
+import android.widget.TextView;
 
 import org.json.JSONObject;
 
@@ -70,6 +76,7 @@ public class MainActivity extends Activity {
    * localStorage keeps every profile, sign-in and setting.
    */
   private void setupWebView() {
+    backPending = false;
     // WebView debugging stays available on devices that the owner is already
     // debugging over adb (emulators, test boxes), and is off for normal users.
     boolean adbOn = false;
@@ -111,10 +118,50 @@ public class MainActivity extends Activity {
     wv.addJavascriptInterface(new UpdaterBridge(), "YahStreamUpdater");
     wv.addJavascriptInterface(new DeviceBridge(), "YahStreamDevice");
 
-    setContentView(wv);
     if (port > 0) {
+      setContentView(wv);
       wv.loadUrl("http://127.0.0.1:" + port + "/index.html");
+    } else {
+      // The local server did not start: show a Retry screen instead of a black WebView.
+      webView = null;
+      try {
+        wv.destroy();
+      } catch (Exception ignored) {
+      }
+      showServerError();
     }
+  }
+
+  private void showServerError() {
+    LinearLayout box = new LinearLayout(this);
+    box.setOrientation(LinearLayout.VERTICAL);
+    box.setGravity(Gravity.CENTER);
+    box.setBackgroundColor(Color.BLACK);
+    int pad = (int) (32 * getResources().getDisplayMetrics().density);
+    box.setPadding(pad, pad, pad, pad);
+    TextView tv = new TextView(this);
+    tv.setText("The app could not start its local server. Press Retry.");
+    tv.setTextColor(Color.WHITE);
+    tv.setTextSize(18);
+    tv.setGravity(Gravity.CENTER);
+    box.addView(tv);
+    Button retry = new Button(this);
+    retry.setText("Retry");
+    retry.setOnClickListener(v -> retryServer());
+    box.addView(retry);
+    setContentView(box);
+  }
+
+  private void retryServer() {
+    try {
+      if (server == null) server = new LocalServer(getApplicationContext());
+      port = server.start();
+    } catch (Exception e) {
+      Log.e(TAG, "Local server failed to start", e);
+      port = 0;
+    }
+    if (port > 0) setupWebView();
+    else showServerError();
   }
 
   /** WebView client for every Android version. */
@@ -139,7 +186,11 @@ public class MainActivity extends Activity {
       Log.w(TAG, "WebView renderer gone (crashed=" + (detail != null && detail.didCrash()) + "); recreating WebView");
       if (view == webView) {
         webView = null;
+        backPending = false;
         try {
+          // Remove the dead WebView from the window before destroy().
+          android.view.ViewParent parent = view.getParent();
+          if (parent instanceof ViewGroup) ((ViewGroup) parent).removeView(view);
           view.destroy();
         } catch (Exception ignored) {
         }
@@ -158,6 +209,12 @@ public class MainActivity extends Activity {
       PackageManager pm = getPackageManager();
       boolean leanback = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION);
       return uiTv || leanback;
+    }
+
+    /** Random per-process token that protects the local API and media proxy. */
+    @JavascriptInterface
+    public String proxyToken() {
+      return server != null ? server.token() : "";
     }
 
     /** Save a backup text file; returns JSON {ok, name, location}. */
@@ -355,7 +412,10 @@ public class MainActivity extends Activity {
     }
     if (backPending) return;
     backPending = true;
-    webView.evaluateJavascript(
+    final WebView wv = webView;
+    // Never leave Back dead if the page never answers.
+    wv.postDelayed(() -> backPending = false, 1500);
+    wv.evaluateJavascript(
         "(function(){try{return window.__onBack?String(window.__onBack()):'false';}catch(e){return 'false';}})()",
         new ValueCallback<String>() {
           @Override

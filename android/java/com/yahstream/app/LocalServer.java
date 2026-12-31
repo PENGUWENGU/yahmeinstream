@@ -63,12 +63,27 @@ final class LocalServer {
         }
       });
   private final AtomicInteger seq = new AtomicInteger();
+  // Random per-process token: only the app WebView can read it through the JS bridge.
+  private final String secret = makeSecret();
   private ServerSocket server;
   private volatile boolean running;
   private volatile int boundPort;
 
   LocalServer(Context ctx) {
     this.assets = ctx.getAssets();
+  }
+
+  /** Protect the local API and media proxy from other apps and web pages. */
+  private static String makeSecret() {
+    byte[] b = new byte[16];
+    new java.security.SecureRandom().nextBytes(b);
+    StringBuilder sb = new StringBuilder(32);
+    for (byte x : b) sb.append(String.format(Locale.US, "%02x", x & 0xff));
+    return sb.toString();
+  }
+
+  String token() {
+    return secret;
   }
 
   // A stable loopback port keeps the WebView origin (http://127.0.0.1:<port>)
@@ -201,6 +216,15 @@ final class LocalServer {
         path = slash >= 0 ? path.substring(slash) : "/";
       }
 
+      boolean apiPost = "POST".equals(method) && ("/api/http".equals(path) || "/api/hls-register".equals(path)
+          || "/api/hls-audio".equals(path) || "/api/elevenlabs/transcribe".equals(path));
+      if (apiPost) {
+        String tok = reqHeaders.get("x-yahstream-token");
+        if (tok == null || !secret.equals(tok)) {
+          send(out, 403, "text/plain; charset=utf-8", "forbidden".getBytes(StandardCharsets.UTF_8), null, false);
+          return;
+        }
+      }
       if ("OPTIONS".equals(method)) {
         send(out, 204, "text/plain; charset=utf-8", new byte[0], "Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n", false);
         return;
@@ -271,7 +295,7 @@ final class LocalServer {
       audio = req.optString("audio", "");
     } catch (Exception ignored) {
     }
-    String id = "h" + seq.incrementAndGet();
+    String id = "h" + makeSecret();
     headerSets.put(id, new Reg(map, audio));
     send(out, 200, "application/json; charset=utf-8", ("{\"id\":\"" + id + "\"}").getBytes(StandardCharsets.UTF_8), null, false);
   }
@@ -314,6 +338,11 @@ final class LocalServer {
 
   private void handleHls(OutputStream out, String query, Map<String, String> reqHeaders) throws IOException {
     Map<String, String> params = parseQuery(query);
+    String tok = params.get("t");
+    if (tok == null || !secret.equals(tok)) {
+      send(out, 403, "text/plain; charset=utf-8", "forbidden".getBytes(StandardCharsets.UTF_8), null, false);
+      return;
+    }
     String id = params.containsKey("id") ? params.get("id") : "";
     String target = "";
     try {
@@ -328,7 +357,7 @@ final class LocalServer {
       return;
     }
     Reg reg = headerSets.get(id);
-    Proxy.hls(target, id, reg == null ? null : reg.headers, reg == null ? "" : reg.audio, reqHeaders.get("range"), out);
+    Proxy.hls(target, id, reg == null ? null : reg.headers, reg == null ? "" : reg.audio, reqHeaders.get("range"), out, secret);
   }
 
   // ---------------------------------------------------------------------------

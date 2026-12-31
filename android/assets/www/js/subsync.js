@@ -8,6 +8,8 @@
 //    detection on the same recorded chunk (no external service needed).
 // The result is a {offset, scale}: cue time -> cue time * scale + offset.
 
+import { proxyToken } from "./api.js";
+
 const SYNC_KEY = "zstream.subsync.v1";
 
 export function loadSyncMap() {
@@ -479,9 +481,10 @@ export async function captureAudioChunk(video, seconds = 10, signal) {
 /** POST /api/elevenlabs/transcribe -> {ok, words, text, simulated, error}. */
 export async function transcribeChunk({ audio, mime, key, language, signal }) {
   try {
+    const token = proxyToken();
     const init = {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...(token ? { "x-yahstream-token": token } : {}) },
       body: JSON.stringify({ audio, mime, key: key || "", language: language || "en" }),
     };
     if (signal) init.signal = signal;

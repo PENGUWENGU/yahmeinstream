@@ -125,6 +125,7 @@ export class AudioFX {
       this.mode = "off";
       return false;
     }
+    const prev = this.chain;
     try {
       this.source.disconnect();
       this.source.connect(built.input);
@@ -137,6 +138,11 @@ export class AudioFX {
       this._teardown();
       this.mode = "off";
       return false;
+    }
+    if (prev && prev !== built) {
+      try {
+        prev.dispose();
+      } catch {}
     }
     this.chain = built;
     this.mode = mode;

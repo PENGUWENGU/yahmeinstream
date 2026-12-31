@@ -48,6 +48,8 @@ export function installPlayerExtras(Player) {
     this._applyVideoLook();
     this._updateTopBar();
     this._nativeSubKey = "";
+    this._srcInit = false;
+    this._srcOpen = new Set();
     if (this._party) {
       if (this._party.host) setTimeout(() => this._partyPublish(), 0);
       else this._party.request("sync");
@@ -943,7 +945,7 @@ export function installPlayerExtras(Player) {
       }
       const hls = this.hls;
       const tracks = (hls && hls.subtitleTracks) || [];
-      const key = `${store.settings.subNative ? "on" : "off"}:${tracks.length}`;
+      const key = store.settings.subNative ? `on:${tracks.length}:${hls ? hls.subtitleTrack : -1}` : `off:${tracks.length}`;
       if (key !== this._nativeSubKey) this._applyNativeSubs(false);
     }
     // 2. Quality mode after a new HLS instance parsed its manifest.

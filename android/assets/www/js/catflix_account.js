@@ -106,7 +106,7 @@ export const catflixAccount = {
       device: String(device || "").trim() || "Fire TV",
       profile: profile || { colorA: "#ff8a2a", colorB: "#0a54ff", icon: "cat" },
     };
-    const res = await serviceCall(base(), "/auth/password/register", { method: "POST", body });
+    const res = await serviceCall(base(), "/auth/password/register", { method: "POST", body, nameTaken: true });
     const out = finishLogin(res);
     try {
       applyMe(out, await fetchMe(out.token));

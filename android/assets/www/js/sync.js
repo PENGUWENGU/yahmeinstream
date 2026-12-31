@@ -118,20 +118,23 @@ function catMeta(item, type) {
 // Remote IDs (needed for MeowTV deletes and Catflix episode deletes)
 // ---------------------------------------------------------------------------
 
-let remoteIds = {
-  profileId: "",
-  catflix: { progress: new Map(), history: new Map() }, // progressKey -> {seasonId, episodeId}
-  meowtv: { watchlist: new Map(), progress: new Map() }, // key -> id ; progressId(rec) -> id
-};
-const mwProgId = (key, season, episode) => `${key}|s${season || 0}e${episode || 0}`;
-
-function resetRemoteIds(profileId) {
-  remoteIds = {
-    profileId,
-    catflix: { progress: new Map(), history: new Map() },
-    meowtv: { watchlist: new Map(), progress: new Map() },
-  };
+// Each profile has its own remote ids, so queued work for a profile never reads another profile's ids.
+const remoteIdsByProfile = new Map();
+function remoteIdsFor(profileId) {
+  const id = String(profileId || "");
+  let ids = remoteIdsByProfile.get(id);
+  if (!ids) {
+    ids = {
+      profileId: id,
+      catflix: { progress: new Map(), history: new Map() }, // progressKey -> {seasonId, episodeId}
+      meowtv: { watchlist: new Map(), progress: new Map() }, // key -> id ; progressId(rec) -> id
+    };
+    remoteIdsByProfile.set(id, ids);
+  }
+  return ids;
 }
+const mwProgId = (key, season, episode) => `${key}|s${season || 0}e${episode || 0}`;
+let activeIds = null;
 
 // Catflix bookmark group order, stored per profile so the Bookmarks page can sort its sections.
 const GROUP_ORDER_KEY = "zstream.groups.v1";
@@ -267,7 +270,7 @@ function mergeHistory(out, local, raw) {
     finished: !!finished,
     updatedAt: remoteTime || (existing && existing.updatedAt) || Date.now(),
   };
-  if (seasonId || episodeId) remoteIds.catflix.history.set(hkey, { seasonId, episodeId });
+  if ((seasonId || episodeId) && activeIds) activeIds.catflix.history.set(hkey, { seasonId, episodeId });
 }
 
 function capHistory(out) {
@@ -278,7 +281,8 @@ function capHistory(out) {
   for (const e of entries.slice(0, 300)) out.history[e.hkey] = e;
 }
 
-function catflixApply(out, local, data) {
+function catflixApply(out, local, data, ids) {
+  activeIds = ids || null;
   for (const b of data.bookmarks || []) {
     const tmdbId = (b.tmdbId != null ? b.tmdbId : (b.tmdb_id != null ? b.tmdb_id : (b.id != null ? b.id : b.meta && b.meta.tmdbId)));
     const meta = b.meta || b;
@@ -312,7 +316,7 @@ function catflixApply(out, local, data) {
     const duration = parseNum((p.duration != null ? p.duration : (p.totalDuration != null ? p.totalDuration : 0)));
     const finished = p.completed === true || p.finished === true || (duration > 0 && watched >= duration - 2);
     const updatedAt = parseTime((p.updatedAt != null ? p.updatedAt : (p.watchedAt != null ? p.watchedAt : (p.updated_at != null ? p.updated_at : p.createdAt))));
-    if (se.seasonId || se.episodeId) remoteIds.catflix.progress.set(keyOf(type, tmdbId), { seasonId: se.seasonId, episodeId: se.episodeId });
+    if ((se.seasonId || se.episodeId) && activeIds) activeIds.catflix.progress.set(keyOf(type, tmdbId), { seasonId: se.seasonId, episodeId: se.episodeId });
     mergeProgress(out, local, {
       type,
       tmdbId,
@@ -360,13 +364,14 @@ function catflixApply(out, local, data) {
   }
 }
 
-function meowtvApply(out, local, data) {
+function meowtvApply(out, local, data, ids) {
+  activeIds = ids || null;
   for (const w of data.watchlist || []) {
     const mediaId = (w.media_id != null ? w.media_id : (w.mediaId != null ? w.mediaId : w.tmdb_id));
     if (mediaId == null) continue;
     const type = metaType((w.media_type != null ? w.media_type : w.type));
     const key = keyOf(type, mediaId);
-    remoteIds.meowtv.watchlist.set(key, w.id);
+    if (activeIds) activeIds.meowtv.watchlist.set(key, w.id);
     const remote = remoteItem({
       tmdbId: mediaId,
       type,
@@ -392,7 +397,7 @@ function meowtvApply(out, local, data) {
     const finished = p.finished === true || (duration > 0 && position >= duration - 2);
     const updatedAt = parseTime((p.updated_at != null ? p.updated_at : p.updatedAt));
     const key = keyOf(type, mediaId);
-    remoteIds.meowtv.progress.set(mwProgId(key, season, episode), p.id);
+    if (activeIds) activeIds.meowtv.progress.set(mwProgId(key, season, episode), p.id);
     mergeProgress(out, local, {
       type,
       tmdbId: mediaId,
@@ -450,7 +455,7 @@ let queueTimer = 0;
 let draining = false;
 let lastPushError = "";
 let lastPushService = "";
-const pendingProgress = new Map(); // key -> {rec, timer}
+const pendingProgress = new Map(); // "pid|key" -> {pid, key, rec, timer}
 
 function enqueue(op, front = false) {
   queue.push(op);
@@ -491,6 +496,14 @@ async function drain() {
         }
       } catch (e) {
         const msg = (e && e.message) || String(e);
+        const code = Number(e && e.status) || 0;
+        // A permanent client error (for example deleting an item that is already gone)
+        // must not block every later change in the queue.
+        if ([400, 404, 405, 409, 410, 413, 422].includes(code)) {
+          queue.shift();
+          saveQueue();
+          continue;
+        }
         const svc = op.service || "account";
         lastPushError = msg;
         lastPushService = svc;
@@ -512,6 +525,7 @@ async function drain() {
 async function runOp(op) {
   const p = account.get(op.profileId);
   if (!p) return;
+  const ids = remoteIdsFor(op.profileId);
   if (op.service === "catflix") {
     const cf = p.services.catflix;
     if (!cf) return;
@@ -546,28 +560,28 @@ async function runOp(op) {
       case "watchlist-add": {
         const res = await meowtvAccount.addWatchlist(mw, op.body);
         const id = res && ((res.id != null ? res.id : (res.item && res.item.id != null ? res.item && res.item.id : res.added && res.added.id)));
-        if (id != null) remoteIds.meowtv.watchlist.set(op.key, id);
-        else if (!remoteIds.meowtv.watchlist.has(op.key)) await refreshMeowWatchlistId(mw, op.key, op.mediaId, op.body);
+        if (id != null) ids.meowtv.watchlist.set(op.key, id);
+        else if (!ids.meowtv.watchlist.has(op.key)) await refreshMeowWatchlistId(mw, ids, op.key, op.mediaId, op.body);
         break;
       }
       case "watchlist-remove": {
-        let id = remoteIds.meowtv.watchlist.get(op.key);
-        if (id == null) id = await refreshMeowWatchlistId(mw, op.key, op.mediaId, op.body);
+        let id = ids.meowtv.watchlist.get(op.key);
+        if (id == null) id = await refreshMeowWatchlistId(mw, ids, op.key, op.mediaId, op.body);
         if (id != null) await meowtvAccount.removeWatchlist(mw, id);
-        remoteIds.meowtv.watchlist.delete(op.key);
+        ids.meowtv.watchlist.delete(op.key);
         break;
       }
       case "progress-put": {
         const res = await meowtvAccount.saveProgress(mw, op.body);
         const id = res && ((res.id != null ? res.id : (res.item && res.item.id != null ? res.item && res.item.id : res.progress && res.progress.id)));
-        if (id != null) remoteIds.meowtv.progress.set(op.pid, id);
+        if (id != null) ids.meowtv.progress.set(op.pid, id);
         break;
       }
       case "progress-delete": {
-        let id = remoteIds.meowtv.progress.get(op.pid);
-        if (id == null) id = await refreshMeowProgressId(mw, op.pid, op.match);
+        let id = ids.meowtv.progress.get(op.pid);
+        if (id == null) id = await refreshMeowProgressId(mw, ids, op.pid, op.match);
         if (id != null) await meowtvAccount.deleteProgress(mw, id);
-        remoteIds.meowtv.progress.delete(op.pid);
+        ids.meowtv.progress.delete(op.pid);
         break;
       }
     }
@@ -578,41 +592,41 @@ async function runOp(op) {
   }
 }
 
-async function refreshMeowWatchlistId(mw, key, mediaId, body) {
+async function refreshMeowWatchlistId(mw, ids, key, mediaId, body) {
   try {
     const data = await meowtvAccount.pull({ token: mw.token });
     for (const w of data.watchlist || []) {
       const k = keyOf(metaType(w.media_type), w.media_id);
-      remoteIds.meowtv.watchlist.set(k, w.id);
+      ids.meowtv.watchlist.set(k, w.id);
     }
     for (const pr of data.progress || []) {
       const k = keyOf(metaType(pr.media_type), pr.media_id);
-      remoteIds.meowtv.progress.set(mwProgId(k, pr.season, pr.episode), pr.id);
+      ids.meowtv.progress.set(mwProgId(k, pr.season, pr.episode), pr.id);
     }
   } catch {}
-  let id = remoteIds.meowtv.watchlist.get(key);
+  let id = ids.meowtv.watchlist.get(key);
   if (id == null && body) {
     // Add again (an "already exists" answer still leaves us without the id).
     try {
       const res = await meowtvAccount.addWatchlist(mw, body);
       id = res && ((res.id != null ? res.id : res.item && res.item.id));
-      if (id != null) remoteIds.meowtv.watchlist.set(key, id);
+      if (id != null) ids.meowtv.watchlist.set(key, id);
     } catch {}
   }
   return (id != null ? id : null);
 }
 
-async function refreshMeowProgressId(mw, pid, match) {
+async function refreshMeowProgressId(mw, ids, pid, match) {
   try {
     const data = await meowtvAccount.pull({ token: mw.token });
     for (const pr of data.progress || []) {
       const k = keyOf(metaType(pr.media_type), pr.media_id);
-      remoteIds.meowtv.progress.set(mwProgId(k, pr.season, pr.episode), pr.id);
+      ids.meowtv.progress.set(mwProgId(k, pr.season, pr.episode), pr.id);
     }
   } catch {}
-  let id = remoteIds.meowtv.progress.get(pid);
+  let id = ids.meowtv.progress.get(pid);
   if (id == null && match) {
-    const found = [...remoteIds.meowtv.progress.entries()].find(([k]) => k.startsWith(match.key + "|"));
+    const found = [...ids.meowtv.progress.entries()].find(([k]) => k.startsWith(match.key + "|"));
     if (found) id = found[1];
   }
   return (id != null ? id : null);
@@ -622,7 +636,7 @@ async function refreshMeowProgressId(mw, pid, match) {
 // Event -> operations
 // ---------------------------------------------------------------------------
 
-function catProgressBody(rec, finished) {
+function catProgressBody(rec, finished, ids) {
   const ref = tmdbRef(rec.item);
   if (!ref) return null;
   const isTv = ref.type === "tv";
@@ -637,16 +651,16 @@ function catProgressBody(rec, finished) {
   if (isTv) {
     body.seasonNumber = parseNum(rec.season);
     body.episodeNumber = parseNum(rec.episode);
-    const ids = remoteIds.catflix.progress.get(rec.key || rec.item.key);
-    if (ids) {
-      if (ids.seasonId != null) body.seasonId = ids.seasonId;
-      if (ids.episodeId != null) body.episodeId = ids.episodeId;
+    const rid = ids && ids.catflix.progress.get(rec.key || rec.item.key);
+    if (rid) {
+      if (rid.seasonId != null) body.seasonId = rid.seasonId;
+      if (rid.episodeId != null) body.episodeId = rid.episodeId;
     }
   }
   return { ref, body };
 }
 
-function catHistoryBody(rec) {
+function catHistoryBody(rec, ids) {
   const ref = tmdbRef(rec.item);
   if (!ref) return null;
   const isTv = ref.type === "tv";
@@ -663,10 +677,10 @@ function catHistoryBody(rec) {
   if (isTv) {
     body.seasonNumber = parseNum(rec.season);
     body.episodeNumber = parseNum(rec.episode);
-    const ids = remoteIds.catflix.history.get(rec.hkey) || remoteIds.catflix.progress.get(rec.key || rec.item.key);
-    if (ids) {
-      if (ids.seasonId != null) body.seasonId = ids.seasonId;
-      if (ids.episodeId != null) body.episodeId = ids.episodeId;
+    const rid = ids && (ids.catflix.history.get(rec.hkey) || ids.catflix.progress.get(rec.key || rec.item.key));
+    if (rid) {
+      if (rid.seasonId != null) body.seasonId = rid.seasonId;
+      if (rid.episodeId != null) body.episodeId = rid.episodeId;
     }
   }
   return { ref, body };
@@ -706,6 +720,7 @@ export function handleStoreEvent(evt) {
   const pid = opProfileId();
   const p = account.get(pid);
   if (!p) return;
+  const ids = remoteIdsFor(pid);
   const hasCf = !!p.services.catflix;
   const hasMw = !!p.services.meowtv;
   if (!hasCf && !hasMw) return;
@@ -752,23 +767,25 @@ export function handleStoreEvent(evt) {
     if (!rec || rec.nextUp) return;
     if (!tmdbRef(rec.item)) return;
     const key = evt.key;
-    const prev = pendingProgress.get(key);
+    const pk = `${pid}|${key}`;
+    const prev = pendingProgress.get(pk);
     if (prev) clearTimeout(prev.timer);
     const timer = setTimeout(() => {
-      pendingProgress.delete(key);
-      flushProgressEntry(key, rec);
+      pendingProgress.delete(pk);
+      flushProgressEntry(key, rec, pid);
     }, 6000);
-    pendingProgress.set(key, { rec, timer });
+    pendingProgress.set(pk, { pid, key, rec, timer });
     return;
   }
 
   if (evt.type === "progress-remove") {
     const key = evt.key;
     const rec = evt.rec || {};
-    const prev = pendingProgress.get(key);
+    const pk = `${pid}|${key}`;
+    const prev = pendingProgress.get(pk);
     if (prev) {
       clearTimeout(prev.timer);
-      pendingProgress.delete(key);
+      pendingProgress.delete(pk);
     }
     const ref = tmdbRef(rec.item);
     if (!ref) return;
@@ -781,10 +798,10 @@ export function handleStoreEvent(evt) {
       if (isTv) {
         body.seasonNumber = parseNum(rec.season);
         body.episodeNumber = parseNum(rec.episode);
-        const ids = remoteIds.catflix.progress.get(key);
-        if (ids) {
-          if (ids.seasonId != null) body.seasonId = ids.seasonId;
-          if (ids.episodeId != null) body.episodeId = ids.episodeId;
+        const rid = ids.catflix.progress.get(key);
+        if (rid) {
+          if (rid.seasonId != null) body.seasonId = rid.seasonId;
+          if (rid.episodeId != null) body.episodeId = rid.episodeId;
         }
       }
       enqueue({ service: "catflix", kind: "progress-delete", profileId: pid, tmdbId: ref.id, body });
@@ -801,7 +818,7 @@ export function handleStoreEvent(evt) {
     // Only finished playback is written to Catflix watch history; in-progress
     // positions already go through the progress endpoint.
     if (!rec.finished) return;
-    const cp = catHistoryBody(rec);
+    const cp = catHistoryBody(rec, ids);
     const mp = mwProgressBody(rec, true);
     if (!cp || !mp) return;
     if (hasCf) enqueue({ service: "catflix", kind: "history-put", profileId: pid, tmdbId: cp.ref.id, body: cp.body });
@@ -814,15 +831,15 @@ export function handleStoreEvent(evt) {
     const ref = tmdbRef(rec.item);
     if (!ref) return;
     const isTv = ref.type === "tv";
-    const ids = isTv ? remoteIds.catflix.history.get(rec.hkey) || remoteIds.catflix.progress.get(rec.key || ref.key) : null;
+    const rid = isTv ? ids.catflix.history.get(rec.hkey) || ids.catflix.progress.get(rec.key || ref.key) : null;
     if (hasCf) {
       const body = {};
       if (isTv) {
         body.seasonNumber = parseNum(rec.season);
         body.episodeNumber = parseNum(rec.episode);
-        if (ids) {
-          if (ids.seasonId != null) body.seasonId = ids.seasonId;
-          if (ids.episodeId != null) body.episodeId = ids.episodeId;
+        if (rid) {
+          if (rid.seasonId != null) body.seasonId = rid.seasonId;
+          if (rid.episodeId != null) body.episodeId = rid.episodeId;
         }
       }
       enqueue({ service: "catflix", kind: "history-delete", profileId: pid, tmdbId: ref.id, body });
@@ -856,7 +873,7 @@ export function handleStoreEvent(evt) {
     const prev = evt.prev || {};
     for (const rec of Object.values(prev)) {
       if (!rec || !rec.item) continue;
-      const cp = catHistoryBody(rec);
+      const cp = catHistoryBody(rec, ids);
       if (cp && hasCf) enqueue({ service: "catflix", kind: "history-delete", profileId: pid, tmdbId: cp.ref.id, body: cp.body });
     }
     return;
@@ -865,27 +882,26 @@ export function handleStoreEvent(evt) {
   if (evt.type === "cleared") {
     // Remote ids we knew about from the last pull are removed one by one.
     if (hasCf) {
-      for (const key of remoteIds.catflix.progress.keys()) {
+      for (const key of ids.catflix.progress.keys()) {
         const m = /^tmdb:(?:tv|movie):(.+)$/.exec(key);
         if (m) enqueue({ service: "catflix", kind: "progress-delete", profileId: pid, tmdbId: m[1], body: {} });
       }
-      for (const hkey of remoteIds.catflix.history.keys()) {
+      for (const hkey of ids.catflix.history.keys()) {
         const m = /^tmdb:(?:tv|movie):([^|]+)/.exec(hkey);
         if (m) enqueue({ service: "catflix", kind: "history-delete", profileId: pid, tmdbId: m[1], body: {} });
       }
     }
     if (hasMw) {
-      for (const [k, id] of remoteIds.meowtv.watchlist.entries()) enqueue({ service: "meowtv", kind: "watchlist-remove", profileId: pid, key: k, body: null });
-      for (const [k] of remoteIds.meowtv.progress.entries()) enqueue({ service: "meowtv", kind: "progress-delete", profileId: pid, pid: k, match: null });
+      for (const [k, id] of ids.meowtv.watchlist.entries()) enqueue({ service: "meowtv", kind: "watchlist-remove", profileId: pid, key: k, body: null });
+      for (const [k] of ids.meowtv.progress.entries()) enqueue({ service: "meowtv", kind: "progress-delete", profileId: pid, pid: k, match: null });
     }
   }
 }
 
-function flushProgressEntry(key, rec) {
-  const pid = opProfileId();
+function flushProgressEntry(key, rec, pid = opProfileId()) {
   const p = account.get(pid);
   if (!p) return;
-  const cp = catProgressBody(rec, false);
+  const cp = catProgressBody(rec, false, remoteIdsFor(pid));
   const mp = mwProgressBody(rec, false);
   if (!cp || !mp) return;
   if (p.services.catflix) enqueue({ service: "catflix", kind: "progress-put", profileId: pid, tmdbId: cp.ref.id, body: cp.body });
@@ -952,8 +968,13 @@ export const sync = {
     if (queue.length) scheduleDrain(900);
   },
 
-  /** Status -> idle after a sign-out or a profile switch. */
+  /** Status -> idle after a sign-out or a profile switch. Pending progress goes to its own profile. */
   reset() {
+    for (const [pk, entry] of pendingProgress.entries()) {
+      clearTimeout(entry.timer);
+      pendingProgress.delete(pk);
+      flushProgressEntry(entry.key, entry.rec, entry.pid);
+    }
     status = { state: "idle", lastSync: status.lastSync, error: "", services: { catflix: "off", meowtv: "off" } };
     emitStatus();
   },
@@ -968,7 +989,7 @@ export const sync = {
       return { ok: false, skipped: true, status };
     }
     if (syncPromise && syncPromise.pid === pid) return syncPromise.promise;
-    if (remoteIds.profileId !== pid) resetRemoteIds(pid);
+    const ids = remoteIdsFor(pid);
     ensureGroupOrder(pid);
     const run = (async () => {
       status = {
@@ -982,7 +1003,7 @@ export const sync = {
       };
       emitStatus();
       const local = localItemsByKey();
-      const base = { myList: [...store.myList], progress: { ...store.progress }, history: { ...store.history } };
+      const applied = [];
       const errors = [];
       let okCount = 0;
       const cf = p.services.catflix;
@@ -993,7 +1014,7 @@ export const sync = {
           catflixAccount
             .pull(cf)
             .then((data) => {
-              catflixApply(base, local, data);
+              applied.push({ svc: "catflix", data });
               if (data.groupOrderOk) {
                 groupOrder = data.groupOrder.slice();
                 writeGroupOrder(pid, groupOrder);
@@ -1012,7 +1033,7 @@ export const sync = {
           meowtvAccount
             .pull(mw)
             .then((data) => {
-              meowtvApply(base, local, data);
+              applied.push({ svc: "meowtv", data });
               status.services.meowtv = "ok";
               okCount++;
             })
@@ -1023,8 +1044,13 @@ export const sync = {
         );
       }
       await Promise.all(jobs);
-      // Keep only entries that still belong to the active profile/scope.
+      // Merge the pull results into the data as it is now, so local changes made while pulling are kept.
       if (account.activeId === pid) {
+        const base = { myList: [...store.myList], progress: { ...store.progress }, history: { ...store.history } };
+        for (const item of applied) {
+          if (item.svc === "catflix") catflixApply(base, local, item.data, ids);
+          else meowtvApply(base, local, item.data, ids);
+        }
         capHistory(base);
         store.replaceData({ myList: base.myList, progress: base.progress, history: base.history });
       }
@@ -1049,10 +1075,10 @@ export const sync = {
 
   /** Push every waiting progress/queue item now (player close, finish, manual sync). */
   async flush() {
-    for (const [key, entry] of pendingProgress.entries()) {
+    for (const [pk, entry] of pendingProgress.entries()) {
       clearTimeout(entry.timer);
-      pendingProgress.delete(key);
-      flushProgressEntry(key, entry.rec);
+      pendingProgress.delete(pk);
+      flushProgressEntry(entry.key, entry.rec, entry.pid);
     }
     if (queueTimer) {
       clearTimeout(queueTimer);
@@ -1085,7 +1111,7 @@ export const sync = {
 
   _debug: {
     get remoteIds() {
-      return remoteIds;
+      return remoteIdsFor(account.activeId);
     },
     get queueLength() {
       return queue.length;

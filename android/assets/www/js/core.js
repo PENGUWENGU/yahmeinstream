@@ -31,7 +31,7 @@ export function saveJSON(key, value) {
 }
 
 // Shown in Settings -> About. Keep it equal to the versionName in tools/build_apk.sh.
-export const APP_VERSION = "2.2.15-experimental";
+export const APP_VERSION = "2.2.16-experimental";
 
 // Built-in update link. The app checks this by itself at launch and from
 // Settings; the user never has to enter a link. The value points to update.json
@@ -496,6 +496,9 @@ export const store = {
   saveSettings() {
     saveJSON(SETTINGS_KEY, this.settings);
     applyTheme();
+    try {
+      applySubtitleStyle();
+    } catch {}
     emitSettings({ type: "settings" });
   },
   /** Settings that are safe to store on the account server (no personal API keys). */
@@ -509,6 +512,9 @@ export const store = {
     this.settings = next;
     saveJSON(SETTINGS_KEY, next);
     applyTheme();
+    try {
+      applySubtitleStyle();
+    } catch {}
     emitSettings({ type: "settings", remote: true });
   },
   saveUpdate() {

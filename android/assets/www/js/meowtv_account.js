@@ -156,6 +156,7 @@ export const meowtvAccount = {
     const res = await serviceCall(base(), "/auth/signup", {
       method: "POST",
       body: { email: em, password: pw, username: un, displayName: String(displayName || un).trim(), altcha },
+      nameTaken: true,
     });
     const out = finish(res, { username: un, displayName: displayName || un, email: em });
     try {

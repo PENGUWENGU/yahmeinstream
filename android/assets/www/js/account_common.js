@@ -18,12 +18,14 @@ export function serverMessage(body) {
   }
 }
 
-export function friendlyError(status, body) {
+export function friendlyError(status, body, opts = {}) {
   const raw = serverMessage(body);
   const low = raw.toLowerCase();
   if (status === 401) return "Wrong username or password, or the sign-in expired.";
   if (status === 403) return "This account is not allowed to sign in: " + (raw || "forbidden");
-  if (status === 409 || /taken|already|exists/i.test(low)) return "That name is already taken. Pick another one.";
+  // Only signup calls should turn a conflict into a username message; other endpoints
+  // can also answer 409 or say "already" for unrelated reasons.
+  if (opts.nameTaken && (status === 409 || /taken|already|exists/i.test(low))) return "That name is already taken. Pick another one.";
   if (status === 429) return "Too many attempts. Wait a minute and try again.";
   if (status >= 500) return "The account server had a problem. Try again in a moment.";
   if (status === 400 && raw && !/invalid request body/i.test(raw)) return raw;
@@ -35,7 +37,7 @@ export function friendlyError(status, body) {
  * Call one account endpoint through the local /api/http proxy.
  * Returns parsed JSON. Throws AccountError on a bad status or network error.
  */
-export async function serviceCall(base, path, { method = "GET", body, token, parse = true } = {}) {
+export async function serviceCall(base, path, { method = "GET", body, token, parse = true, nameTaken = false } = {}) {
   const headers = { Accept: "application/json" };
   if (body !== undefined) headers["Content-Type"] = "application/json";
   if (token) headers.Authorization = `Bearer ${token}`;
@@ -51,7 +53,7 @@ export async function serviceCall(base, path, { method = "GET", body, token, par
     throw new AccountError("Could not reach the account server. Check your internet connection.", 0);
   }
   if (res.status < 200 || res.status >= 300) {
-    throw new AccountError(friendlyError(res.status, res.body || ""), res.status);
+    throw new AccountError(friendlyError(res.status, res.body || "", { nameTaken }), res.status);
   }
   if (!parse) return null;
   if (!res.body) return null;

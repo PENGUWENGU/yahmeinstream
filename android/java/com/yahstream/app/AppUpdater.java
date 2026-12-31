@@ -257,7 +257,7 @@ final class AppUpdater {
       }
       installApk(apk);
       deleteQuietly(apk);
-      busy = false;
+      // Keep busy until the installer reports a final status, so a second update cannot start.
       emit("installing", 100, "Confirm the update on your screen to finish.");
     } catch (Exception e) {
       deleteQuietly(apk);
@@ -383,6 +383,7 @@ final class AppUpdater {
       Intent confirm = getConfirmIntent(intent);
       MainActivity a = activity;
       if (confirm == null || a == null) {
+        busy = false;
         emit("failed", 0, "The installer did not open. Try again.");
         return;
       }
@@ -392,11 +393,13 @@ final class AppUpdater {
         emit("installing", 100, "Confirm the update on your screen to finish.");
       } catch (Exception e) {
         Log.w(TAG, "Could not open installer", e);
+        busy = false;
         emit("failed", 0, "The installer did not open. Try again.");
       }
       return;
     }
     if (status == PackageInstaller.STATUS_SUCCESS) {
+      busy = false;
       emit("success", 100, "Update installed. Open YahStream again to use the new version.");
       return;
     }
@@ -425,6 +428,7 @@ final class AppUpdater {
         message = "The update could not be installed. Try again.";
         break;
     }
+    busy = false;
     emit("failed", 0, message);
   }
 

@@ -79,6 +79,7 @@ const state = {
   mylistTab: "continue",
   search: {
     q: "",
+    focused: false,
     filter: "all",
     results: [],
     loading: false,
@@ -104,6 +105,7 @@ let renderToken = 0;
 let finding = { cancelled: false, item: null, season: 0, episode: 0, retry: null };
 let detailReturn = null;
 let pendingRestore = null;
+let personSeq = 0;
 // Top-level tabs (Home, Browse): Back scrolls to the top first, then a second Back exits.
 let topBack = { armedAt: 0, saved: null, timer: 0 };
 const railCache = new Map();
@@ -738,7 +740,9 @@ function initHeroCarousel() {
   if (!carousel) return;
   const track = carousel.querySelector(".hero-track");
   const dots = Array.from(carousel.querySelectorAll(".hero-dot"));
-  if (!track || dots.length < 2) return;
+  if (!track) return;
+  loadHeroLogos(homeHeroItems());
+  if (dots.length < 2) return;
   let idx = 0;
   const setActive = (i) => {
     idx = Math.max(0, Math.min(dots.length - 1, i));
@@ -803,7 +807,6 @@ function initHeroCarousel() {
     if (!e.relatedTarget || !carousel.contains(e.relatedTarget)) restart();
   });
   restart();
-  loadHeroLogos(homeHeroItems());
 }
 
 function homeSub(item) {
@@ -1104,12 +1107,14 @@ function searchResultsHtml() {
 /** Show search results in place of the Browse filters while the query has 2 or more characters. */
 function renderSearchResults() {
   const searching = state.search.q.trim().length >= 2;
+  // Also show the search panel while the box has focus, so recent and suggested searches are reachable.
+  const panelOpen = searching || !!state.search.focused;
   const panel = document.getElementById("search-panel");
   const browse = document.getElementById("disc-browse");
-  if (panel) panel.classList.toggle("hidden", !searching);
-  if (browse) browse.classList.toggle("hidden", searching);
+  if (panel) panel.classList.toggle("hidden", !panelOpen);
+  if (browse) browse.classList.toggle("hidden", panelOpen);
   $$('[data-act="search-filter"]').forEach((c) => c.classList.toggle("active", c.dataset.filter === state.search.filter));
-  if (!searching) return;
+  if (!panelOpen) return;
   const box = document.getElementById("search-results");
   if (box) box.innerHTML = searchResultsHtml();
 }
@@ -1265,10 +1270,11 @@ function discoverHtml() {
     discGroup("Rating", "discover-rating", DISCOVER_RATINGS.map((r) => ({ value: r.id, label: r.name, active: String(d.rating || "") === r.id })));
   const searchBar =
     `<div class="search-bar browse-search"><span class="search-ico">${icon("search")}</span><input id="search-input" class="search-input" type="search" placeholder="Search movies, TV shows, anime…" value="${esc(s.q)}" autocomplete="off" spellcheck="false" enterkeyhint="search" aria-label="Search or browse"><button type="button" class="search-clear${s.q ? "" : " hidden"}" id="search-clear" data-act="search-clear" aria-label="Clear search">${icon("close")}</button></div>`;
+  const panelOpen = searching || !!s.focused;
   const searchPanel =
-    `<div id="search-panel"${searching ? "" : ` class="hidden"`}>` +
+    `<div id="search-panel"${panelOpen ? "" : ` class="hidden"`}>` +
     `<div class="chips">${SEARCH_FILTERS.map((f) => `<button type="button" class="chip${s.filter === f.id ? " active" : ""}" data-act="search-filter" data-filter="${f.id}">${esc(f.name)}</button>`).join("")}</div>` +
-    `<div id="search-results">${searching ? searchResultsHtml() : ""}</div>` +
+    `<div id="search-results">${panelOpen ? searchResultsHtml() : ""}</div>` +
     `</div>`;
   return (
     `<section class="view page discover-view">` +
@@ -1277,7 +1283,7 @@ function discoverHtml() {
     `</div>` +
     searchBar +
     searchPanel +
-    `<div id="disc-browse"${searching ? ` class="hidden"` : ""}>` +
+    `<div id="disc-browse"${panelOpen ? ` class="hidden"` : ""}>` +
     `<div class="disc-layout">` +
     `<aside class="disc-panel disc-side" aria-label="Browse filters">` +
     `<div class="disc-side-head"><span class="disc-side-title">Filters</span>${discoverHasFilters(d) ? `<button type="button" class="disc-reset-link" data-act="discover-reset">Reset</button>` : ""}</div>` +
@@ -1337,6 +1343,8 @@ async function loadDiscover({ append = false, focus = "" } = {}) {
 
 function renderDiscoverPage() {
   setView(discoverHtml());
+  // Back from a title keeps the loaded pages and scroll position; only a fresh open reloads page 1.
+  if (state.discover.items.length && pendingRestore) return;
   loadDiscover();
 }
 
@@ -1373,6 +1381,7 @@ function openDiscover(opts = {}) {
 
 async function openPerson(id, name) {
   if (!id) return;
+  const seq = ++personSeq;
   const label = name || "Actor";
   modal.open(
     `<div class="kicker">Cast</div><h2 class="modal-title">${esc(label)}</h2><p class="modal-status" id="person-status">Loading profile and filmography…</p><div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Close</button></div>`,
@@ -1380,7 +1389,7 @@ async function openPerson(id, name) {
   );
   try {
     const p = await tmdb.person(id);
-    if (!state.modal || state.modal.kind !== "person") return;
+    if (seq !== personSeq || !state.modal || state.modal.kind !== "person") return;
     const photo = p.profile_path ? img(p.profile_path, "w300") : "";
     const known = p.known_for_department || "Acting";
     const facts = [known, p.birthday ? `Born ${p.birthday}` : "", p.place_of_birth || ""].filter(Boolean);
@@ -1419,7 +1428,7 @@ async function openPerson(id, name) {
     if (!box) return;
     box.innerHTML =
       `<div class="kicker">Cast · ${esc(known)}</div>` +
-      `<div class="person-head">${photo ? `<span class="person-photo"><img src="${esc(photo)}" alt=""></span>` : ""}<div><h2 class="modal-title">${esc(p.name || label)}</h2><p class="person-facts">${facts.map((x) => esc(x)).join(" · ")}</p></div></div>` +
+      `<div class="person-head">${photo ? `<span class="person-photo"><img src="${esc(photo)}" alt=""></span>` : ""}<div><h2 class="modal-title" id="modal-title">${esc(p.name || label)}</h2><p class="person-facts">${facts.map((x) => esc(x)).join(" · ")}</p></div></div>` +
       (bio ? `<p class="person-bio">${esc(bio.length > 520 ? `${bio.slice(0, 520).trimEnd()}…` : bio)}</p>` : "") +
       `<h3 class="person-sec">Known for</h3>${creditsHtml}` +
       `<div class="modal-actions"><button type="button" class="btn" data-act="upd-close">Close</button></div>`;
@@ -1427,7 +1436,7 @@ async function openPerson(id, name) {
     const closeBtn = box.querySelector(".modal-actions .btn");
     if (closeBtn) spatial.focus(closeBtn, { scroll: false, instant: true });
   } catch (e) {
-    if (!state.modal || state.modal.kind !== "person") return;
+    if (seq !== personSeq || !state.modal || state.modal.kind !== "person") return;
     const st = document.getElementById("person-status");
     if (st) st.textContent = `Could not load this profile (${(e && e.message) || "network error"}).`;
   }
@@ -1682,21 +1691,23 @@ async function openDetail(item) {
 async function loadDetailSeason(season, token) {
   const d = state.detail;
   if (!d) return;
-  d.season = Number(season) || 1;
+  const want = Number(season) || 1;
+  d.season = want;
   d.loadingEpisodes = true;
   d.episodesError = "";
   d.episodes = [];
   d.epShown = 60;
   renderDetail();
+  const stale = () => token !== state.detailToken || !state.detail || Number(state.detail.season) !== want;
   try {
-    const sd = await tmdb.season(d.item.id, d.season);
-    if (token !== state.detailToken || !state.detail) return;
+    const sd = await tmdb.season(d.item.id, want);
+    if (stale()) return;
     state.detail.episodes = shapeTmdbEpisodes(sd);
   } catch (e) {
-    if (token !== state.detailToken || !state.detail) return;
+    if (stale()) return;
     state.detail.episodesError = (e && e.message) || "Could not load episodes.";
   }
-  if (token !== state.detailToken || !state.detail) return;
+  if (stale()) return;
   state.detail.loadingEpisodes = false;
   renderDetail();
 }
@@ -3114,6 +3125,38 @@ function bindEvents() {
   });
   window.addEventListener("ys-layer-change", syncAppLayers);
 
+  // Show recent and suggested searches while the search box or its panel has focus.
+  let searchBlurTimer = 0;
+  viewsEl.addEventListener("focusin", (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.id !== "search-input" && !t.closest("#search-panel")) return;
+    clearTimeout(searchBlurTimer);
+    searchBlurTimer = 0;
+    if (!state.search.focused) {
+      state.search.focused = true;
+      renderSearchResults();
+    }
+  });
+  viewsEl.addEventListener("focusout", (e) => {
+    const t = e.target;
+    if (!t || !t.closest) return;
+    if (t.id !== "search-input" && !t.closest("#search-panel")) return;
+    const to = e.relatedTarget;
+    if (to && to.closest && (to.id === "search-input" || to.closest("#search-panel"))) return;
+    // Wait a moment so a tap on a recent-search chip still fires its click.
+    clearTimeout(searchBlurTimer);
+    searchBlurTimer = setTimeout(() => {
+      searchBlurTimer = 0;
+      const ae = document.activeElement;
+      if (ae && ae.closest && (ae.id === "search-input" || ae.closest("#search-panel"))) return;
+      if (state.search.focused) {
+        state.search.focused = false;
+        renderSearchResults();
+      }
+    }, 150);
+  });
+
   viewsEl.addEventListener("input", (e) => {
     const t = e.target;
     if (!t) return;
@@ -3199,6 +3242,11 @@ function bindEvents() {
     }
     if (state.tab === "detail") {
       detailBack();
+      return true;
+    }
+    if (state.tab === "account" && state.backTo === "settings") {
+      state.backTo = "home";
+      go("settings", { focusTopbar: '[data-act="nav"][data-tab="settings"]' });
       return true;
     }
     if (state.tab !== "home" && state.tab !== "discover") {

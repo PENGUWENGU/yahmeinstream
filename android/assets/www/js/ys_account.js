@@ -141,8 +141,18 @@ let hooks = {};
 let inited = false;
 let pushTimer = 0;
 let pullTimer = 0;
-let current = null;
+let current = null; // { pid, token, promise }
 let again = false;
+let lastStamp = 0;
+function stamp() {
+  const t = Date.now();
+  lastStamp = t > lastStamp ? t : lastStamp + 1;
+  return lastStamp;
+}
+/** True when the profile and login session are still the ones a sync started with. */
+function live(pid, sess) {
+  return !!sess && pid === curPid() && session() === sess && session().token === sess.token;
+}
 
 function persist() {
   saveJSON(KEY, state);
@@ -165,10 +175,8 @@ function setStatus(name, error = "", expired = false) {
   notifyStatus();
 }
 function ensureLibClock(pid) {
-  if (!state.libChangedAt[pid]) {
-    state.libChangedAt[pid] = Date.now();
-    persist();
-  }
+  state.libChangedAt[pid] = stamp();
+  persist();
 }
 function clearPush() {
   if (pushTimer) {
@@ -256,33 +264,52 @@ function applyDoc(pid, doc) {
 
 /** Save local changes first. If another device saved before us, merge and save again. */
 async function pushWithMerge(pid, sess, baseOverride) {
-  // Never build a document from another profile's data after a profile switch.
-  if (pid !== curPid()) return { ok: true, skipped: true };
+  // Never build a document from another profile's data after a profile switch or logout.
+  if (!live(pid, sess)) return { ok: true, skipped: true };
   let base = baseOverride != null ? Number(baseOverride) || 0 : sess.baseUpdatedAt || 0;
-  let doc = buildLocalDoc();
+  let builtLibAt = 0;
+  let builtSetAt = 0;
+  let builtAt = 0;
+  const build = () => {
+    builtLibAt = state.libChangedAt[pid] || 0;
+    builtSetAt = state.settingsAt || 0;
+    builtAt = stamp();
+    return buildLocalDoc();
+  };
+  let doc = build();
   for (let attempt = 0; attempt < 3; attempt++) {
     const put = await putDoc(sess.token, doc, base);
+    if (!live(pid, sess)) return { ok: true, skipped: true };
     if (!put.conflict) {
       sess.baseUpdatedAt = put.updatedAt || base;
-      sess.lastSyncAt = Date.now();
-      state.libChangedAt[pid] = 0;
+      // lastSyncAt marks what the saved document includes. A change made while the
+      // request was in flight has a newer clock and stays dirty for the next push.
+      sess.lastSyncAt = builtAt || Date.now();
+      const newerLib = (state.libChangedAt[pid] || 0) > builtLibAt;
+      const newerSet = (state.settingsAt || 0) > builtSetAt;
+      if (!newerLib) state.libChangedAt[pid] = 0;
+      if (newerLib || newerSet) again = true;
       persist();
       return { ok: true };
     }
-    // Another device saved first: merge both sides, keep the merged data here and send it again.
+    // Another device saved first: rebuild from the current store, merge both sides and send again.
     base = put.updatedAt || 0;
     const remoteDoc = isObj(put.data) && put.data.v === DOC_VERSION ? put.data : null;
-    doc = remoteDoc ? mergeDocs(doc, remoteDoc) : doc;
+    doc = remoteDoc ? mergeDocs(buildLocalDoc(), remoteDoc) : buildLocalDoc();
+    builtLibAt = state.libChangedAt[pid] || 0;
+    builtSetAt = state.settingsAt || 0;
+    builtAt = stamp();
     applyDoc(pid, doc);
-    state.libChangedAt[pid] = 0;
+    if ((state.libChangedAt[pid] || 0) <= builtLibAt) state.libChangedAt[pid] = 0;
+    if ((state.settingsAt || 0) > builtAt) state.settingsAt = builtAt;
+    persist();
     if (remoteDoc && sameDoc(doc, remoteDoc)) {
       // The account already has everything we wanted to save.
       sess.baseUpdatedAt = base;
-      sess.lastSyncAt = Date.now();
+      sess.lastSyncAt = builtAt;
       persist();
       return { ok: true };
     }
-    persist();
   }
   return { ok: false, error: "Another device keeps changing your account. Try Sync now again." };
 }
@@ -298,15 +325,17 @@ async function syncOnce() {
     let res;
     if (dirty) {
       res = await pushWithMerge(pid, sess);
+      if (!live(pid, sess)) return { ok: true, skipped: true };
     } else {
       const remote = await api("/api/data", { token: sess.token });
-      if (pid !== curPid()) return { ok: true, skipped: true };
+      if (!live(pid, sess)) return { ok: true, skipped: true };
       const remoteAt = Number(remote.updatedAt) || 0;
       const remoteDoc = isObj(remote.data) && remote.data.v === DOC_VERSION ? remote.data : null;
       if (!remoteDoc) {
         const local = buildLocalDoc();
         if (local.library.myList.length || Object.keys(local.library.progress).length || Object.keys(local.library.history).length || state.settingsAt > 0) {
           res = await pushWithMerge(pid, sess, remoteAt);
+          if (!live(pid, sess)) return { ok: true, skipped: true };
         } else {
           sess.baseUpdatedAt = remoteAt;
           sess.lastSyncAt = Date.now();
@@ -315,18 +344,23 @@ async function syncOnce() {
         }
       } else if (remoteAt !== (sess.baseUpdatedAt || 0)) {
         const merged = mergeDocs(buildLocalDoc(), remoteDoc);
+        const builtLibAt = state.libChangedAt[pid] || 0;
+        const builtSetAt = state.settingsAt || 0;
+        const builtAt = stamp();
         applyDoc(pid, merged);
-        state.libChangedAt[pid] = 0;
+        if ((state.libChangedAt[pid] || 0) <= builtLibAt) state.libChangedAt[pid] = 0;
+        if ((state.settingsAt || 0) > builtAt) state.settingsAt = builtAt;
         sess.baseUpdatedAt = remoteAt;
+        sess.lastSyncAt = builtAt;
         persist();
         if (!sameDoc(merged, remoteDoc)) {
           // The account was missing some of this profile's data; send the union up.
           const put = await putDoc(sess.token, merged, remoteAt);
+          if (!live(pid, sess)) return { ok: true, skipped: true };
           if (put.conflict) again = true;
           else sess.baseUpdatedAt = put.updatedAt || remoteAt;
+          persist();
         }
-        sess.lastSyncAt = Date.now();
-        persist();
         res = { ok: true };
       } else {
         sess.lastSyncAt = Date.now();
@@ -342,6 +376,7 @@ async function syncOnce() {
     notifyStatus();
     return { ok: true };
   } catch (e) {
+    if (!live(pid, sess)) return { ok: true, skipped: true };
     if (e && e.status === 401) {
       // The session is no longer valid (signed out on the server, or expired).
       delete state.profiles[pid];
@@ -357,10 +392,12 @@ async function syncOnce() {
 
 /** Sync now. Overlapping calls share one run and repeat it once when new changes came in. */
 function syncNow(opts = {}) {
-  if (!session()) return Promise.resolve({ ok: false, error: "Not signed in.", skipped: true });
-  if (current) {
+  const pid = curPid();
+  const sess = session();
+  if (!sess) return Promise.resolve({ ok: false, error: "Not signed in.", skipped: true });
+  if (current && current.pid === pid && current.token === sess.token) {
     again = true;
-    return current;
+    return current.promise;
   }
   clearPush();
   const p = (async () => {
@@ -368,19 +405,23 @@ function syncNow(opts = {}) {
     for (let i = 0; i < 3; i++) {
       again = false;
       res = await syncOnce();
+      if (!live(pid, sess)) return { ok: true, skipped: true };
       if (!again || !res.ok) break;
     }
     return res;
   })();
-  current = p;
+  const entry = { pid, token: sess.token, promise: p };
+  current = entry;
   p.then(() => {
-    if (current === p) current = null;
+    if (current === entry) current = null;
   });
   return p;
 }
 
 function start(res) {
   const pid = curPid();
+  if (current && current.pid === pid) current = null;
+  again = false;
   state.profiles[pid] = { token: res.token, user: cleanUser(res.user), baseUpdatedAt: 0, lastSyncAt: 0 };
   ensureLibClock(pid);
   persist();
@@ -404,13 +445,16 @@ async function login({ login: name, password }) {
 async function logout() {
   const pid = curPid();
   const s = state.profiles[pid];
+  if (current && current.pid === pid) current = null;
+  again = false;
   if (s) {
+    // Remove the session first, so an in-flight sync stops at its next check.
+    delete state.profiles[pid];
     try {
       await api("/api/logout", { method: "POST", token: s.token });
     } catch {}
-    delete state.profiles[pid];
   }
-  state.libChangedAt[pid] = Date.now();
+  state.libChangedAt[pid] = stamp();
   persist();
   clearPush();
   status = { state: "idle", error: "", expired: false, lastSync: 0 };
@@ -422,6 +466,7 @@ function forgetProfile(pid) {
   const id = String(pid || "");
   if (!id) return;
   const s = state.profiles[id];
+  if (current && current.pid === id) current = null;
   if (s) {
     try {
       api("/api/logout", { method: "POST", token: s.token }).catch(() => {});
@@ -444,7 +489,7 @@ function init(opts = {}) {
   ensureLibClock(curPid());
   store.onSettings((evt) => {
     if (evt && evt.remote) return;
-    state.settingsAt = Date.now();
+    state.settingsAt = stamp();
     persist();
     schedulePush();
   });
@@ -452,6 +497,8 @@ function init(opts = {}) {
     if (!evt) return;
     if (evt.type === "scope") {
       clearPush();
+      status = { state: "idle", error: "", expired: false, lastSync: 0 };
+      notifyStatus();
       ensureLibClock(curPid());
       const s = session();
       if (s) {

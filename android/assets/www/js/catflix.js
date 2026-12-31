@@ -478,9 +478,12 @@ async function runOldEngine(media) {
   const seen = new Set();
   let error = "";
   try {
-    const engine = await loadOldEngine();
-    const res = await engine.runSourceScraper({ id: "aphrodite", media });
-    addStreams(res, "Aphrodite (legacy)", out, seen);
+    const loaded = await scrapeWithTimeout(() => loadOldEngine(), SOURCE_TIMEOUT_MS);
+    if (!loaded.ok) throw new Error(loaded.error || "failed");
+    const engine = loaded.res;
+    const run = await scrapeWithTimeout(() => engine.runSourceScraper({ id: "aphrodite", media }), SOURCE_TIMEOUT_MS);
+    if (!run.ok) throw new Error(run.error || "failed");
+    addStreams(run.res, "Aphrodite (legacy)", out, seen);
   } catch (e) {
     error = String((e && e.message) || e || "failed");
   }

@@ -1231,7 +1231,7 @@ export class Player {
   _maybeAutoSync(sub, attempt = 0) {
     if (!sub || !sub.file) return;
     if (store.settings.subAutoSync === false) return;
-    if (this._autoSyncFor === sub.file) return;
+    if (attempt === 0 && this._autoSyncFor === sub.file) return;
     this._autoSyncFor = sub.file;
     if (this._autoSyncTimer) clearTimeout(this._autoSyncTimer);
     const run = () => {

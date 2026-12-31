@@ -92,6 +92,46 @@ final class Proxy {
     throw new IOException("too many redirects");
   }
 
+  /** Open a request with a body, following redirects and resending the body on 307/308. */
+  static HttpURLConnection openFollowingWithBody(String url, String method, Map<String, String> headers, byte[] body) throws IOException {
+    URL current = new URL(url);
+    String m = method;
+    byte[] b = body;
+    for (int hop = 0; hop < 6; hop++) {
+      HttpURLConnection c = (HttpURLConnection) current.openConnection();
+      c.setInstanceFollowRedirects(false);
+      c.setConnectTimeout(15000);
+      c.setReadTimeout(45000);
+      c.setUseCaches(false);
+      c.setRequestMethod(m);
+      applyHeaders(c, headers);
+      if (b != null) {
+        c.setDoOutput(true);
+        c.setFixedLengthStreamingMode(b.length);
+        OutputStream os = c.getOutputStream();
+        os.write(b);
+        os.close();
+      }
+      int st = c.getResponseCode();
+      if (st == 301 || st == 302 || st == 303 || st == 307 || st == 308) {
+        String loc = c.getHeaderField("Location");
+        if (loc != null && !loc.isEmpty()) {
+          URL next = new URL(current, loc);
+          c.disconnect();
+          current = next;
+          // 301/302/303 turn a body request into GET; 307/308 keep the method and body.
+          if (st == 301 || st == 302 || st == 303) {
+            m = "GET";
+            b = null;
+          }
+          continue;
+        }
+      }
+      return c;
+    }
+    throw new IOException("too many redirects");
+  }
+
   private static void applyHeaders(HttpURLConnection c, Map<String, String> headers) {
     for (Map.Entry<String, String> e : headers.entrySet()) {
       try {
@@ -134,15 +174,10 @@ final class Proxy {
         bodyBytes = new byte[0];
       }
 
-      HttpURLConnection conn = openFollowing(url, method, headers);
+      HttpURLConnection conn = bodyBytes != null
+          ? openFollowingWithBody(url, method, headers, bodyBytes)
+          : openFollowing(url, method, headers);
       try {
-        if (bodyBytes != null) {
-          conn.setDoOutput(true);
-          conn.setFixedLengthStreamingMode(bodyBytes.length);
-          OutputStream os = conn.getOutputStream();
-          os.write(bodyBytes);
-          os.close();
-        }
         int status = conn.getResponseCode();
         InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
         if (is == null) is = conn.getErrorStream();
@@ -194,7 +229,7 @@ final class Proxy {
   // GET /hls
   // ---------------------------------------------------------------------------
 
-  static void hls(String target, String id, Map<String, String> regHeaders, String audioPref, String range, OutputStream rawOut) {
+  static void hls(String target, String id, Map<String, String> regHeaders, String audioPref, String range, OutputStream rawOut, String token) {
     Map<String, String> headers = new LinkedHashMap<>();
     if (regHeaders != null) {
       for (Map.Entry<String, String> e : regHeaders.entrySet()) addHeader(headers, e.getKey(), e.getValue());
@@ -225,6 +260,7 @@ final class Proxy {
         sniffed = readUpTo(is, SNIFF_BYTES);
         sniffedEof = sniffed.length < SNIFF_BYTES;
         String peek = new String(sniffed, 0, Math.min(sniffed.length, 16), StandardCharsets.UTF_8);
+        if (peek.startsWith("\uFEFF")) peek = peek.substring(1);
         if (peek.trim().startsWith("#EXTM3U")) {
           looksM3u8 = true;
           String rest = is == null ? "" : new String(readAll(is), StandardCharsets.UTF_8);
@@ -240,8 +276,9 @@ final class Proxy {
       if (looksM3u8) {
         String text = sniffedText != null ? sniffedText : (is == null ? "" : new String(readAll(is), StandardCharsets.UTF_8));
         isClosed(is);
+        if (text.startsWith("\uFEFF")) text = text.substring(1);
         if (status < 400 && text.trim().startsWith("#EXTM3U")) {
-          byte[] out = rewritePlaylist(text, finalUrl, id).getBytes(StandardCharsets.UTF_8);
+          byte[] out = rewritePlaylist(text, finalUrl, id, token).getBytes(StandardCharsets.UTF_8);
           started = true;
           writeHead(rawOut, 200, "application/vnd.apple.mpegurl", out.length, "Cache-Control: no-store\r\n");
           rawOut.write(out);
@@ -361,6 +398,7 @@ final class Proxy {
           isClosed(is);
           if (status < 200 || status >= 300) break;
           String text = new String(data, StandardCharsets.UTF_8);
+          if (text.startsWith("\uFEFF")) text = text.substring(1);
           if (!text.trim().startsWith("#EXTM3U")) {
             // The URL was a media segment (not a playlist).
             if (hop == 0 && TsAudio.isTs(data)) return tsInfoJson(data, pref);
@@ -463,7 +501,6 @@ final class Proxy {
     sb.append("HTTP/1.1 ").append(status).append(' ').append(reason(status)).append("\r\n");
     sb.append("Content-Type: ").append(contentType).append("\r\n");
     if (contentLength >= 0) sb.append("Content-Length: ").append(contentLength).append("\r\n");
-    sb.append("Access-Control-Allow-Origin: *\r\n");
     if (extra != null) sb.append(extra);
     sb.append("Connection: close\r\n\r\n");
     out.write(sb.toString().getBytes(StandardCharsets.UTF_8));
@@ -544,14 +581,8 @@ final class Proxy {
       headers.put("accept", "application/json");
       headers.put("xi-api-key", key);
       headers.put("content-type", "multipart/form-data; boundary=" + boundary);
-      HttpURLConnection conn = openFollowing("https://api.elevenlabs.io/v1/speech-to-text", "POST", headers);
+      HttpURLConnection conn = openFollowingWithBody("https://api.elevenlabs.io/v1/speech-to-text", "POST", headers, bodyBytes);
       try {
-        conn.setDoOutput(true);
-        conn.setFixedLengthStreamingMode(bodyBytes.length);
-        conn.setRequestProperty("Content-Type", "multipart/form-data; boundary=" + boundary);
-        OutputStream os = conn.getOutputStream();
-        os.write(bodyBytes);
-        os.close();
         int status = conn.getResponseCode();
         InputStream is = status >= 400 ? conn.getErrorStream() : conn.getInputStream();
         String text = is == null ? "" : new String(readAll(is), StandardCharsets.UTF_8);
@@ -616,7 +647,7 @@ final class Proxy {
   // Playlist rewriting
   // ---------------------------------------------------------------------------
 
-  static String rewritePlaylist(String text, String baseUrl, String id) {
+  static String rewritePlaylist(String text, String baseUrl, String id, String token) {
     StringBuilder sb = new StringBuilder(text.length() + 1024);
     String[] lines = text.split("\r?\n");
     for (String raw : lines) {
@@ -627,7 +658,7 @@ final class Proxy {
         while (m.find()) {
           String rep;
           try {
-            rep = "URI=\"" + proxied(id, new URL(new URL(baseUrl), m.group(1)).toString()) + "\"";
+            rep = "URI=\"" + proxied(id, new URL(new URL(baseUrl), m.group(1)).toString(), token) + "\"";
           } catch (Exception e) {
             rep = m.group(0);
           }
@@ -637,7 +668,7 @@ final class Proxy {
         sb.append(sbuf).append('\n');
       } else {
         try {
-          sb.append(proxied(id, new URL(new URL(baseUrl), raw.trim()).toString())).append('\n');
+          sb.append(proxied(id, new URL(new URL(baseUrl), raw.trim()).toString(), token)).append('\n');
         } catch (Exception e) {
           sb.append(raw).append('\n');
         }
@@ -646,15 +677,19 @@ final class Proxy {
     return sb.toString();
   }
 
-  private static String proxied(String id, String url) {
-    String enc;
+  private static String encParam(String v) {
     try {
-      enc = URLEncoder.encode(id == null ? "" : id, "UTF-8");
+      return URLEncoder.encode(v == null ? "" : v, "UTF-8");
     } catch (Exception e) {
-      enc = id == null ? "" : id;
+      return v == null ? "" : v;
     }
-    return "/hls?id=" + enc + "&u=" + Base64.encodeToString(url.getBytes(StandardCharsets.UTF_8),
+  }
+
+  private static String proxied(String id, String url, String token) {
+    String out = "/hls?id=" + encParam(id) + "&u=" + Base64.encodeToString(url.getBytes(StandardCharsets.UTF_8),
         Base64.URL_SAFE | Base64.NO_PADDING | Base64.NO_WRAP);
+    if (token != null && !token.isEmpty()) out += "&t=" + encParam(token);
+    return out;
   }
 
   // ---------------------------------------------------------------------------

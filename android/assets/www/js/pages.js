@@ -7,6 +7,7 @@ import {
   icon,
   toast,
   APP_VERSION,
+  DEFAULT_SETTINGS,
   THEMES,
   ACCENTS,
   CARD_SIZES,
@@ -1487,7 +1488,7 @@ function resetSubtitleStyleToDefault() {
   s.subDelay = 0;
   s.subFixCaps = false;
   s.subSize = 100;
-  s.subBg = 0.85;
+  s.subBg = DEFAULT_SETTINGS.subBg;
   s.subBgBlur = true;
   s.subBold = false;
   s.subFont = "default";

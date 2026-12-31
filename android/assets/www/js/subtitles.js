@@ -129,8 +129,11 @@ export function cueAt(cues, time) {
     }
   }
   if (found < 0) return null;
-  const c = cues[found];
-  return time <= c.end ? c : null;
+  // A later short cue can start inside a longer cue, so check earlier cues too.
+  for (let i = found; i >= 0; i--) {
+    if (time <= cues[i].end) return cues[i];
+  }
+  return null;
 }
 
 // Common audio / subtitle languages: short code -> English name.

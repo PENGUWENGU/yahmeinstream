@@ -283,11 +283,29 @@ async function putData(request, env) {
     return json({ error: "conflict", message: "Another device saved first.", data: curData, updatedAt: curAt }, 409);
   }
   const updatedAt = Math.max(Date.now(), curAt + 1);
-  await env.DB.prepare(
-    "INSERT INTO user_data (user_id, doc, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET doc = excluded.doc, updated_at = excluded.updated_at"
-  )
-    .bind(user.id, text, updatedAt)
-    .run();
+  // Write only if the row still has the version we read, so two devices saving at
+  // the same time cannot silently overwrite each other.
+  let res;
+  if (current) {
+    res = await env.DB.prepare("UPDATE user_data SET doc = ?, updated_at = ? WHERE user_id = ? AND updated_at = ?")
+      .bind(text, updatedAt, user.id, curAt)
+      .run();
+  } else {
+    res = await env.DB.prepare("INSERT OR IGNORE INTO user_data (user_id, doc, updated_at) VALUES (?, ?, ?)")
+      .bind(user.id, text, updatedAt)
+      .run();
+  }
+  if (!res || !res.meta || !res.meta.changes) {
+    const fresh = await env.DB.prepare("SELECT doc, updated_at FROM user_data WHERE user_id = ?").bind(user.id).first();
+    const at = fresh ? Number(fresh.updated_at) || 0 : 0;
+    let curData = null;
+    try {
+      curData = fresh ? JSON.parse(fresh.doc) : null;
+    } catch {
+      curData = null;
+    }
+    return json({ error: "conflict", message: "Another device saved first.", data: curData, updatedAt: at }, 409);
+  }
   return json({ ok: true, updatedAt });
 }
 

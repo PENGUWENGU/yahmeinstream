@@ -364,11 +364,11 @@ class SpatialNav {
         else if (btns(pad, 15)) dir = "right";
         if (!dir) dir = axisDir(pad);
         if (dir && dir !== prev.dir) {
-          this._sendKey("keydown", DIR_KEYS[dir], false);
+          if (!this._gpNudgeRange(dir)) this._sendKey("keydown", DIR_KEYS[dir], false);
           prev.dir = dir;
           prev.nextAt = now + 420;
         } else if (dir && prev.dir === dir && now >= prev.nextAt) {
-          this._sendKey("keydown", DIR_KEYS[dir], true);
+          if (!this._gpNudgeRange(dir)) this._sendKey("keydown", DIR_KEYS[dir], true);
           prev.nextAt = now + 145;
         } else if (!dir && prev.dir) {
           this._sendKey("keyup", DIR_KEYS[prev.dir], false);
@@ -392,6 +392,26 @@ class SpatialNav {
       }
     };
     this._gpTimer = setInterval(poll, 55);
+  }
+
+  /** Change a focused range slider from the gamepad; synthetic arrow keys do nothing to sliders. */
+  _gpNudgeRange(dir) {
+    if (dir !== "left" && dir !== "right") return false;
+    const ae = document.activeElement;
+    if (!ae || ae.tagName !== "INPUT" || (ae.getAttribute("type") || "").toLowerCase() !== "range" || ae.disabled) return false;
+    const min = Number(ae.min);
+    const max = Number(ae.max);
+    const step = Number(ae.step) || 1;
+    const lo = Number.isFinite(min) ? min : 0;
+    const hi = Number.isFinite(max) ? max : 100;
+    const cur = Number(ae.value) || 0;
+    const next = Math.max(lo, Math.min(hi, cur + (dir === "right" ? step : -step)));
+    if (next !== cur) {
+      ae.value = String(next);
+      ae.dispatchEvent(new Event("input", { bubbles: true }));
+      ae.dispatchEvent(new Event("change", { bubbles: true }));
+    }
+    return true;
   }
 
   _gamepadPress(i) {

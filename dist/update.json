@@ -1,9 +1,9 @@
 {
-  "versionCode": 39,
-  "versionName": "2.2.15-experimental",
+  "versionCode": 40,
+  "versionName": "2.2.16-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.15-experimental/YahStream.apk",
-  "sha256": "7fd4ffa0894f663370f322e9509ba7acf43cddef1ed8f6a270b55aa87aafdabf",
-  "size": 3469578,
-  "notes": "Experimental build 2.2.15: The Import backup and Download JSON buttons in the Backup dialogs now work. Download JSON saves the backup file to Downloads. Backup export leaves out the ElevenLabs key and import cleans every setting. This build also includes the 2.2.14 audio track, buffering, search, prompt, proxy and renderer fixes."
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.16-experimental/YahStream.apk",
+  "sha256": "faf3dc41eae9891126cccbf2e2e9db4385c38fd55988ab40813ba63285827694",
+  "size": 3473674,
+  "notes": "Experimental build 2.2.16: Fixes recent searches, profile switch login safety and local changes during sync, browser pages and scroll restore, actor profile race, subtitle size and overlap lookup, audio effect cleanup, HLS proxy security and redirects, and update handling."
 }

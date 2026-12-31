@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-39}"
-VERSION_NAME="${VERSION_NAME:-2.2.15-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.15: The Import backup and Download JSON buttons in the Backup dialogs now work. Download JSON saves the backup file to Downloads. Backup export leaves out the ElevenLabs key and import cleans every setting. This build also includes the 2.2.14 audio track, buffering, search, prompt, proxy and renderer fixes.}"
+VERSION_CODE="${VERSION_CODE:-40}"
+VERSION_NAME="${VERSION_NAME:-2.2.16-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.16: Fixes recent searches, profile switch login safety and local changes during sync, browser pages and scroll restore, actor profile race, subtitle size and overlap lookup, audio effect cleanup, HLS proxy security and redirects, and update handling.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.15-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.16-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

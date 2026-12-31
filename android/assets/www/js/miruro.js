@@ -586,10 +586,12 @@ export async function findMiruroSeasonCandidates(item, seasonName, episode = 1) 
   const namesOf = (r) => [r.titleEnglish, r.titleRomaji, r.titleNative].map(seasonNorm).filter(Boolean);
   const out = [];
   const seen = new Set();
+  let okSearches = 0;
   for (const q of queries) {
     let results;
     try {
       results = await miruroSearch(q);
+      okSearches++;
     } catch {
       continue;
     }
@@ -610,7 +612,8 @@ export async function findMiruroSeasonCandidates(item, seasonName, episode = 1) 
       out.push(r);
     }
   }
-  seasonCandCache.set(ck, { ts: Date.now(), list: out });
+  // Do not cache an empty answer when every search failed: the network may be back in a moment.
+  if (okSearches > 0) seasonCandCache.set(ck, { ts: Date.now(), list: out });
   return rankSeasonHits(out, episode);
 }
 

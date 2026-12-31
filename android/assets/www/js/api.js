@@ -6,11 +6,26 @@ export const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
   "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 
+/** Random per-process token from the Android bridge; empty on the web dev server. */
+export function proxyToken() {
+  try {
+    const b = window.YahStreamDevice || window.ZStreamDevice;
+    return b && typeof b.proxyToken === "function" ? String(b.proxyToken() || "") : "";
+  } catch {
+    return "";
+  }
+}
+
+function localHeaders() {
+  const token = proxyToken();
+  return token ? { "x-yahstream-token": token } : {};
+}
+
 /** POST /api/http -> {status, headers, body, finalUrl} (or {error}). */
 export async function httpRequest({ url, method = "GET", headers, body }) {
   const res = await fetch("/api/http", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...localHeaders() },
     body: JSON.stringify({ url, method, headers: headers || {}, body }),
   });
   if (!res.ok) throw new Error(`proxy HTTP ${res.status}`);
@@ -44,7 +59,7 @@ export async function registerHlsHeaders(headers, audio) {
   if (!Object.keys(h).length && !a) return "";
   const res = await fetch("/api/hls-register", {
     method: "POST",
-    headers: { "content-type": "application/json" },
+    headers: { "content-type": "application/json", ...localHeaders() },
     body: JSON.stringify({ headers: h, audio: a }),
   });
   if (!res.ok) throw new Error(`hls register HTTP ${res.status}`);
@@ -62,7 +77,8 @@ function b64url(s) {
 /** Build the local proxy URL for an HLS playlist or segment. */
 export async function proxiedUrl(url, headers, audio) {
   const id = await registerHlsHeaders(headers, audio);
-  return `/hls?id=${encodeURIComponent(id)}&u=${b64url(url)}`;
+  const token = proxyToken();
+  return `/hls?id=${encodeURIComponent(id)}&u=${b64url(url)}${token ? `&t=${encodeURIComponent(token)}` : ""}`;
 }
 
 /**
@@ -73,7 +89,7 @@ export async function streamAudioInfo(url, headers, audio) {
   try {
     const res = await fetch("/api/hls-audio", {
       method: "POST",
-      headers: { "content-type": "application/json" },
+      headers: { "content-type": "application/json", ...localHeaders() },
       body: JSON.stringify({ url, headers: headers || {}, audio: audio || "" }),
     });
     if (!res.ok) return { kind: "none", tracks: [] };

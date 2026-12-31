@@ -7,6 +7,7 @@ import {
   esc,
   icon,
   toast,
+  DEFAULT_SETTINGS,
   optionName,
   applySubtitleStyle,
   UPSCALER_MODES,
@@ -224,7 +225,7 @@ function subStyleDefaults(player) {
   s.subDelay = 0;
   s.subFixCaps = false;
   s.subSize = 100;
-  s.subBg = 0.85;
+  s.subBg = DEFAULT_SETTINGS.subBg;
   s.subBgBlur = true;
   s.subBold = false;
   s.subFont = "default";
@@ -655,7 +656,7 @@ function sheetCustomSubs(player) {
     label: "Text size",
     value: s.subSize,
     min: 50,
-    max: 400,
+    max: 1000,
     step: 5,
     fmt: (v) => `${Math.round(v)}%`,
     exact: { suffix: "%" },
@@ -770,7 +771,12 @@ function sheetCustomSubs(player) {
       saveSettings(player);
     },
   });
-  return b.done("Custom subtitles", { reset: () => subStyleDefaults(player) });
+  return b.done("Custom subtitles", {
+    reset: () => {
+      subStyleDefaults(player);
+      reopen(player, 0);
+    },
+  });
 }
 
 function sheetVideo(player) {
