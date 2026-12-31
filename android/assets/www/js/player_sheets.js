@@ -805,7 +805,7 @@ function sheetVideo(player) {
   });
   if (isFireTv()) {
     b.note(
-      "Fire TV draws video on a separate hardware layer. Crop, Stretch and Brightness under 100% use layout and a dim layer, so they work here. Brightness above 100%, Contrast, Color and Hue are picture filters that this video layer ignores. They work on phones and other TV boxes, or when an upscaler draws the picture on a canvas."
+      "Fire TV draws video on a separate hardware layer that ignores CSS picture filters. Crop, Stretch and Brightness under 100% use layout and a dim layer, so they are cheap. Brightness above 100%, Contrast, Color and Hue now draw the video on the canvas so the filter shows. That uses more CPU and can lower the frame rate on slower Fire TV sticks."
     );
   }
   b.raw('<div class="sheet-divider"></div><div class="sheet-group">Sound</div>');
@@ -829,6 +829,11 @@ function sheetVideo(player) {
   if (eff("volumeBoost") > 100 || s.spatial !== "off") {
     b.note(
       "Volume booster and Spatial audio mix the sound in Web Audio. On some TVs that adds a small delay to the sound. For the direct sound path, set Volume booster to 100% and Spatial audio to Off."
+    );
+  }
+  if (isFireTv()) {
+    b.note(
+      "Fire TV can delay sound on every app: the box, HDMI cable, soundbar or TV adds it. If the sound is late on all apps, tune it on the Fire TV: Settings > Display & Sounds > Audio > AV Sync Tuning (or Lip Sync Tuning for home theater)."
     );
   }
 

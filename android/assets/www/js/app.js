@@ -390,10 +390,9 @@ function renderChrome() {
       `<button type="button" class="glass-btn top-menu-btn menu-btn${state.menuOpen ? " active" : ""}" data-act="menu-toggle" aria-label="Account and menu" aria-expanded="${state.menuOpen ? "true" : "false"}" title="Account and menu">${MENU_ICON}<span class="btn-label">Menu</span></button>` +
       `</div>`;
   } else if (isDetailSheet) {
+    // No YahStream pill on the detail sheet: it only covers the backdrop.
     topbarEl.className = "native-home-bar detail-home-bar";
     topbarEl.innerHTML =
-      `<button type="button" class="brand-pill" data-act="nav" data-tab="home" aria-label="YahStream home">` +
-      `<img class="brand-logo" src="img/skull.svg" alt=""><span class="brand-name">YahStream</span></button>` +
       `<div class="home-pills">` +
       `<button type="button" class="glass-btn menu-btn${state.menuOpen ? " active" : ""}" data-act="menu-toggle" aria-label="Menu" aria-expanded="${state.menuOpen ? "true" : "false"}">${MENU_ICON}${MENU_CHEV}</button>` +
       `</div>`;
@@ -410,6 +409,62 @@ function renderChrome() {
   }
   renderMenu();
   if (bottomnavEl) bottomnavEl.innerHTML = "";
+  updateHomeTopQuiet();
+}
+
+/** Home: the fixed top bar fades while the user is down in the rows, and returns at the top or on focus. */
+function updateHomeTopQuiet() {
+  const bar = topbarEl;
+  const home = state.tab === "home" && !state.gateOpen && !state.menuOpen && !state.modal && !(player && player.isOpen);
+  const ae = document.activeElement;
+  const inBar = !!(bar && ae && bar.contains(ae));
+  document.body.classList.toggle("home-top-quiet", home && !inBar && topPageY() > 24);
+  document.body.classList.toggle("topbar-focus", home && inBar);
+}
+
+function initHomeTopQuiet() {
+  const run = () => updateHomeTopQuiet();
+  window.addEventListener("scroll", run, { passive: true });
+  document.addEventListener("focusin", run, true);
+  document.addEventListener("focusout", () => setTimeout(run, 0), true);
+  window.addEventListener("resize", run, { passive: true });
+  window.addEventListener("ys-layer-change", run);
+}
+
+/** Browse: load the next page by itself when the user nears the end, until no more pages exist. */
+function initDiscoverAutoMore() {
+  let raf = 0;
+  const nearEnd = () => {
+    if (state.tab !== "discover") return;
+    const d = state.discover;
+    if (!d.more || d.loading) return;
+    const y = Math.max(window.scrollY || 0, mainEl.scrollTop || 0);
+    const h = Math.max(document.documentElement.scrollHeight || 0, mainEl.scrollHeight || 0);
+    const vh = window.innerHeight || document.documentElement.clientHeight || 0;
+    if (y + vh >= h - 900) loadDiscover({ append: true });
+  };
+  window.addEventListener(
+    "scroll",
+    () => {
+      if (state.tab !== "discover" || raf) return;
+      raf = requestAnimationFrame(() => {
+        raf = 0;
+        nearEnd();
+      });
+    },
+    { passive: true }
+  );
+  // D-pad focus reaches the last cards before any scroll event fires: load more then too.
+  viewsEl.addEventListener("focusin", (e) => {
+    if (state.tab !== "discover") return;
+    const d = state.discover;
+    if (!d.more || d.loading) return;
+    const card = e.target && e.target.closest ? e.target.closest(".poster-grid .card-wrap") : null;
+    if (!card) return;
+    const cards = $$("#discover-results .poster-grid .card-wrap");
+    const i = cards.indexOf(card);
+    if (i >= 0 && i >= cards.length - 8) loadDiscover({ append: true });
+  });
 }
 
 function profileAvatarSvg(profile) {
@@ -1101,7 +1156,7 @@ function discoverHtml() {
     results =
       `<div class="poster-grid">${d.items.map((it) => cardHtml(it)).join("")}</div>` +
       (d.more
-        ? `<div class="row-actions disc-more"><button type="button" class="btn" data-act="discover-more"${d.loading ? " disabled" : ""}>${d.loading ? `<span class="spinner tiny"></span> Loading…` : `Show more titles`}</button></div>`
+        ? `<div class="disc-auto" id="disc-auto" aria-hidden="true">${d.loading ? `<span class="spinner tiny"></span>` : ""}</div>`
         : d.items.length
         ? `<p class="panel-note disc-end">That is the end of the list. Change a filter to see more.</p>`
         : "");
@@ -1158,7 +1213,9 @@ async function loadDiscover({ append = false, focus = "" } = {}) {
       d.items = items;
       d.page = 1;
     }
-    d.more = items.length > 0 && d.page < Math.min(Number(res.total_pages) || 1, 20);
+    // Keep going until TMDB has no more pages (TMDB stops at page 500).
+    const total = Number(res.total_pages) || 0;
+    d.more = items.length > 0 && (total ? d.page < Math.min(total, 500) : items.length >= 20);
   } catch (e) {
     if (token !== d.token) return;
     d.error = (e && e.message) || "Network error";
@@ -1380,7 +1437,7 @@ async function openDetail(item) {
   const token = ++state.detailToken;
   state.tab = "detail";
   state.menuOpen = false;
-  state.detail = { item, loading: true, token, season: 1, seasons: [], episodes: [], epShown: 24, loadingEpisodes: false, episodesError: "", data: null, error: "", miruro: null, focusPending: true };
+  state.detail = { item, loading: true, token, season: 1, seasons: [], episodes: [], epShown: 60, loadingEpisodes: false, episodesError: "", data: null, error: "", miruro: null, focusPending: true };
   mainEl.scrollTop = 0;
   window.scrollTo(0, 0);
   renderChrome();
@@ -1439,7 +1496,7 @@ async function openDetail(item) {
     let season = seasons[0] ? seasons[0].number : 1;
     const saved = store.getProgress(item.key);
     if (saved && saved.season != null && seasons.some((s) => Number(s.number) === Number(saved.season))) season = Number(saved.season);
-    state.detail = { ...state.detail, item: full, data: d, seasons, season, loading: false, epShown: 24 };
+    state.detail = { ...state.detail, item: full, data: d, seasons, season, loading: false, epShown: 60 };
     renderDetail();
     if (full.type === "tv") await loadDetailSeason(season, token);
     if (full.isAnime) {
@@ -1466,7 +1523,7 @@ async function loadDetailSeason(season, token) {
   d.loadingEpisodes = true;
   d.episodesError = "";
   d.episodes = [];
-  d.epShown = 24;
+  d.epShown = 60;
   renderDetail();
   try {
     const sd = await tmdb.season(d.item.id, d.season);
@@ -2568,10 +2625,10 @@ async function onViewClick(e) {
     case "more-episodes": {
       const d = state.detail;
       if (!d) break;
-      d.epShown = (d.epShown || 24) + 24;
+      d.epShown = (d.epShown || 60) + 60;
       renderDetail();
       const rows = $$(".detail-view .od-ep");
-      const target = rows[Math.max(0, d.epShown - 24)] || viewsEl.querySelector('[data-act="more-episodes"]');
+      const target = rows[Math.max(0, d.epShown - 60)] || viewsEl.querySelector('[data-act="more-episodes"]');
       if (target) spatial.focus(target, { instant: true });
       break;
     }
@@ -2957,6 +3014,8 @@ function boot() {
   applyTheme();
   applySubtitleStyle();
   initTopBackRestore();
+  initHomeTopQuiet();
+  initDiscoverAutoMore();
   spatial.init();
   account.load();
   store.switchScope(account.scopeId());

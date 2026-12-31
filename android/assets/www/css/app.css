@@ -1151,10 +1151,10 @@ html.tv .profile-chip { min-height: 56px; }
 .hero-i { width: 23px; height: 23px; border-radius: 50%; background: #8ca0b0; color: #141f29; display: inline-grid; place-items: center; font-family: Georgia, serif; font-size: 15px; font-weight: 700; line-height: 1; font-style: italic; flex: none; }
 .hero-btn.more.is-on .hero-i { background: #fff; color: var(--accent2); }
 .hero-dots { position: absolute; left: 0; right: 0; bottom: 30px; z-index: 5; display: flex; align-items: center; justify-content: center; padding: 0 24px; flex-wrap: wrap; }
-.hero-dot { --dot-w: 11px; --dot-h: 11px; --dot-active-w: 36px; position: relative; width: calc(var(--dot-w) + 21px); height: 32px; padding: 0; border: none; border-radius: 99px; background: transparent; flex: none; }
+.hero-dot { --dot-w: 11px; --dot-h: 11px; --dot-active-w: 13px; position: relative; width: calc(var(--dot-w) + 21px); height: 32px; padding: 0; border: none; border-radius: 99px; background: transparent; flex: none; }
 .hero-dot::before { content: ""; position: absolute; left: 50%; top: 50%; width: var(--dot-w); height: var(--dot-h); transform: translate(-50%, -50%); border-radius: 99px; background: #454555; transition: width .22s ease, background .22s ease; }
 .hero-dot.active { width: calc(var(--dot-active-w) + 14px); background: transparent; }
-.hero-dot.active::before { width: var(--dot-active-w); background: #fff; }
+.hero-dot.active::before { width: var(--dot-active-w); height: var(--dot-active-w); background: #fff; }
 .hero-dot:focus-visible { outline: 2px solid #fff; outline-offset: -2px; }
 
 /* ---------- Old home rows ---------- */
@@ -1402,7 +1402,7 @@ html.tv .hero-btn { min-height: 74px; font-size: 23px; border-radius: 20px; padd
 html.tv .hero-btn svg { width: 27px; height: 27px; }
 html.tv .hero-i { width: 27px; height: 27px; font-size: 17px; }
 html.tv .hero-dots { bottom: 36px; }
-html.tv .hero-dot { --dot-w: 13px; --dot-h: 13px; --dot-active-w: 44px; height: 44px; }
+html.tv .hero-dot { --dot-w: 13px; --dot-h: 13px; --dot-active-w: 17px; height: 44px; }
 html.tv .rail-head { padding: 0 48px; }
 html.tv .rail-head h2 { font-size: 34px; }
 html.tv .rail { padding: 12px 48px 18px; gap: 20px; }
@@ -1571,7 +1571,7 @@ html.tv .hero-body { padding: 0 18px; min-height: 0; }
 .hero-btn.more.is-on { background: var(--accent2); color: var(--accent-ink); }
 .hero-btn.more.is-on .hero-i { background: #fff; color: var(--accent2); }
 .hero-dots { bottom: 16px; padding: 0 10px; flex-wrap: wrap; }
-.hero-dot { --dot-w: 7px; --dot-h: 8px; --dot-active-w: 18px; height: 30px; }
+.hero-dot { --dot-w: 7px; --dot-h: 8px; --dot-active-w: 8px; height: 30px; }
 .hero-dot::before { background: var(--muted); }
 
 /* Home rails: heading 17dp Onest Bold at x 18; cards 220x122 gap 10 at x 16; title 13dp SemiBold */
@@ -2331,4 +2331,30 @@ body.gate-open #app {
 .settings-end { display: flex; justify-content: center; padding: 18px 0 10px; }
 .settings-end .btn { display: inline-flex; align-items: center; gap: 7px; }
 .settings-end .btn svg { width: 17px; height: 17px; }
+
+/* =====================================================================
+   YahStream 2.2.5: aligned rail edges, compact detail sheet, round
+   carousel dots, quieter home top bar, endless Browse
+   ===================================================================== */
+/* One left edge for rail titles, rows and grids (row and grid mode). */
+.rail-head { padding-left: 16px; padding-right: 16px; }
+.rail { padding-left: 16px; padding-right: 16px; }
+.rail-plain, .home-poster-rail .rail-plain, .rail-plain-wide, .home-poster-rail .rail-plain-wide { padding-left: 16px; padding-right: 16px; }
+.rail-plain { padding-top: 12px; padding-bottom: 2px; }
+
+/* Detail sheet: shorter hero and tighter spacing, so more fits on one screen. */
+.od-backdrop { height: 240px; }
+.od-sheet { margin-top: 56px; min-height: calc(100vh - 56px); }
+.od-hero { height: 290px; }
+.od-hero-body { padding-bottom: 18px; }
+.od-sec-title { margin: 20px 0 10px; font-size: 19px; }
+.od-seasons-first { margin-top: 16px; }
+.od-facts { margin-top: 8px; }
+.od-ep-list { gap: 5px; }
+.od-ep { min-height: 48px; }
+.od-ep-thumb { flex-basis: 72px; width: 72px; height: 41px; }
+.od-more { margin-top: 10px; }
+
+/* Browse auto-load marker. */
+.disc-auto { display: flex; justify-content: center; align-items: center; min-height: 28px; padding: 8px 0 0; }
 

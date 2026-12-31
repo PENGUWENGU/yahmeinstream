@@ -104,6 +104,9 @@ function canScroll(el, axis) {
 /** Scroll every scrollable ancestor and the window so the focused element is fully visible. */
 function reveal(el) {
   if (!el || !el.isConnected) return;
+  // The top bar is fixed to the screen. Scrolling the page to "reach" its
+  // buttons moves the whole screen up a little on every D-pad press.
+  if (el.closest && el.closest("#topbar")) return;
   const inOverlay = !!el.closest("#player, #modal-root, .player-sheet, .native-menu");
   let p = el.parentElement;
   while (p && p !== document.body && p !== document.documentElement) {
@@ -254,7 +257,19 @@ class SpatialNav {
       if (this.focus(first)) e.preventDefault();
       return;
     }
-    const next = bestCandidate(from, dir, list);
+    const next0 = bestCandidate(from, dir, list);
+    let next = next0;
+    // On the fixed top bar, Left/Right wrap around so focus never sticks at an end.
+    if (!next && (dir === "left" || dir === "right") && from.closest && from.closest("#topbar")) {
+      const row = list.filter((el) => el.closest("#topbar") && sameRow(from, el));
+      if (row.length > 1) {
+        const pick = row.reduce((m, el) => {
+          if (dir === "right") return rectOf(el).cx < rectOf(m).cx ? el : m;
+          return rectOf(el).cx > rectOf(m).cx ? el : m;
+        }, from);
+        if (pick !== from) next = pick;
+      }
+    }
     if (next) {
       e.preventDefault();
       this.focus(next);

@@ -140,7 +140,7 @@ async function probeStream(stream, timeoutMs = 3500) {
 async function probeSectionStreams(sec) {
   const streams = sec.streams || [];
   if (!streams.length) return;
-  const batch = streams.slice(0, 6);
+  const batch = streams.slice(0, 8);
   const results = await Promise.all(batch.map((s) => probeStream(s).catch(() => null)));
   batch.forEach((s, i) => {
     if (results[i]) s.probe = results[i];
@@ -153,7 +153,9 @@ async function probeSectionStreams(sec) {
 function probeRank(s, id) {
   const p = s.probe || {};
   if (p.english === false) return 90;
-  const langRank = id === "meowtv" ? (p.english === true ? 0 : s.language === "en" ? 1 : 3) : p.english === true ? 0 : 1;
+  // MeowTV: verified English first, then labelled English, then unlabelled
+  // ("Auto", from Peak and Dcloud) and finally other languages.
+  const langRank = id === "meowtv" ? (p.english === true ? 0 : s.language === "en" ? 1 : s.language === "auto" ? 2 : 3) : p.english === true ? 0 : 1;
   const health = p.ok === false ? 2 : p.ok === true ? 0 : 1;
   const latency = p.ok === true ? Math.min(4, Math.floor((Number(p.ms) || 0) / 600)) : 0;
   return langRank * 30 + health * 10 + latency;

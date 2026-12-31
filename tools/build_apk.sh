@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-28}"
-VERSION_NAME="${VERSION_NAME:-2.2.4-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.4: sound delay fixes. Subtitle auto-sync now stops every audio and video capture track after each sample, so the player sound returns to the direct path. Volume booster and Spatial audio now use the lowest-latency output, release the Web Audio sound path after the player closes, and show a note when they are on. The Fire TV dim layer is only drawn when it is used.}"
+VERSION_CODE="${VERSION_CODE:-29}"
+VERSION_NAME="${VERSION_NAME:-2.2.5-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.5: Peak and Dcloud sources added (best picture; English audio is checked from the stream). Detail pages are shorter with a dense episode grid (no thumbnails on TV). The YahStream pill is gone from the detail page. The selected carousel dot is a round white dot. Row titles, grids and collections line up in row and grid mode. Browse loads endless pages by itself. The home top bar fades while you scroll rows, and D-pad focus wraps on it without scrolling the page. Fire TV picture filters now draw on the canvas. The Sound sheet has Fire TV lip-sync tips.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.4-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.5-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

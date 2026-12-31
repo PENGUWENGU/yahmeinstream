@@ -287,6 +287,16 @@ export function installPlayerExtras(Player) {
     if (hue !== 0) parts.push(`hue-rotate(${Math.round(hue)}deg)`);
     const filter = parts.join(" ");
     v.style.filter = filter;
+    // Fire TV ignores CSS filters on the hardware video layer, but a canvas
+    // that the page draws takes them. With the upscaler off, draw plain frames
+    // on the canvas while a picture filter is set, so the filter shows.
+    const upMode = store.settings.upscaler || "off";
+    if (this.upscaler && fire && upMode === "off" && typeof this.upscaler.setMode === "function") {
+      const wantCopy = parts.length > 0;
+      const isCopy = this.upscaler.mode === "copy";
+      if (wantCopy && !isCopy) this.upscaler.setMode("copy");
+      else if (!wantCopy && isCopy) this.upscaler.setMode("off");
+    }
     // The upscaler canvas sits over the video, so it takes the same look.
     if (this.upscaler) {
       if (typeof this.upscaler.setFillMode === "function") this.upscaler.setFillMode(fill);
@@ -294,14 +304,16 @@ export function installPlayerExtras(Player) {
       if (cv) cv.style.filter = filter;
     }
 
-    // Fire TV fallback: CSS filters do not reach the hardware video layer, but a
-    // normal overlay on top of it does. Darken for brightness under 100% and
-    // wash with grey for contrast under 100%.
+    // Fire TV fallback (only while the canvas does not draw the picture):
+    // CSS filters do not reach the hardware video layer, but a normal overlay
+    // on top of it does. Darken for brightness under 100% and wash with grey
+    // for contrast under 100%.
     const dim = this.dimEl || (this.dimEl = $id("video-dim"));
     if (dim) {
       let alpha = 0;
       let color = "#000";
-      if (fire) {
+      const canvasDraws = !!(this.upscaler && (this.upscaler.active || this.upscaler.mode === "copy"));
+      if (fire && !canvasDraws) {
         if (br < 100) {
           alpha = Math.min(0.85, ((100 - br) / 100) * 0.95);
           color = "#000";

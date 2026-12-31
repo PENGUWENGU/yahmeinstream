@@ -6,11 +6,11 @@
 // 3. The site's own decoder (assets/www/meowtv/decoder.wasm, lowered to
 //    WebAssembly MVP so Android 10 WebView can compile it) turns the payload
 //    into JSON: {language, url, headers} (acme with list=1: {streams:[]}).
-// 4. Only streams whose language label is English are kept; other languages
-//    and unlabelled ("Auto") streams are dropped. The site lists peak, dcloud,
-//    acme, tik, hindi and english, but peak/dcloud/tik return unlabelled
-//    ("Auto") streams and hindi returns Hindi, so the app only asks the two
-//    servers that can return English: english and acme (language list).
+// 4. The site lists peak, dcloud, acme, tik, hindi and english. Peak and
+//    dcloud give the best-looking streams, but they return unlabelled ("Auto")
+//    audio, so they are kept and their real audio language is checked from the
+//    HLS manifest later. english (English) and acme (language list) are kept
+//    only with an English label; other languages are dropped.
 // 5. /subs/... gives WebVTT subtitle files (English only).
 // 6. /introdb/segments gives intro/outro skip times for TV episodes (by IMDb id).
 import { UA, httpRequest } from "./api.js";
@@ -19,7 +19,11 @@ import { normLang, langName } from "./subtitles.js";
 const SITE = "https://meowtv.ru";
 const API = "https://api.meowtv.ru";
 
+// Peak and Dcloud look best, but they return unlabelled ("Auto") audio, so
+// English is checked from the HLS manifest later (resolver.js probe).
 const SERVERS = [
+  { id: "peak", label: "Peak", autoOk: true },
+  { id: "dcloud", label: "Dcloud", autoOk: true },
   { id: "english", label: "English", language: "en" },
   { id: "acme", label: "Acme", list: true },
 ];
@@ -278,12 +282,15 @@ export async function meowtvSources({ type, tmdb, season, episode }) {
       } catch (e) {
         return { id: srv.id, error: (e && e.message) || String(e) };
       }
-      const kept = raw.filter((s) => KEEP_LANGS.has(langCode(s.language)));
+      const kept = raw.filter((s) => {
+        const lc = langCode(s.language);
+        return KEEP_LANGS.has(lc) || (srv.autoOk && lc === "auto");
+      });
       if (!kept.length && raw.length) {
         const found = [...new Set(raw.map((s) => s.language))].join(", ");
         return { id: srv.id, error: `No English streams (found: ${found})` };
       }
-      return { id: srv.id, raw: kept };
+      return { id: srv.id, label: srv.label, raw: kept };
     })
   );
   const streams = [];
@@ -297,10 +304,10 @@ export async function meowtvSources({ type, tmdb, season, episode }) {
       const lc = langCode(s.language);
       streams.push({
         source: "meowtv",
-        provider: `MeowTV · ${(SERVERS.find((x) => x.id === r.id) || {}).label || r.id}`,
+        provider: `MeowTV · ${r.label || (SERVERS.find((x) => x.id === r.id) || {}).label || r.id}`,
         server: r.id,
         audioKind: lc,
-        audioLabel: langName(lc),
+        audioLabel: lc === "auto" ? "Auto" : langName(lc),
         language: lc,
         label: s.language || "Stream",
         quality: "",

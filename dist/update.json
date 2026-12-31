@@ -1,9 +1,9 @@
 {
-  "versionCode": 28,
-  "versionName": "2.2.4-experimental",
+  "versionCode": 29,
+  "versionName": "2.2.5-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.4-experimental/YahStream.apk",
-  "sha256": "499a84791573c1f1f2a28493850a4fb5203248fa8240bf7ba06e430ab5d23580",
-  "size": 1347536,
-  "notes": "Experimental build 2.2.4: sound delay fixes. Subtitle auto-sync now stops every audio and video capture track after each sample, so the player sound returns to the direct path. Volume booster and Spatial audio now use the lowest-latency output, release the Web Audio sound path after the player closes, and show a note when they are on. The Fire TV dim layer is only drawn when it is used."
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.5-experimental/YahStream.apk",
+  "sha256": "4130ea7ca0cf8fac81256fdfe670a660a81496e6a1027af8b2f8da4e24d96765",
+  "size": 1351632,
+  "notes": "Experimental build 2.2.5: Peak and Dcloud sources added (best picture; English audio is checked from the stream). Detail pages are shorter with a dense episode grid (no thumbnails on TV). The YahStream pill is gone from the detail page. The selected carousel dot is a round white dot. Row titles, grids and collections line up in row and grid mode. Browse loads endless pages by itself. The home top bar fades while you scroll rows, and D-pad focus wraps on it without scrolling the page. Fire TV picture filters now draw on the canvas. The Sound sheet has Fire TV lip-sync tips."
 }

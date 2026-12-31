@@ -5,6 +5,8 @@
 import { FRAG_SRC_300 } from "./upscaler_shader.js";
 
 const MODE_INDEX = {
+  // "copy" draws plain frames: the shader falls to its last branch for -1.
+  copy: -1,
   smooth: 0,
   crisp: 1,
   sharp: 2,
