@@ -1,9 +1,9 @@
 {
-  "versionCode": 40,
-  "versionName": "2.2.16-experimental",
+  "versionCode": 41,
+  "versionName": "2.2.17-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.16-experimental/YahStream.apk",
-  "sha256": "faf3dc41eae9891126cccbf2e2e9db4385c38fd55988ab40813ba63285827694",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.17-experimental/YahStream.apk",
+  "sha256": "ae99ecfb621e3bcd4c021c4340991766eb293b9eb19ab98dc43a29ceb952ceed",
   "size": 3473674,
-  "notes": "Experimental build 2.2.16: Fixes recent searches, profile switch login safety and local changes during sync, browser pages and scroll restore, actor profile race, subtitle size and overlap lookup, audio effect cleanup, HLS proxy security and redirects, and update handling."
+  "notes": "Experimental build 2.2.17: Fixes home screen D-pad navigation when scrolling up from the bottom rows, so the top menu bar no longer takes focus from the rows above, and scrolls the focused row below the full top bar."
 }

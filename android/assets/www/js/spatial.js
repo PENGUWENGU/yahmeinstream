@@ -143,7 +143,9 @@ function reveal(el) {
   if (topbar && topbar.getClientRects().length) {
     const tr = topbar.getBoundingClientRect();
     const cs = getComputedStyle(topbar);
-    if (cs.position === "fixed" || cs.position === "sticky") topSafe = Math.max(12, tr.bottom + 10);
+    // Use the full bar height: the home bar slides up while hidden, and must not
+    // cover the focused row when it comes back on focus.
+    if (cs.position === "fixed" || cs.position === "sticky") topSafe = Math.max(12, Math.max(tr.bottom, tr.height) + 10);
   }
   // The Settings subtitle preview sticks under the top bar while scrolling.
   // Treat it as part of the top edge so rows above it scroll back into view.
@@ -280,6 +282,17 @@ class SpatialNav {
     }
     const next0 = bestCandidate(from, dir, list);
     let next = next0;
+    // The sticky top bar is always at the top of the screen. While focus moves
+    // up through the rows, the nearest row above is often scrolled off-screen
+    // and the top bar looks closer by screen position. Keep focus in the page
+    // content while any content control lies in that direction; the top bar is
+    // the fallback from the topmost content (or when focus is already in it).
+    const fromInBar = !!(from.closest && from.closest("#topbar"));
+    if (!fromInBar && next && next.closest && next.closest("#topbar") && !this.scope) {
+      const contentList = list.filter((el) => !(el.closest && el.closest("#topbar")));
+      const contentNext = bestCandidate(from, dir, contentList);
+      if (contentNext) next = contentNext;
+    }
     // Bottom of the page: Down wraps back to the first control at the top and scrolls to the start.
     let wrapTop = false;
     if (!next && dir === "down" && !this.scope && from.closest && from.closest("#main")) {

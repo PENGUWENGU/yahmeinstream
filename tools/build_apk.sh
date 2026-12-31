@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-40}"
-VERSION_NAME="${VERSION_NAME:-2.2.16-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.16: Fixes recent searches, profile switch login safety and local changes during sync, browser pages and scroll restore, actor profile race, subtitle size and overlap lookup, audio effect cleanup, HLS proxy security and redirects, and update handling.}"
+VERSION_CODE="${VERSION_CODE:-41}"
+VERSION_NAME="${VERSION_NAME:-2.2.17-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.17: Fixes home screen D-pad navigation when scrolling up from the bottom rows, so the top menu bar no longer takes focus from the rows above, and scrolls the focused row below the full top bar.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.16-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.17-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac
