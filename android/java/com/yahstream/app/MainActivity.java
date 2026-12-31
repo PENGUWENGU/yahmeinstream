@@ -2,11 +2,15 @@ package com.yahstream.app;
 
 import android.app.Activity;
 import android.app.UiModeManager;
+import android.content.ContentValues;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.provider.MediaStore;
 import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
@@ -23,6 +27,12 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
 
 /**
  * YahStream host activity: starts the loopback server, loads the bundled web app
@@ -148,6 +158,119 @@ public class MainActivity extends Activity {
       PackageManager pm = getPackageManager();
       boolean leanback = pm.hasSystemFeature(PackageManager.FEATURE_LEANBACK) || pm.hasSystemFeature(PackageManager.FEATURE_TELEVISION);
       return uiTv || leanback;
+    }
+
+    /** Save a backup text file; returns JSON {ok, name, location}. */
+    @JavascriptInterface
+    public String saveBackup(String filename, String text) {
+      String name = filename == null ? "" : filename.replaceAll("[^A-Za-z0-9._-]", "_");
+      if (name.isEmpty() || name.startsWith(".")) name = "yahstream-backup.json";
+      if (!name.toLowerCase(Locale.US).endsWith(".json")) name += ".json";
+      if (name.length() > 80) name = name.substring(name.length() - 80);
+      try {
+        byte[] data = (text == null ? "" : text).getBytes(StandardCharsets.UTF_8);
+        JSONObject out = new JSONObject();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+          String savedName = QDownloads.save(getApplicationContext(), name, data);
+          if (savedName == null) return out.put("ok", false).toString();
+          return out.put("ok", true).put("name", savedName).put("location", "Downloads").toString();
+        }
+        File dir = getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS);
+        if (dir == null) dir = new File(getFilesDir(), "backups");
+        if (!dir.exists() && !dir.mkdirs()) return out.put("ok", false).toString();
+        File f = new File(dir, name);
+        FileOutputStream fos = new FileOutputStream(f);
+        try {
+          fos.write(data);
+        } finally {
+          fos.close();
+        }
+        return out.put("ok", true).put("name", f.getName()).put("location", dir.getAbsolutePath()).toString();
+      } catch (Throwable e) {
+        Log.w(TAG, "saveBackup failed", e);
+        try {
+          return new JSONObject().put("ok", false).toString();
+        } catch (Exception ignored) {
+          return "{\"ok\":false}";
+        }
+      }
+    }
+  }
+
+  /** Android 10+ Downloads insert; kept in its own class so older Android never loads it. */
+  private static final class QDownloads {
+    private static boolean taken(Context ctx, String name) {
+      try (android.database.Cursor c = ctx.getContentResolver().query(
+          MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+          new String[]{MediaStore.Downloads._ID},
+          MediaStore.Downloads.DISPLAY_NAME + "=?",
+          new String[]{name},
+          null)) {
+        return c != null && c.moveToFirst();
+      } catch (Exception e) {
+        return false;
+      }
+    }
+
+    /** Same name in Downloads gets a " (1)", " (2)", ... suffix before the insert. */
+    private static String uniqueName(Context ctx, String name) {
+      String ext = ".json";
+      String base = name.toLowerCase(Locale.US).endsWith(ext) ? name.substring(0, name.length() - ext.length()) : name;
+      String cand = name;
+      for (int i = 1; i < 100 && taken(ctx, cand); i++) cand = base + " (" + i + ")" + ext;
+      return cand;
+    }
+
+    static String save(Context ctx, String name, byte[] data) throws Exception {
+      String cand = name;
+      for (int attempt = 0; attempt < 3; attempt++) {
+        cand = uniqueName(ctx, cand);
+        Uri uri = null;
+        try {
+          ContentValues cv = new ContentValues();
+          cv.put(MediaStore.Downloads.DISPLAY_NAME, cand);
+          cv.put(MediaStore.Downloads.MIME_TYPE, "application/json");
+          cv.put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+          cv.put(MediaStore.Downloads.IS_PENDING, 1);
+          uri = ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, cv);
+          if (uri == null) return null;
+          OutputStream os = ctx.getContentResolver().openOutputStream(uri, "w");
+          if (os == null) {
+            ctx.getContentResolver().delete(uri, null, null);
+            return null;
+          }
+          try {
+            os.write(data);
+            os.flush();
+          } finally {
+            os.close();
+          }
+          ContentValues done = new ContentValues();
+          done.put(MediaStore.Downloads.IS_PENDING, 0);
+          ctx.getContentResolver().update(uri, done, null, null);
+          String saved = cand;
+          try (android.database.Cursor c = ctx.getContentResolver().query(uri, new String[]{MediaStore.Downloads.DISPLAY_NAME}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+              String n = c.getString(0);
+              if (n != null && !n.isEmpty()) saved = n;
+            }
+          }
+          return saved;
+        } catch (Exception e) {
+          if (uri != null) {
+            try {
+              ctx.getContentResolver().delete(uri, null, null);
+            } catch (Exception ignored) {
+            }
+          }
+          if (attempt == 2) throw e;
+          // A hidden pending row can still hold the path: try again with a time suffix.
+          String ext = ".json";
+          String base = cand.toLowerCase(Locale.US).endsWith(ext) ? cand.substring(0, cand.length() - ext.length()) : cand;
+          cand = base + "-" + (System.currentTimeMillis() % 100000) + ext;
+        }
+      }
+      return null;
     }
   }
 

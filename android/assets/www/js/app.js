@@ -2950,6 +2950,8 @@ async function onModalClick(e) {
   if (!el || el.disabled) return;
   const act = el.dataset.act;
   if (await handleModalAction(act, el, app)) return;
+  // Backup modals (download-backup, do-import) use the Settings action handlers.
+  if (await handleSettingsAction(act, el, app)) return;
   if (await handleLiveAction(act, el, app)) return;
   if (act === "grp-toggle") {
     const m = state.groupEdit;

@@ -1,9 +1,9 @@
 {
-  "versionCode": 38,
-  "versionName": "2.2.14-experimental",
+  "versionCode": 39,
+  "versionName": "2.2.15-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.14-experimental/YahStream.apk",
-  "sha256": "3761e2a316d400bd3d65049d8a73ea0833d370a12117a6a75451edc4c9345669",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.15-experimental/YahStream.apk",
+  "sha256": "7fd4ffa0894f663370f322e9509ba7acf43cddef1ed8f6a270b55aa87aafdabf",
   "size": 3469578,
-  "notes": "Experimental build 2.2.14: The Audio sheet now really switches non-English tracks on multi-audio MPEG-TS streams, and Extended buffering now gives HLS a larger buffer. A cancelled or replaced source search can no longer open the player by itself. Exact-size number prompts no longer close the sheet or toggle playback on Enter or Escape. Live TV tuning stops when cancelled, backup import cleans every setting and leaves out the ElevenLabs key, and a WebView renderer crash now rebuilds the view. Proxy memory use is bounded and subtitle audio sync stops when the player closes."
+  "notes": "Experimental build 2.2.15: The Import backup and Download JSON buttons in the Backup dialogs now work. Download JSON saves the backup file to Downloads. Backup export leaves out the ElevenLabs key and import cleans every setting. This build also includes the 2.2.14 audio track, buffering, search, prompt, proxy and renderer fixes."
 }

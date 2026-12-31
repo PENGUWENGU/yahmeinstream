@@ -31,7 +31,7 @@ export function saveJSON(key, value) {
 }
 
 // Shown in Settings -> About. Keep it equal to the versionName in tools/build_apk.sh.
-export const APP_VERSION = "2.2.14-experimental";
+export const APP_VERSION = "2.2.15-experimental";
 
 // Built-in update link. The app checks this by itself at launch and from
 // Settings; the user never has to enter a link. The value points to update.json
@@ -569,8 +569,8 @@ export const store = {
   },
   continueList() {
     return Object.entries(this.progress)
-      .map(([key, v]) => ({ key, ...v }))
-      .filter((x) => x && (x.nextUp || x.t > 10))
+      .map(([key, v]) => ({ key, ...(v && typeof v === "object" ? v : {}) }))
+      .filter((x) => x && x.item && x.item.key && (x.nextUp || x.t > 10))
       .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
   },
   clearProgress() {

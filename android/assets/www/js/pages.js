@@ -1527,8 +1527,16 @@ function importBackup(text) {
     return { ok: false, error: "This does not look like a YahStream backup." };
   }
   const list = Array.isArray(data.myList) ? data.myList.filter((x) => x && x.key) : [];
-  const progress = data.progress && typeof data.progress === "object" && !Array.isArray(data.progress) ? data.progress : {};
-  const history = data.history && typeof data.history === "object" && !Array.isArray(data.history) ? data.history : {};
+  // Keep only records that carry an item: a record without one cannot be shown or opened.
+  const validRec = (v) => !!(v && typeof v === "object" && !Array.isArray(v) && v.item && typeof v.item === "object" && v.item.key);
+  const progress = {};
+  if (data.progress && typeof data.progress === "object" && !Array.isArray(data.progress)) {
+    for (const [k, v] of Object.entries(data.progress)) if (validRec(v)) progress[k] = v;
+  }
+  const history = {};
+  if (data.history && typeof data.history === "object" && !Array.isArray(data.history)) {
+    for (const [k, v] of Object.entries(data.history)) if (validRec(v)) history[k] = v;
+  }
   // Merge: backup entries fill gaps; newer local entries win.
   const mergedList = [...store.myList];
   for (const it of list) if (!mergedList.some((x) => x.key === it.key)) mergedList.push(it);
@@ -1802,12 +1810,24 @@ export async function handleSettingsAction(act, el, app) {
     case "download-backup": {
       const ta = $("#backup-text");
       const text = (ta && ta.value) || backupData();
+      const name = `yahstream-backup-${new Date().toISOString().slice(0, 10)}.json`;
       try {
+        // Android WebView cannot save blob downloads, so the app bridge writes the file.
+        const bridge = window.YahStreamDevice || window.ZStreamDevice;
+        if (bridge && typeof bridge.saveBackup === "function") {
+          let res = null;
+          try {
+            res = JSON.parse(bridge.saveBackup(name, text));
+          } catch {}
+          if (res && res.ok) toast(`Backup saved: ${res.location === "Downloads" ? "Downloads" : res.location}/${res.name}`, 4000);
+          else toast("Could not save the file. Copy the text instead.");
+          return true;
+        }
         const blob = new Blob([text], { type: "application/json" });
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `yahstream-backup-${new Date().toISOString().slice(0, 10)}.json`;
+        a.download = name;
         document.body.appendChild(a);
         a.click();
         a.remove();
