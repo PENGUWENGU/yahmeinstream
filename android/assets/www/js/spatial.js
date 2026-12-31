@@ -259,6 +259,21 @@ class SpatialNav {
     }
     const next0 = bestCandidate(from, dir, list);
     let next = next0;
+    // Bottom of the page: Down wraps back to the first control at the top and scrolls to the start.
+    let wrapTop = false;
+    if (!next && dir === "down" && !this.scope && from.closest && from.closest("#main")) {
+      const pool = list.filter((el) => el.closest && el.closest("#main"));
+      if (pool.length) {
+        const rects = pool.map((el) => ({ el, r: rectOf(el) }));
+        const minTop = Math.min(...rects.map((x) => x.r.t));
+        const topRow = rects.filter((x) => x.r.t <= minTop + 8);
+        const pick = topRow.reduce((m, x) => (x.r.l < m.r.l ? x : m), topRow[0]);
+        if (pick && pick.el !== from) {
+          next = pick.el;
+          wrapTop = true;
+        }
+      }
+    }
     // On the fixed top bar, Left/Right wrap around so focus never sticks at an end.
     if (!next && (dir === "left" || dir === "right") && from.closest && from.closest("#topbar")) {
       const row = list.filter((el) => el.closest("#topbar") && sameRow(from, el));
@@ -273,6 +288,13 @@ class SpatialNav {
     if (next) {
       e.preventDefault();
       this.focus(next);
+      if (wrapTop) {
+        try {
+          window.scrollTo(0, 0);
+          const m = document.getElementById("main");
+          if (m) m.scrollTop = 0;
+        } catch {}
+      }
       return;
     }
     if (this.onNoMove && this.onNoMove(dir, e)) {

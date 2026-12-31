@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-30}"
-VERSION_NAME="${VERSION_NAME:-2.2.6-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.6: new YahStream logo on a white background, with a sharper app icon and TV banner. Theme colors now cover the bars, buttons, text and panels, so nothing stays purple. The subtitle preview stays on screen while you scroll in Settings and in the player sheet. Continue Watching cards open the title page with a Resume or Play button. Catflix bookmark groups show as sections in Bookmarks and sync both ways; MeowTV Planned and Completed lists show too. Custom themes use a Hue, Saturation and Brightness color picker.}"
+VERSION_CODE="${VERSION_CODE:-31}"
+VERSION_NAME="${VERSION_NAME:-2.2.7-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.7: on any page, pressing Down on the last item now wraps focus back to the first item at the top and scrolls the page to the start.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.6-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.7-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac
