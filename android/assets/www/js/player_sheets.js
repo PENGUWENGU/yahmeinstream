@@ -568,6 +568,8 @@ function sheetCustomSubs(player) {
   const b = new Builder(player);
   const s = store.settings;
   const autoControlled = !!player.subTrack && !!player.subSync;
+  // Pinned preview: the sample line stays on screen while you scroll the controls.
+  b.raw('<div class="sheet-sub-preview" aria-label="Subtitle preview"><span class="sub-preview-text">The desert never forgets a name.</span></div>');
   b.toggle({
     label: "Native video subtitles",
     desc: "Use subtitles built into the video stream",

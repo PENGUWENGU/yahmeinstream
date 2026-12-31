@@ -133,6 +133,35 @@ function resetRemoteIds(profileId) {
   };
 }
 
+// Catflix bookmark group order, stored per profile so the Bookmarks page can sort its sections.
+const GROUP_ORDER_KEY = "zstream.groups.v1";
+let groupOrder = [];
+let groupOrderPid = "";
+
+function readGroupOrder(pid) {
+  try {
+    const all = JSON.parse(localStorage.getItem(GROUP_ORDER_KEY) || "{}");
+    return all && Array.isArray(all[pid]) ? all[pid].filter((x) => typeof x === "string" && x.trim()) : [];
+  } catch {
+    return [];
+  }
+}
+
+function writeGroupOrder(pid, order) {
+  try {
+    const all = JSON.parse(localStorage.getItem(GROUP_ORDER_KEY) || "{}");
+    const next = all && typeof all === "object" && !Array.isArray(all) ? all : {};
+    next[pid] = Array.isArray(order) ? order : [];
+    localStorage.setItem(GROUP_ORDER_KEY, JSON.stringify(next));
+  } catch {}
+}
+
+function ensureGroupOrder(pid) {
+  if (groupOrderPid === pid) return;
+  groupOrderPid = pid;
+  groupOrder = readGroupOrder(pid);
+}
+
 // ---------------------------------------------------------------------------
 // Pull + merge
 // ---------------------------------------------------------------------------
@@ -152,12 +181,30 @@ function mergeBookmark(out, local, remote) {
     const localIt = local.get(key);
     if (localIt) remote.title = localIt.title || remote.title;
   }
-  if (!out.myList.some((x) => x && x.key === key)) out.myList.push({ ...remote, addedAt: Date.now() });
-  else {
-    // Keep the richer local entry (artwork, rating) but refresh basic fields.
-    const i = out.myList.findIndex((x) => x && x.key === key);
-    out.myList[i] = { ...remote, ...out.myList[i], mwStatus: remote.mwStatus || out.myList[i].mwStatus, title: out.myList[i].title || remote.title };
+  const next = { ...remote };
+  delete next._catGroups;
+  delete next._catFavs;
+  // Catflix bookmark groups (names): the server list wins when this pull came from Catflix.
+  const remoteGroups = remote._catGroups ? (Array.isArray(remote.groups) ? remote.groups : []).filter((g) => typeof g === "string" && g.trim()) : null;
+  const applyGroups = (it) => {
+    if (!remoteGroups) return it;
+    if (remoteGroups.length) it.groups = remoteGroups;
+    else delete it.groups;
+    return it;
+  };
+  const i = out.myList.findIndex((x) => x && x.key === key);
+  if (i < 0) {
+    const fresh = applyGroups(next);
+    if (remote._catFavs) fresh.favEps = Array.isArray(next.favEps) ? next.favEps : [];
+    out.myList.push({ ...fresh, addedAt: Date.now() });
+    return;
   }
+  // Keep the richer local entry (artwork, rating) but refresh basic fields.
+  const cur = out.myList[i];
+  const merged = { ...next, ...cur, mwStatus: next.mwStatus || cur.mwStatus, title: cur.title || next.title };
+  applyGroups(merged);
+  if (remote._catFavs) merged.favEps = Array.isArray(next.favEps) ? next.favEps : [];
+  out.myList[i] = merged;
 }
 
 /** Merge one remote progress entry. Finished entries become Next up or are skipped. */
@@ -248,10 +295,15 @@ function catflixApply(out, local, data) {
       overview: meta.overview,
       local: local.get(keyOf(type, tmdbId)),
     });
+    // Catflix bookmark groups: bookmark.group is a list of group names ("bookmarks" is the plain list).
+    remote._catGroups = true;
+    remote.groups = Array.isArray(b.group) ? b.group.filter((g) => typeof g === "string" && g.trim() && g !== "bookmarks").map((g) => g.trim()) : [];
+    remote._catFavs = true;
+    remote.favEps = Array.isArray(b.favoriteEpisodes) ? b.favoriteEpisodes : [];
     mergeBookmark(out, local, remote);
   }
   for (const p of data.progress || []) {
-    const tmdbId = (p.tmdbId != null ? p.tmdbId : (p.tmdb_id != null ? p.tmdb_id : p.meta && p.meta.tmdbId));
+    const tmdbId = (p.tmdbId != null ? p.tmdbId : (p.tmdb_id != null ? p.tmdb_id : (p.meta && p.meta.tmdbId)));
     const meta = p.meta || p;
     if (tmdbId == null) continue;
     const type = metaType((meta.type != null ? meta.type : (p.type != null ? p.type : p.media_type)));
@@ -667,7 +719,7 @@ export function handleStoreEvent(evt) {
     const key = keyOf(ref.type, ref.id);
     if (evt.type === "list-add") {
       if (hasCf) {
-        enqueue({ service: "catflix", kind: "bookmark-add", profileId: pid, tmdbId: ref.id, body: { tmdbId: catId(ref.id), meta: catMeta(item, ref.type), group: [], favoriteEpisodes: [] } });
+        enqueue({ service: "catflix", kind: "bookmark-add", profileId: pid, tmdbId: ref.id, body: { tmdbId: catId(ref.id), meta: catMeta(item, ref.type), group: Array.isArray(item.groups) ? item.groups.filter((g) => typeof g === "string" && g.trim()) : [], favoriteEpisodes: Array.isArray(item.favEps) ? item.favEps : [] } });
       }
       if (hasMw) {
         enqueue({
@@ -840,6 +892,32 @@ function flushProgressEntry(key, rec) {
   if (p.services.meowtv) enqueue({ service: "meowtv", kind: "progress-put", profileId: pid, pid: mp.pid, body: mp.body });
 }
 
+/**
+ * Push a bookmark's group names (and favorite episodes) back to Catflix after the
+ * user edits them in the app. Catflix stores groups as name strings on the bookmark.
+ */
+export function syncBookmarkGroups(item) {
+  if (!item || !item.key) return false;
+  const pid = account.activeId;
+  const p = account.get(pid);
+  if (!p || !p.services.catflix) return false;
+  const ref = tmdbRef(item);
+  if (!ref) return false;
+  enqueue({
+    service: "catflix",
+    kind: "bookmark-add",
+    profileId: pid,
+    tmdbId: ref.id,
+    body: {
+      tmdbId: catId(ref.id),
+      meta: catMeta(item, ref.type),
+      group: Array.isArray(item.groups) ? item.groups.filter((g) => typeof g === "string" && g.trim()) : [],
+      favoriteEpisodes: Array.isArray(item.favEps) ? item.favEps : [],
+    },
+  });
+  return true;
+}
+
 // ---------------------------------------------------------------------------
 // Public API
 // ---------------------------------------------------------------------------
@@ -850,6 +928,10 @@ let subscribed = false;
 export const sync = {
   get status() {
     return status;
+  },
+  /** Catflix bookmark group names in the user's order (for the active profile). */
+  get groupOrder() {
+    return groupOrder;
   },
   onStatus(fn) {
     if (typeof fn !== "function") return () => {};
@@ -887,6 +969,7 @@ export const sync = {
     }
     if (syncPromise && syncPromise.pid === pid) return syncPromise.promise;
     if (remoteIds.profileId !== pid) resetRemoteIds(pid);
+    ensureGroupOrder(pid);
     const run = (async () => {
       status = {
         state: "syncing",
@@ -911,6 +994,10 @@ export const sync = {
             .pull(cf)
             .then((data) => {
               catflixApply(base, local, data);
+              if (data.groupOrderOk) {
+                groupOrder = data.groupOrder.slice();
+                writeGroupOrder(pid, groupOrder);
+              }
               status.services.catflix = "ok";
               okCount++;
             })

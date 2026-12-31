@@ -138,10 +138,11 @@ export const catflixAccount = {
     if (!userId) return { bookmarks: [], progress: [], history: [] };
     const uid = encodeURIComponent(userId);
     const token = acc.token;
-    const [b, p, h] = await Promise.allSettled([
+    const [b, p, h, g] = await Promise.allSettled([
       pullPaged(`/users/${uid}/bookmarks`, token),
       pullPaged(`/users/${uid}/progress`, token),
       pullPaged(`/users/${uid}/watch-history`, token),
+      serviceCall(base(), `/users/${uid}/group-order`, { token }),
     ]);
     const val = (r) => (r.status === "fulfilled" && Array.isArray(r.value) ? r.value : []);
     const errs = [b, p, h].filter((r) => r.status === "rejected").map((r) => r.reason);
@@ -150,7 +151,21 @@ export const catflixAccount = {
       if (first instanceof AccountError && first.status === 401) throw first;
       throw errs[0];
     }
-    return { bookmarks: val(b), progress: val(p), history: val(h) };
+    // Bookmark group order (the names of the user's Catflix bookmark groups, in their order).
+    let groupOrder = [];
+    let groupOrderOk = false;
+    if (g.status === "fulfilled" && g.value && Array.isArray(g.value.groupOrder)) {
+      groupOrder = g.value.groupOrder.filter((x) => typeof x === "string" && x.trim());
+      groupOrderOk = true;
+    }
+    return { bookmarks: val(b), progress: val(p), history: val(h), groupOrder, groupOrderOk };
+  },
+
+  /** Save the order of the Catflix bookmark groups. */
+  async putGroupOrder(acc, order) {
+    const uid = encodeURIComponent(acc.user.id);
+    const list = Array.isArray(order) ? order.filter((x) => typeof x === "string" && x.trim()) : [];
+    return serviceCall(base(), `/users/${uid}/group-order`, { method: "PUT", token: acc.token, body: { groupOrder: list } });
   },
 
   async addBookmark(acc, tmdbId, input) {

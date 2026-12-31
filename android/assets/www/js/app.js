@@ -14,7 +14,7 @@ import {
   saveJSON,
 } from "./core.js";
 import { account } from "./account.js";
-import { sync } from "./sync.js";
+import { sync, syncBookmarkGroups } from "./sync.js";
 import { tmdb, normalizeList, normalizeItem, seasonsOf, img } from "./tmdb.js";
 import { resolveSources, sourcePlan } from "./resolver.js";
 import { findMiruroForItem, seasonDisplayName } from "./miruro.js";
@@ -409,7 +409,20 @@ function renderChrome() {
   }
   renderMenu();
   if (bottomnavEl) bottomnavEl.innerHTML = "";
+  syncTopbarHeight();
   updateHomeTopQuiet();
+}
+
+/** Keep the sticky subtitle preview just under the top bar on every page size. */
+let lastTopbarH = 0;
+function syncTopbarHeight() {
+  const bar = topbarEl;
+  if (!bar) return;
+  const h = Math.round(bar.getBoundingClientRect().height);
+  if (h > 0 && h !== lastTopbarH) {
+    lastTopbarH = h;
+    document.documentElement.style.setProperty("--topbar-h", `${h}px`);
+  }
 }
 
 /** Home: the fixed top bar fades while the user is down in the rows, and returns at the top or on focus. */
@@ -425,6 +438,7 @@ function updateHomeTopQuiet() {
 function initHomeTopQuiet() {
   const run = () => updateHomeTopQuiet();
   window.addEventListener("scroll", run, { passive: true });
+  window.addEventListener("resize", syncTopbarHeight, { passive: true });
   document.addEventListener("focusin", run, true);
   document.addEventListener("focusout", () => setTimeout(run, 0), true);
   window.addEventListener("resize", run, { passive: true });
@@ -739,7 +753,7 @@ function homeSectionHtml(id, shownIds, grid, limit) {
         .slice(0, limit)
         .map((rec) => {
           const pct = !rec.nextUp && rec.d > 0 ? Math.round((Number(rec.t) / Number(rec.d)) * 100) : 0;
-          return wideCard({ item: rec.item, act: "resume", key: rec.key, sub: continueSub(rec), pct: rec.nextUp ? 0 : pct, tag: rec.item.type === "tv" ? "TV" : "Movie", chip: { act: "remove-progress", label: "Remove from Continue Watching" } });
+          return wideCard({ item: rec.item, act: "open", key: rec.key, sub: continueSub(rec), pct: rec.nextUp ? 0 : pct, tag: rec.item.type === "tv" ? "TV" : "Movie", chip: { act: "remove-progress", label: "Remove from Continue Watching" } });
         })
         .join(""),
       { title: RAIL_TITLES.continue, grid, wide: true }
@@ -1331,6 +1345,58 @@ function myListCounts() {
   return { cont: store.continueList().length, bookmarks: (store.myList || []).length, history: store.historyList().length };
 }
 
+function bookmarkGroupsOf(item) {
+  return Array.isArray(item && item.groups) ? item.groups.filter((g) => typeof g === "string" && g.trim()) : [];
+}
+
+/** Bookmarks tab: sections for Catflix groups, MeowTV lists (Planned / Completed) and plain bookmarks. */
+function bookmarksBodyHtml(list) {
+  const order = (sync && sync.groupOrder) || [];
+  const byGroup = new Map();
+  const rest = [];
+  for (const it of list) {
+    const gs = bookmarkGroupsOf(it);
+    if (!gs.length) {
+      rest.push(it);
+      continue;
+    }
+    for (const g of gs) {
+      if (!byGroup.has(g)) byGroup.set(g, []);
+      byGroup.get(g).push(it);
+    }
+  }
+  const mwLabels = { planned: "Planned on MeowTV", completed: "Completed on MeowTV" };
+  const mw = new Map();
+  const plain = [];
+  for (const it of rest) {
+    const st = String(it.mwStatus || "");
+    if (mwLabels[st]) {
+      if (!mw.has(st)) mw.set(st, []);
+      mw.get(st).push(it);
+    } else plain.push(it);
+  }
+  const chip = { act: "remove-bookmark", label: "Remove bookmark", icon: icon("bookmark") };
+  const grid = (items) => `<div class="poster-grid">${items.map((it) => cardHtml(it, { chip })).join("")}</div>`;
+  if (!byGroup.size && !mw.size) return grid(list);
+  const rank = (name) => {
+    const i = order.indexOf(name);
+    return i < 0 ? 1e6 : i;
+  };
+  const names = [...byGroup.keys()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  let html = "";
+  for (const name of names) {
+    const items = byGroup.get(name);
+    html += `<section class="bm-group"><h3 class="bm-group-title">${icon("party")}<span>${esc(name)}</span><em>${items.length}</em></h3>${grid(items)}</section>`;
+  }
+  for (const st of ["planned", "completed"]) {
+    const items = mw.get(st);
+    if (!items) continue;
+    html += `<section class="bm-group"><h3 class="bm-group-title">${icon("list")}<span>${esc(mwLabels[st])}</span><em>${items.length}</em></h3>${grid(items)}</section>`;
+  }
+  if (plain.length) html += `<section class="bm-group"><h3 class="bm-group-title">${icon("bookmark")}<span>Bookmarks</span><em>${plain.length}</em></h3>${grid(plain)}</section>`;
+  return html;
+}
+
 function myListBodyHtml() {
   const tab = state.mylistTab;
   const st = sync.status || { services: {} };
@@ -1342,14 +1408,14 @@ function myListBodyHtml() {
       ? `<div class="wgrid">${cont
           .map((rec) => {
             const pct = !rec.nextUp && rec.d > 0 ? Math.round((Number(rec.t) / Number(rec.d)) * 100) : 0;
-            return wideCard({ item: rec.item, act: "resume", key: rec.key, sub: continueSub(rec), pct: rec.nextUp ? 0 : pct, tag: rec.item.type === "tv" ? "TV" : "Movie", chip: { act: "remove-progress", label: "Remove from Continue Watching" } });
+            return wideCard({ item: rec.item, act: "open", key: rec.key, sub: continueSub(rec), pct: rec.nextUp ? 0 : pct, tag: rec.item.type === "tv" ? "TV" : "Movie", chip: { act: "remove-progress", label: "Remove from Continue Watching" } });
           })
           .join("")}</div>`
       : `<div class="state-card"><div class="state-ico">${icon("play")}</div><h3>No Continue Watching yet</h3><p>Start a movie or episode. Your position is saved for this profile and pushed to your connected accounts.</p><div class="row-actions"><button type="button" class="btn primary" data-act="nav-home">Browse home</button></div></div>`;
   } else if (tab === "bookmarks") {
     const list = store.myList || [];
     body = list.length
-      ? `<div class="poster-grid">${list.map((it) => cardHtml(it, { chip: { act: "remove-bookmark", label: "Remove bookmark", icon: icon("bookmark") } })).join("")}</div>`
+      ? bookmarksBodyHtml(list)
       : `<div class="state-card"><div class="state-ico">${icon("bookmark")}</div><h3>No bookmarks yet</h3><p>Tap Bookmark on any title, or add it on catflix.mov or meowtv.ru and sync.</p><div class="row-actions"><button type="button" class="btn primary" data-act="nav-home">Find something to watch</button></div></div>`;
   } else {
     const hist = store.historyList();
@@ -1609,6 +1675,7 @@ function renderDetail() {
   }
   const item = d.item;
   const inList = store.inMyList(item.key);
+  const hasCatflix = !!(account.active() && account.active().services.catflix);
   const watched = detailWatched(item, d);
   const genres = Array.isArray(item.genres) ? item.genres : [];
   const genresHtml = genres.length
@@ -1691,6 +1758,7 @@ function renderDetail() {
   const recs = Array.isArray(item.recs) ? item.recs : [];
   const recsHtml = recs.length ? `<h2 class="od-sec-title">Similar</h2><div class="od-similar-rail">${recs.map((it) => cardHtml(it)).join("")}</div>` : "";
   const audioPref = store.settings.miruroAudio === "dub" ? "dub" : "sub";
+  const playLabel = detailPlayTarget(d).label;
   const audioHtml = item.isAnime
     ? `<div class="od-audio-row"><span class="od-audio-label">${icon("audio")}<span>Audio</span></span><div class="od-audio-seg" role="group" aria-label="Anime audio">` +
       `<button type="button" class="od-audio-btn${audioPref === "sub" ? " active" : ""}" data-act="anime-audio" data-value="sub" aria-pressed="${audioPref === "sub"}">Sub</button>` +
@@ -1707,9 +1775,10 @@ function renderDetail() {
       (item.logoUrl ? `<h1 class="od-title has-logo"><img class="od-logo" src="${esc(item.logoUrl)}" alt="${esc(item.title)}"></h1>` : `<h1 class="od-title">${esc(item.title)}</h1>`) +
       metaHtml +
       `<div class="od-actions">` +
-      `<button type="button" class="od-play" data-act="detail-play">${icon("play")}<span>Play</span></button>` +
+      `<button type="button" class="od-play" data-act="detail-play">${icon("play")}<span>${esc(playLabel)}</span></button>` +
       `<button type="button" class="od-round" data-act="detail-share" aria-label="Share" title="Share">${icon("share")}</button>` +
       `<button type="button" class="od-round${inList ? " is-on" : ""}" data-act="toggle-list" data-key="${esc(item.key)}" aria-label="${inList ? "Remove from Bookmarks" : "Add to Bookmarks"}" title="${inList ? "Remove from Bookmarks" : "Add to Bookmarks"}">${icon("bookmark")}</button>` +
+      (inList && hasCatflix ? `<button type="button" class="od-round" data-act="detail-groups" aria-label="Bookmark groups" title="Bookmark groups">${icon("party")}</button>` : "") +
       `<button type="button" class="od-round${watched ? " is-on" : ""}" data-act="detail-watched" aria-label="${watched ? "Mark as not watched" : "Mark as watched"}" title="${watched ? "Mark as not watched" : "Mark as watched"}">${icon("eye")}</button>` +
       `</div></div></div>` +
       `<div class="od-content">` +
@@ -2578,6 +2647,14 @@ async function onViewClick(e) {
       }
       break;
     }
+    case "detail-groups": {
+      const d = state.detail;
+      if (!d || !d.item) break;
+      const cur = (store.myList || []).find((x) => x.key === d.item.key) || d.item;
+      state.groupEdit = { key: d.item.key, groups: new Set(bookmarkGroupsOf(cur)) };
+      openGroupsModal();
+      break;
+    }
     case "detail-watched": {
       const d = state.detail;
       if (!d || !d.item) break;
@@ -2704,13 +2781,94 @@ function $$(sel, root = document) {
   return Array.from(root.querySelectorAll(sel));
 }
 
+/** Catflix bookmark group picker for one bookmarked title (D-pad friendly chips). */
+function openGroupsModal(focusSel, focusGroup) {
+  const m = state.groupEdit;
+  if (!m) return;
+  const item = (store.myList || []).find((x) => x.key === m.key) || findItem(m.key);
+  if (!item) return;
+  const sel = m.groups;
+  const all = new Set();
+  for (const it of store.myList || []) for (const g of bookmarkGroupsOf(it)) all.add(g);
+  for (const g of sel) all.add(g);
+  const order = (sync && sync.groupOrder) || [];
+  const rank = (name) => {
+    const i = order.indexOf(name);
+    return i < 0 ? 1e6 : i;
+  };
+  const names = [...all].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  modal.open(
+    `<div class="kicker">Bookmark groups</div><h2 class="modal-title">${esc(item.title || "Bookmark")}</h2>` +
+      `<p class="modal-status">Pick the Catflix groups for this title. Save sends the change to Catflix and back to this app on every sync.</p>` +
+      `<div class="grp-list">` +
+      (names.length
+        ? names
+            .map(
+              (g) =>
+                `<button type="button" class="grp-chip${sel.has(g) ? " active" : ""}" data-act="grp-toggle" data-group="${esc(g)}" aria-pressed="${sel.has(g)}">${icon("check")}<span>${esc(g)}</span></button>`
+            )
+            .join("")
+        : `<p class="modal-status">No groups yet. Type a name below to make the first one.</p>`) +
+      `</div>` +
+      `<label class="field grp-new-field"><span class="field-label">New group</span><span class="grp-new-row"><input id="grp-new" class="field-input" type="text" maxlength="40" autocomplete="off" placeholder="Group name"><button type="button" class="btn small" data-act="grp-add">Add</button></span></label>` +
+      `<div class="modal-actions"><button type="button" class="btn" data-act="grp-cancel">Cancel</button><button type="button" class="btn primary" data-act="grp-save">Save groups</button></div>`,
+    { kind: "groups", focus: focusSel || '[data-act="grp-save"]' }
+  );
+  if (focusGroup) {
+    const chip = [...modalRoot.querySelectorAll('[data-act="grp-toggle"]')].find((b) => b.dataset.group === focusGroup);
+    if (chip) spatial.focus(chip, { instant: true, scroll: false });
+  }
+}
+
 async function onModalClick(e) {
   const el = e.target.closest("[data-act]");
   if (!el || el.disabled) return;
   const act = el.dataset.act;
   if (await handleModalAction(act, el, app)) return;
   if (await handleLiveAction(act, el, app)) return;
-  if (act === "confirm-cancel") {
+  if (act === "grp-toggle") {
+    const m = state.groupEdit;
+    if (!m) return;
+    const g = el.dataset.group || "";
+    if (!g) return;
+    if (m.groups.has(g)) m.groups.delete(g);
+    else m.groups.add(g);
+    openGroupsModal("", g);
+  } else if (act === "grp-add") {
+    const m = state.groupEdit;
+    if (!m) return;
+    const inp = modalRoot.querySelector("#grp-new");
+    const name = String((inp && inp.value) || "").trim().replace(/\s+/g, " ").slice(0, 40);
+    if (!name) {
+      if (inp) inp.focus();
+      return;
+    }
+    m.groups.add(name);
+    openGroupsModal("#grp-new");
+  } else if (act === "grp-cancel") {
+    state.groupEdit = null;
+    modal.close();
+  } else if (act === "grp-save") {
+    const m = state.groupEdit;
+    if (!m) return;
+    const entry = (store.myList || []).find((x) => x.key === m.key);
+    if (entry) {
+      const groups = [...m.groups];
+      if (groups.length) entry.groups = groups;
+      else delete entry.groups;
+      store.saveMyList();
+      const pushed = syncBookmarkGroups(entry);
+      toast(pushed ? "Groups saved and sent to Catflix" : "Groups saved on this device");
+    } else toast("Bookmark this title first to add it to a group");
+    state.groupEdit = null;
+    modal.close();
+    if (state.tab === "mylist") refreshMyList();
+    else if (state.tab === "detail") {
+      renderDetail();
+      const gb = viewsEl.querySelector('[data-act="detail-groups"]');
+      if (gb) spatial.focus(gb, { scroll: false, instant: true });
+    }
+  } else if (act === "confirm-cancel") {
     modal.close();
   } else if (act === "confirm-ok") {
     const fn = modal._confirmOk;
@@ -2843,20 +3001,6 @@ function bindEvents() {
           inp.setSelectionRange(pos, pos);
         } catch {}
       }
-      return;
-    }
-    if (t.matches && t.matches("[data-ct-field], [data-ct-hex]")) {
-      const field = t.dataset.ctField || t.dataset.ctHex || "";
-      const isHex = t.dataset.ctHex != null;
-      let val = String(t.value || "").trim().toLowerCase();
-      if (val && !val.startsWith("#")) val = `#${val}`;
-      if (!/^#[0-9a-f]{6}$/.test(val)) return;
-      const picker = viewsEl.querySelector(`[data-ct-field="${field}"]`);
-      const hexInp = viewsEl.querySelector(`[data-ct-hex="${field}"]`);
-      if (isHex && picker) picker.value = val;
-      if (!isHex && hexInp) hexInp.value = val;
-      const pv = document.getElementById("ct-preview");
-      if (pv) pv.style.setProperty(`--ct-${field}`, val);
       return;
     }
     if (t.matches && t.matches("[data-setting-range]")) {

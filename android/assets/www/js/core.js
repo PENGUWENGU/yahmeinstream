@@ -31,7 +31,7 @@ export function saveJSON(key, value) {
 }
 
 // Shown in Settings -> About. Keep it equal to the versionName in tools/build_apk.sh.
-export const APP_VERSION = "2.2.5-experimental";
+export const APP_VERSION = "2.2.6-experimental";
 
 // Built-in update link. The app checks this by itself at launch and from
 // Settings; the user never has to enter a link. The value points to update.json
@@ -705,7 +705,7 @@ export function inkFor(hex) {
 /** Apply theme, accent color and poster size (called on every settings save). */
 function hexA(hex, a) {
   const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
-  if (!m) return `rgba(168, 119, 255, ${a})`;
+  if (!m) return `rgba(0, 0, 0, ${a})`;
   const n = parseInt(m[1], 16);
   return `rgba(${(n >> 16) & 255}, ${(n >> 8) & 255}, ${n & 255}, ${a})`;
 }
@@ -734,6 +734,7 @@ function mixHex(a, b, t) {
 const CUSTOM_THEME_VARS = [
   "--bg", "--bg2", "--surface", "--surface2", "--surface3", "--sheet", "--sheet2", "--sheet-row",
   "--text", "--muted", "--faint", "--line", "--focus", "--accent", "--accent-ink", "--accent-soft",
+  "--bg-glass", "--bg-glass-strong", "--surface-glass",
 ];
 
 /** True on Amazon Fire TV sticks and boxes (WebView user agent has AFT...). */
@@ -787,6 +788,17 @@ export function applyTheme() {
     r.removeProperty("--accent-soft");
     r.removeProperty("--focus");
   }
+  // Glass bars and overlays follow the active theme background and panels.
+  try {
+    const themeStyle = getComputedStyle(root);
+    const themeBg = themeStyle.getPropertyValue("--bg").trim();
+    const themeSurface = themeStyle.getPropertyValue("--surface").trim();
+    if (HEX6_RE.test(themeBg)) {
+      r.setProperty("--bg-glass", hexA(themeBg, 0.8));
+      r.setProperty("--bg-glass-strong", hexA(themeBg, 0.95));
+    }
+    if (HEX6_RE.test(themeSurface)) r.setProperty("--surface-glass", hexA(themeSurface, 0.86));
+  } catch {}
   const cs = CARD_SIZES.find((x) => x.id === s.cardSize) || CARD_SIZES[1];
   r.setProperty("--card-scale", String(cs.scale));
   try {

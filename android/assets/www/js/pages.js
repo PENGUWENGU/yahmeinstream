@@ -792,18 +792,86 @@ export function handleSettingRange(key, raw, done, app) {
   return true;
 }
 
-function ctField(field, label, value) {
+// ---- Custom theme color picker: pick a part of the theme, then use Hue / Saturation / Brightness ----
+const CT_FIELDS = [
+  ["bg", "Background"],
+  ["surface", "Panels"],
+  ["surface2", "Cards and menus"],
+  ["text", "Text"],
+  ["accent", "Accent"],
+];
+const CT_HUE_TRACK = "linear-gradient(90deg, #ff0000 0%, #ffff00 17%, #00ff00 33%, #00ffff 50%, #0000ff 67%, #ff00ff 83%, #ff0000 100%)";
+
+function ctLabel(field) {
+  const f = CT_FIELDS.find((x) => x[0] === field);
+  return f ? f[1] : field;
+}
+
+function hsvFromHex(hex) {
+  const m = /^#?([0-9a-f]{6})$/i.exec(String(hex || ""));
+  let r = 0, g = 0, b = 0;
+  if (m) {
+    const n = parseInt(m[1], 16);
+    r = ((n >> 16) & 255) / 255;
+    g = ((n >> 8) & 255) / 255;
+    b = (n & 255) / 255;
+  }
+  const max = Math.max(r, g, b), min = Math.min(r, g, b), d = max - min;
+  let h = 0;
+  if (d > 0) {
+    if (max === r) h = ((g - b) / d) % 6;
+    else if (max === g) h = (b - r) / d + 2;
+    else h = (r - g) / d + 4;
+    h *= 60;
+    if (h < 0) h += 360;
+  }
+  return { h: Math.round(h) % 360, s: Math.round((max > 0 ? d / max : 0) * 100), v: Math.round(max * 100) };
+}
+
+function hexFromHsv(h, s, v) {
+  const hh = ((Number(h) % 360) + 360) % 360;
+  const ss = Math.max(0, Math.min(100, Number(s) || 0)) / 100;
+  const vv = Math.max(0, Math.min(100, Number(v) || 0)) / 100;
+  const c = vv * ss;
+  const x = c * (1 - Math.abs(((hh / 60) % 2) - 1));
+  const m = vv - c;
+  let r = 0, g = 0, b = 0;
+  if (hh < 60) [r, g, b] = [c, x, 0];
+  else if (hh < 120) [r, g, b] = [x, c, 0];
+  else if (hh < 180) [r, g, b] = [0, c, x];
+  else if (hh < 240) [r, g, b] = [0, x, c];
+  else if (hh < 300) [r, g, b] = [x, 0, c];
+  else [r, g, b] = [c, 0, x];
+  const two = (n) => Math.round((n + m) * 255).toString(16).padStart(2, "0");
+  return `#${two(r)}${two(g)}${two(b)}`;
+}
+
+function ctFieldHtml(field, label, value, active) {
+  const hex = /^#[0-9a-f]{6}$/i.test(String(value || "")) ? String(value).toLowerCase() : "#000000";
   return (
-    `<label class="ct-field"><span class="ct-field-label">${esc(label)}</span><span class="ct-field-row">` +
-    `<input type="color" class="ct-color" data-ct-field="${field}" value="${esc(value)}" aria-label="${esc(label)} color">` +
-    `<input type="text" class="field-input ct-hex" data-ct-hex="${field}" value="${esc(value)}" maxlength="7" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" aria-label="${esc(label)} hex color">` +
-    `</span></label>`
+    `<button type="button" class="ct-field-btn${active ? " active" : ""}" data-ct-pick="${field}" aria-pressed="${active}">` +
+    `<span class="ct-field-label">${esc(label)}</span>` +
+    `<span class="ct-field-row"><span class="ct-chip" data-ct-chip="${field}" style="background:${hex}"></span><span class="ct-val" data-ct-val="${field}">${hex}</span></span>` +
+    `</button>`
+  );
+}
+
+function ctSliderHtml(k, label, value, max, unit) {
+  return (
+    `<label class="ct-hsv"><span class="ct-hsv-lab">${label}</span>` +
+    `<input type="range" class="ct-range" data-ct-hsv="${k}" min="0" max="${max}" step="1" value="${value}" aria-label="${label}">` +
+    `<output class="ct-hsv-out" data-ct-out="${k}">${value}${unit}</output></label>`
   );
 }
 
 function customThemeEditorHtml() {
   const t = themeEditor;
   if (!t) return "";
+  const pick = CT_FIELDS.some((f) => f[0] === t.pick) ? t.pick : "bg";
+  const hex = /^#[0-9a-f]{6}$/i.test(String(t[pick] || "")) ? String(t[pick]).toLowerCase() : "#000000";
+  const hsv = hsvFromHex(hex);
+  const satTrack = `linear-gradient(90deg, ${hexFromHsv(hsv.h, 0, hsv.v)}, ${hexFromHsv(hsv.h, 100, hsv.v)})`;
+  const valTrack = `linear-gradient(90deg, #000000, ${hexFromHsv(hsv.h, hsv.s, 100)})`;
   return (
     `<div class="ct-editor" id="ct-editor">` +
     `<div class="ct-editor-head">${t.id ? "Edit theme" : "New theme"}</div>` +
@@ -812,18 +880,104 @@ function customThemeEditorHtml() {
     `<div class="ct-pv-bar"><i></i><i></i><i class="ct-pv-pill"></i></div>` +
     `<div class="ct-pv-body"><span class="ct-pv-card"></span><span class="ct-pv-card"></span><span class="ct-pv-lines"><b></b><em></em><u></u></span></div>` +
     `</div>` +
-    `<div class="ct-fields">` +
-    ctField("bg", "Background", t.bg) +
-    ctField("surface", "Panels", t.surface) +
-    ctField("surface2", "Cards and menus", t.surface2) +
-    ctField("text", "Text", t.text) +
-    ctField("accent", "Accent", t.accent) +
+    `<div class="ct-fields">` + CT_FIELDS.map(([f, label]) => ctFieldHtml(f, label, t[f], f === pick)).join("") + `</div>` +
+    `<div class="ct-picker" id="ct-picker" data-ct-current="${pick}">` +
+    `<div class="ct-picker-head"><span class="ct-picker-swatch" id="ct-picker-swatch" style="background:${hex}" aria-hidden="true"></span>` +
+    `<span class="ct-picker-meta"><b id="ct-picker-name">${esc(ctLabel(pick))}</b><em id="ct-picker-hex">${hex}</em></span></div>` +
+    `<label class="ct-hsv"><span class="ct-hsv-lab">Hue</span><input type="range" class="ct-range" data-ct-hsv="h" min="0" max="360" step="1" value="${hsv.h}" style="--ct-track:${CT_HUE_TRACK}" aria-label="Hue"><output class="ct-hsv-out" data-ct-out="h">${hsv.h}°</output></label>` +
+    `<label class="ct-hsv"><span class="ct-hsv-lab">Saturation</span><input type="range" class="ct-range" data-ct-hsv="s" min="0" max="100" step="1" value="${hsv.s}" style="--ct-track:${satTrack}" aria-label="Saturation"><output class="ct-hsv-out" data-ct-out="s">${hsv.s}%</output></label>` +
+    `<label class="ct-hsv"><span class="ct-hsv-lab">Brightness</span><input type="range" class="ct-range" data-ct-hsv="v" min="0" max="100" step="1" value="${hsv.v}" style="--ct-track:${valTrack}" aria-label="Brightness"><output class="ct-hsv-out" data-ct-out="v">${hsv.v}%</output></label>` +
     `</div>` +
-    `<p class="block-note">Pick a color or type a hex code like #1a2b3c. The preview updates as you change colors.</p>` +
+    `<p class="block-note">Pick a part of the theme, then slide Hue, Saturation and Brightness. The preview updates live.</p>` +
     `<div class="row-actions"><button type="button" class="btn" data-act="ct-cancel">Cancel</button><button type="button" class="btn primary" data-act="ct-save">Save theme</button></div>` +
     `</div>`
   );
 }
+
+/** Load the selected theme part into the HSV sliders, swatch and labels. */
+function paintCtPicker() {
+  const t = themeEditor;
+  const picker = document.getElementById("ct-picker");
+  if (!t || !picker) return;
+  const pick = CT_FIELDS.some((f) => f[0] === picker.dataset.ctCurrent) ? picker.dataset.ctCurrent : "bg";
+  const hex = /^#[0-9a-f]{6}$/i.test(String(t[pick] || "")) ? String(t[pick]).toLowerCase() : "#000000";
+  const hsv = hsvFromHex(hex);
+  const q = (sel) => picker.querySelector(sel);
+  const setRange = (k, val, txt) => {
+    const inp = q(`[data-ct-hsv="${k}"]`);
+    if (inp) inp.value = String(val);
+    const out = q(`[data-ct-out="${k}"]`);
+    if (out) out.textContent = txt;
+  };
+  setRange("h", hsv.h, `${hsv.h}°`);
+  setRange("s", hsv.s, `${hsv.s}%`);
+  setRange("v", hsv.v, `${hsv.v}%`);
+  const track = (k, css) => {
+    const inp = q(`[data-ct-hsv="${k}"]`);
+    if (inp) inp.style.setProperty("--ct-track", css);
+  };
+  track("h", CT_HUE_TRACK);
+  track("s", `linear-gradient(90deg, ${hexFromHsv(hsv.h, 0, hsv.v)}, ${hexFromHsv(hsv.h, 100, hsv.v)})`);
+  track("v", `linear-gradient(90deg, #000000, ${hexFromHsv(hsv.h, hsv.s, 100)})`);
+  const sw = document.getElementById("ct-picker-swatch");
+  if (sw) sw.style.background = hex;
+  const hx = document.getElementById("ct-picker-hex");
+  if (hx) hx.textContent = hex;
+  const nm = document.getElementById("ct-picker-name");
+  if (nm) nm.textContent = ctLabel(pick);
+}
+
+document.addEventListener("click", (e) => {
+  const btn = e.target && e.target.closest ? e.target.closest("[data-ct-pick]") : null;
+  const picker = document.getElementById("ct-picker");
+  if (!btn || !picker || !themeEditor) return;
+  const field = btn.dataset.ctPick || "bg";
+  if (!CT_FIELDS.some((f) => f[0] === field)) return;
+  picker.dataset.ctCurrent = field;
+  document.querySelectorAll("[data-ct-pick]").forEach((b) => {
+    const on = b === btn;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", String(on));
+  });
+  paintCtPicker();
+});
+
+document.addEventListener("input", (e) => {
+  const t = e.target;
+  const picker = document.getElementById("ct-picker");
+  if (!t || !t.matches || !t.matches("[data-ct-hsv]") || !picker || !themeEditor) return;
+  const pick = CT_FIELDS.some((f) => f[0] === picker.dataset.ctCurrent) ? picker.dataset.ctCurrent : "bg";
+  const val = (k) => {
+    const el = picker.querySelector(`[data-ct-hsv="${k}"]`);
+    return el ? Number(el.value) : 0;
+  };
+  const h = val("h"), s = val("s"), v = val("v");
+  const hex = hexFromHsv(h, s, v);
+  themeEditor[pick] = hex;
+  const out = (k, txt) => {
+    const el = picker.querySelector(`[data-ct-out="${k}"]`);
+    if (el) el.textContent = txt;
+  };
+  out("h", `${h}°`);
+  out("s", `${s}%`);
+  out("v", `${v}%`);
+  const track = (k, css) => {
+    const el = picker.querySelector(`[data-ct-hsv="${k}"]`);
+    if (el) el.style.setProperty("--ct-track", css);
+  };
+  track("s", `linear-gradient(90deg, ${hexFromHsv(h, 0, v)}, ${hexFromHsv(h, 100, v)})`);
+  track("v", `linear-gradient(90deg, #000000, ${hexFromHsv(h, s, 100)})`);
+  const pv = document.getElementById("ct-preview");
+  if (pv) pv.style.setProperty(`--ct-${pick}`, hex);
+  const chip = document.querySelector(`[data-ct-chip="${pick}"]`);
+  if (chip) chip.style.background = hex;
+  const valEl = document.querySelector(`[data-ct-val="${pick}"]`);
+  if (valEl) valEl.textContent = hex;
+  const sw = document.getElementById("ct-picker-swatch");
+  if (sw) sw.style.background = hex;
+  const hx = document.getElementById("ct-picker-hex");
+  if (hx) hx.textContent = hex;
+});
 
 function customThemesPanelHtml() {
   const s = store.settings;
@@ -873,7 +1027,7 @@ function settingsAppearance() {
     `<div class="panel"><div class="panel-title">${icon("drop")}<span>Accent color</span></div><div class="swatches">` +
     ACCENTS.map(
       (a) =>
-        `<button type="button" class="swatch dark${(s.accent || "") === a.id ? " active" : ""}" data-act="accent" data-id="${esc(a.id)}" style="--sw:${esc(a.id || "#a877ff")}" aria-label="${esc(a.name)}" title="${esc(a.name)}">${a.id ? "" : `<i>auto</i>`}</button>`
+        `<button type="button" class="swatch dark${(s.accent || "") === a.id ? " active" : ""}" data-act="accent" data-id="${esc(a.id)}" style="--sw:${a.id ? esc(a.id) : "var(--accent)"}" aria-label="${esc(a.name)}" title="${esc(a.name)}">${a.id ? "" : `<i>auto</i>`}</button>`
     ).join("") +
     `</div><p class="panel-note">Theme default follows the theme. Pick a color to override it everywhere.</p>` +
     segRow("appFont", "App font", APP_FONTS, "The typeface used across the app.") +
@@ -950,10 +1104,9 @@ function subtitlePreviewHtml() {
   const raw = "The desert never forgets a name.\nWhere will you go next?";
   const text = s.subFixCaps ? fixCaps(raw.toUpperCase()) : raw;
   return (
-    `<div class="panel sub-preview-panel"><div class="panel-title">${icon("cc")}<span>Live preview</span><span class="panel-side">Updates as you change the style</span></div>` +
+    `<div class="panel sub-preview-panel"><div class="panel-title">${icon("cc")}<span>Live preview</span><span class="panel-side">Stays on screen while you scroll</span></div>` +
     `<div class="sub-preview" aria-label="Subtitle style preview"><div class="sub-preview-scene" aria-hidden="true"></div>` +
-    `<div class="sub-preview-layer"><span class="sub-preview-text" id="sub-preview-text">${esc(text)}</span></div></div>` +
-    `<p class="panel-note">This shows how subtitles look in the player: size, color, outline, background, blur, line spacing and position.</p></div>`
+    `<div class="sub-preview-layer"><span class="sub-preview-text" id="sub-preview-text">${esc(text)}</span></div></div></div>`
   );
 }
 
@@ -1271,14 +1424,14 @@ export async function handleSettingsAction(act, el, app) {
       }
       const cur = (s.customThemes || []).find((x) => `custom:${x.id}` === s.theme);
       const base = THEMES.find((x) => x.id === (cur ? "midnight" : s.theme)) || THEMES[0];
-      themeEditor = cur ? { ...cur } : { id: "", name: "My theme", bg: base.bg, surface: base.surface, surface2: base.surface2, text: base.text || "#ffffff", accent: base.accent || "#bf80ff" };
+      themeEditor = cur ? { ...cur, pick: "bg" } : { id: "", name: "My theme", bg: base.bg, surface: base.surface, surface2: base.surface2, text: base.text || "#ffffff", accent: base.accent || "#bf80ff", pick: "bg" };
       app.render({ focus: "#ct-name" });
       return true;
     }
     case "ct-edit": {
       const ct = (s.customThemes || []).find((x) => x.id === el.dataset.id);
       if (!ct) return true;
-      themeEditor = { ...ct };
+      themeEditor = { ...ct, pick: "bg" };
       app.render({ focus: "#ct-name" });
       return true;
     }
@@ -1288,14 +1441,11 @@ export async function handleSettingsAction(act, el, app) {
       return true;
     }
     case "ct-save": {
+      const cur = themeEditor || { id: "", name: "My theme", bg: "#0b0b12", surface: "#161622", surface2: "#252538", text: "#ffffff", accent: "#bf80ff" };
       const hexOf = (field, fb) => {
-        const inp = document.querySelector(`[data-ct-hex="${field}"]`);
-        const picker = document.querySelector(`[data-ct-field="${field}"]`);
-        let raw = String((inp && inp.value) || (picker && picker.value) || "").trim().toLowerCase();
-        if (raw && !raw.startsWith("#")) raw = `#${raw}`;
+        const raw = String((cur && cur[field]) || "").trim().toLowerCase();
         return /^#[0-9a-f]{6}$/.test(raw) ? raw : fb;
       };
-      const cur = themeEditor || { id: "", name: "My theme", bg: "#0b0b12", surface: "#161622", surface2: "#252538", text: "#ffffff", accent: "#bf80ff" };
       const nameInp = document.querySelector("#ct-name");
       const next = {
         id: cur.id || `t${Date.now().toString(36)}${Math.random().toString(36).slice(2, 5)}`,
