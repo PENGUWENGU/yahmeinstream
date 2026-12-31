@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.os.Bundle;
+import android.provider.Settings;
 import android.util.Log;
 import android.view.View;
 import android.view.WindowManager;
@@ -46,7 +47,14 @@ public class MainActivity extends Activity {
       Log.e(TAG, "Local server failed to start", e);
     }
 
-    WebView.setWebContentsDebuggingEnabled(true);
+    // WebView debugging stays available on devices that the owner is already
+    // debugging over adb (emulators, test boxes), and is off for normal users.
+    boolean adbOn = false;
+    try {
+      adbOn = Settings.Global.getInt(getContentResolver(), Settings.Global.ADB_ENABLED, 0) != 0;
+    } catch (Throwable ignored) {
+    }
+    WebView.setWebContentsDebuggingEnabled(adbOn);
     webView = new WebView(this);
     webView.setBackgroundColor(0xFF000000);
     WebSettings s = webView.getSettings();

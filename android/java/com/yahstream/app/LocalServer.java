@@ -57,6 +57,7 @@ final class LocalServer {
   private final AtomicInteger seq = new AtomicInteger();
   private ServerSocket server;
   private volatile boolean running;
+  private volatile int boundPort;
 
   LocalServer(Context ctx) {
     this.assets = ctx.getAssets();
@@ -92,6 +93,7 @@ final class LocalServer {
       server.setReuseAddress(true);
       server.bind(new InetSocketAddress(loopback, 0), 64);
     }
+    boundPort = server.getLocalPort();
     running = true;
     Thread t = new Thread(() -> {
       while (running) {
@@ -164,6 +166,18 @@ final class LocalServer {
             return;
           }
           body = readN(in, len);
+        }
+      }
+
+      // Only this app's own page may use the local API and media proxy.
+      // Browsers send Origin on cross-origin calls and on POST requests, so a
+      // foreign website cannot use the loopback proxy from another tab.
+      String origin = reqHeaders.get("origin");
+      if (origin != null && !origin.isEmpty()) {
+        boolean localOrigin = origin.equals("http://127.0.0.1:" + boundPort) || origin.equals("http://localhost:" + boundPort);
+        if (!localOrigin) {
+          send(out, 403, "text/plain; charset=utf-8", "forbidden origin".getBytes(StandardCharsets.UTF_8), null, false);
+          return;
         }
       }
 

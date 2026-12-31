@@ -706,8 +706,12 @@ export class Player {
           backBufferLength: 30,
           maxBufferLength: 30,
           maxMaxBufferLength: 60,
-          manifestLoadingTimeOut: 25000,
-          fragLoadingTimeOut: 45000,
+          manifestLoadingTimeOut: 20000,
+          manifestLoadingMaxRetry: 1,
+          levelLoadingTimeOut: 12000,
+          levelLoadingMaxRetry: 1,
+          fragLoadingTimeOut: 35000,
+          fragLoadingMaxRetry: 2,
           startPosition: startAt > 0 ? startAt : -1,
         });
         this.hls = hls;

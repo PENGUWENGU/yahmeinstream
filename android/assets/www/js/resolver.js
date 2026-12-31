@@ -91,26 +91,107 @@ const AUDIO_LANG_MAP = {
   chinese: "zh", chi: "zh", zho: "zh", zh: "zh", hindi: "hi", hin: "hi", hi: "hi", arabic: "ar", ara: "ar", ar: "ar",
 };
 
+// Audio labels that are not a language (for example "Audio 1", "Track 2", "Stereo").
+const NOT_A_LANG = new Set([
+  "audio", "track", "aud", "sub", "subs", "dub", "chan", "channel", "default", "original", "orig",
+  "main", "stereo", "mono", "surround", "commentary", "descriptive", "music", "effects", "voice",
+  "und", "unknown", "mul", "zxx", "auto", "none", "other", "ac3", "aac", "eac3", "truehd",
+]);
+
 function normAudioLang(v) {
-  const raw = String(v || "").trim().toLowerCase().split(/[-_]/)[0];
+  const raw = String(v || "").trim().toLowerCase();
   if (!raw) return "";
-  return AUDIO_LANG_MAP[raw] || raw;
+  // "English 5.1", "Spanish (Latin America)" and "en-US" all name one language.
+  const head = raw.split(/[-_\s\[(,]/)[0].replace(/[^a-z]/g, "");
+  if (!head || NOT_A_LANG.has(head)) return "";
+  if (AUDIO_LANG_MAP[head]) return AUDIO_LANG_MAP[head];
+  return /^[a-z]{2,3}$/.test(head) ? head : "";
 }
 
-/** Languages named by #EXT-X-MEDIA:TYPE=AUDIO lines in a master playlist. */
+/**
+ * Languages named by #EXT-X-MEDIA:TYPE=AUDIO lines in a master playlist.
+ * A track keeps its LANGUAGE tag when it has one; otherwise its NAME counts
+ * only when it really names a language. "Audio 1" is unknown, not foreign.
+ */
 function manifestAudioLangs(body) {
   const out = [];
   for (const line of String(body || "").split(/\r?\n/)) {
     if (!/^#EXT-X-MEDIA:/i.test(line) || !/TYPE=AUDIO/i.test(line)) continue;
     const lm = /LANGUAGE="([^"]*)"/i.exec(line);
     const nm = /NAME="([^"]*)"/i.exec(line);
-    const code = normAudioLang((lm && lm[1]) || (nm && nm[1]) || "");
+    let code = lm && lm[1] ? normAudioLang(lm[1]) : "";
+    if (!code && nm && nm[1]) code = normAudioLang(nm[1]);
     if (code && !out.includes(code)) out.push(code);
   }
   return out;
 }
 
-async function probeStream(stream, timeoutMs = 3500) {
+function hostOf(url) {
+  try {
+    return new URL(url, "https://local.invalid/").hostname.toLowerCase();
+  } catch {
+    return "";
+  }
+}
+
+/** First media playlist URL named by a master playlist (empty for a media playlist). */
+function firstVariantUri(body) {
+  const lines = String(body || "").split(/\r?\n/);
+  for (let i = 0; i < lines.length; i++) {
+    if (!/^#EXT-X-STREAM-INF/i.test(lines[i].trim())) continue;
+    for (let j = i + 1; j < lines.length; j++) {
+      const line = lines[j].trim();
+      if (!line) continue;
+      if (line.startsWith("#")) return "";
+      return line;
+    }
+  }
+  return "";
+}
+
+async function timedHttpGet(url, method, headers, ms) {
+  let timer = 0;
+  try {
+    return await Promise.race([
+      httpRequest({ url, method, headers: headers || {} }),
+      new Promise((resolve) => {
+        timer = setTimeout(() => resolve({ timeout: true }), Math.max(300, ms));
+      }),
+    ]);
+  } catch {
+    return { error: true };
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+/**
+ * Check that the media playlist behind a master playlist really loads. Some hosts
+ * answer the master with 200 but send its variant links to a dead token endpoint.
+ */
+async function checkHlsVariant(variantUrl, headers, ms) {
+  const head = await timedHttpGet(variantUrl, "HEAD", headers, ms);
+  if (head && !head.error && !head.timeout && head.status >= 200 && head.status < 400) {
+    // A redirect to another host may be a placeholder page (for example YouTube):
+    // only trust it when the final host is the same as the playlist host.
+    if (hostOf(head.finalUrl || variantUrl) === hostOf(variantUrl)) return { ok: true };
+  } else if (head && !head.error && !head.timeout && ![403, 405, 501].includes(Number(head.status))) {
+    return { ok: false, status: Number(head.status) || 0 };
+  }
+  // Some hosts do not answer HEAD (or redirect it): read the start of the playlist.
+  const rangeHeaders = { ...(headers || {}) };
+  if (!Object.keys(rangeHeaders).some((k) => k.toLowerCase() === "range")) rangeHeaders.Range = "bytes=0-1023";
+  const get = await timedHttpGet(variantUrl, "GET", rangeHeaders, ms);
+  if (!get || get.error) return { ok: false };
+  if (get.timeout) return { ok: false, timeout: true };
+  const st = Number(get.status) || 0;
+  if (!(st >= 200 && st < 300)) return { ok: false, status: st };
+  const text = String(get.body || "");
+  if (/#EXTM3U/i.test(text)) return { ok: true };
+  return { ok: false, status: st };
+}
+
+async function probeStream(stream, timeoutMs = 4000) {
   if (!stream || !stream.url) return null;
   const isHls = stream.kind === "hls" || /\.m3u8(\?|$)/i.test(stream.url);
   if (!isHls) {
@@ -153,7 +234,23 @@ async function probeStream(stream, timeoutMs = 3500) {
     const body = String(data.body || "");
     if (!/#EXTM3U/i.test(body)) return { ok: false, ms: elapsed() };
     const langs = manifestAudioLangs(body);
-    return { ok: true, ms: elapsed(), langs, english: langs.length ? langs.includes("en") : null };
+    const english = langs.length ? langs.includes("en") : null;
+    const variantUri = firstVariantUri(body);
+    if (variantUri) {
+      const base = data.finalUrl || stream.url;
+      let variantUrl = variantUri;
+      try {
+        variantUrl = new URL(variantUri, base).toString();
+      } catch {
+        return { ok: true, ms: elapsed(), langs, english };
+      }
+      const left = Math.max(1500, timeoutMs - elapsed());
+      const check = await checkHlsVariant(variantUrl, stream.headers || {}, Math.min(2500, left));
+      if (!check.ok) {
+        return { ok: false, ms: elapsed(), variant: true, status: check.status || 0, timeout: !!check.timeout, langs, english };
+      }
+    }
+    return { ok: true, ms: elapsed(), langs, english };
   } catch {
     return { ok: false, ms: timeoutMs };
   } finally {
@@ -191,7 +288,9 @@ function applyProviderHealth(sec) {
     if (!p.error) {
       const first = list.find((s) => s.probe);
       if (!list.length && wasOk) p.error = "No English audio";
-      else if (first && first.probe && first.probe.status) p.error = `Stream answered ${first.probe.status}`;
+      else if (first && first.probe && first.probe.variant) {
+        p.error = first.probe.timeout ? "Video stream was too slow" : first.probe.status ? `Video stream answered ${first.probe.status}` : "Video stream is offline";
+      } else if (first && first.probe && first.probe.status) p.error = `Stream answered ${first.probe.status}`;
       else if (first && first.probe && first.probe.timeout) p.error = "Stream was too slow";
       else if (first && first.probe) p.error = "Stream did not answer";
       else p.error = "Not working";
@@ -215,6 +314,10 @@ async function probeSectionStreams(sec) {
   // If every stream proved non-English, keep them all; the sorter puts them last.
   if (kept.length) sec.streams = kept;
   applyProviderHealth(sec);
+  // A section is only usable when at least one stream is alive (or not probed yet).
+  const live = sec.streams.some((s) => !s.probe || s.probe.ok !== false);
+  sec.ok = live;
+  if (!live) sec.error = sec.error || "No working stream";
 }
 
 function probeRank(s, id) {
@@ -538,11 +641,13 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
   let best = null;
   let bestSection = null;
   for (const s of sections) {
-    if (s.streams.length) {
-      best = s.streams[0];
-      bestSection = s;
-      break;
-    }
+    if (!s.streams.length) continue;
+    // Never start a stream whose probe failed when another stream can be tried.
+    const pick = s.streams.find((st) => !st.probe || st.probe.ok !== false);
+    if (!pick) continue;
+    best = pick;
+    bestSection = s;
+    break;
   }
   let subtitles = mergeSubtitles(bestSection, sections);
   // Anime: SDH subtitles only. When the stream lists SDH tracks, the others

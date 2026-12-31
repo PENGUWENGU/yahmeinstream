@@ -289,6 +289,76 @@ const BACK_ARROW = `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="cur
 let heroTimer = 0;
 const heroLogoCache = new Map();
 
+/** Title logo candidates, best first: English, then neutral, then other languages; PNG before SVG. */
+function logoTryUrls(logos) {
+  const list = (logos || []).filter((l) => l && l.file_path);
+  const svg = (l) => /\.svg(\?|$)/i.test(l.file_path);
+  const eng = list.filter((l) => l.iso_639_1 === "en");
+  const neutral = list.filter((l) => !l.iso_639_1);
+  const other = list.filter((l) => l.iso_639_1 && l.iso_639_1 !== "en");
+  const ordered = [
+    ...eng.filter((l) => !svg(l)),
+    ...neutral.filter((l) => !svg(l)),
+    ...other.filter((l) => !svg(l)),
+    ...eng.filter(svg),
+    ...neutral.filter(svg),
+    ...other.filter(svg),
+  ];
+  const urls = [];
+  for (const l of ordered) {
+    const u = img(l.file_path, "w500");
+    if (u && !urls.includes(u)) urls.push(u);
+  }
+  return urls.slice(0, 4);
+}
+
+/** First logo URL that really loads. SVG logos stay out: older WebViews draw them with no size. */
+async function firstLoadableLogo(urls) {
+  for (const u of urls) {
+    if (/\.svg(\?|$)/i.test(u)) continue;
+    const ok = await new Promise((resolve) => {
+      const im = new Image();
+      let done = false;
+      const end = (v) => {
+        if (done) return;
+        done = true;
+        resolve(v);
+      };
+      im.onload = () => end(im.naturalWidth > 0);
+      im.onerror = () => end(false);
+      im.src = u;
+      setTimeout(() => end(false), 6000);
+    });
+    if (ok) return u;
+  }
+  return "";
+}
+
+/**
+ * Wire a logo image inside a title heading. A broken file, or a logo with no
+ * rendered size (SVG on older WebViews), moves to the next candidate and then
+ * to the plain text title, so the title never disappears.
+ */
+function wireLogoFallback(logoImg, urls, title, hostEl) {
+  if (!logoImg || !hostEl) return;
+  let idx = 0;
+  const toText = () => {
+    hostEl.classList.remove("has-logo");
+    hostEl.removeAttribute("aria-label");
+    hostEl.textContent = title || "";
+  };
+  const check = () => {
+    if (!logoImg.isConnected) return;
+    if (logoImg.naturalWidth > 0 && logoImg.getBoundingClientRect().width >= 2) return;
+    idx++;
+    if (idx < urls.length) logoImg.src = urls[idx];
+    else toText();
+  };
+  logoImg.addEventListener("error", check);
+  logoImg.addEventListener("load", check);
+  if (logoImg.complete) setTimeout(check, 0);
+}
+
 async function loadHeroLogos(items) {
   if (!items || !items.length || store.settings.imageLogos === false) return;
   await Promise.all(
@@ -297,14 +367,13 @@ async function loadHeroLogos(items) {
       heroLogoCache.set(it.key, null);
       try {
         const res = await tmdb.images(it.type, it.id);
-        const logos = (res && res.logos) || [];
-        const pick = logos.find((l) => l && l.iso_639_1 === "en") || logos.find((l) => l && !l.iso_639_1) || logos[0];
-        const url = pick && pick.file_path ? img(pick.file_path, "w500") : "";
+        const url = await firstLoadableLogo(logoTryUrls((res && res.logos) || []));
         heroLogoCache.set(it.key, url || null);
         if (!url) return;
         viewsEl.querySelectorAll(`.hero-slide[data-key="${String(it.key).replace(/"/g, '\\"')}"] .hero-title`).forEach((titleEl) => {
           titleEl.classList.add("has-logo");
-          titleEl.innerHTML = `<img class="hero-logo" src="${esc(url)}" alt="${esc(it.title)}">`;
+          titleEl.setAttribute("aria-label", it.title || "");
+          titleEl.innerHTML = `<img class="hero-logo" src="${esc(url)}" alt="">`;
         });
       } catch {
         heroLogoCache.set(it.key, null);
@@ -631,7 +700,7 @@ function homeHeroHtml() {
         `<div class="hero-bg" aria-hidden="true"></div><div class="hero-shade" aria-hidden="true"></div>` +
         `<div class="hero-body">` +
         (logoUrl
-          ? `<h2 class="hero-title has-logo"><img class="hero-logo" src="${esc(logoUrl)}" alt="${esc(it.title)}"></h2>`
+          ? `<h2 class="hero-title has-logo" aria-label="${esc(it.title)}"><img class="hero-logo" src="${esc(logoUrl)}" alt=""></h2>`
           : `<h2 class="hero-title">${esc(it.title)}</h2>`) +
         `<div class="hero-meta">${metaBits.join(`<i aria-hidden="true">•</i>`)}</div>` +
         `<p class="hero-ov">${esc(it.overview || "")}</p>` +
@@ -1559,15 +1628,16 @@ async function openDetail(item) {
     full.seasonTotal = Array.isArray(d.seasons) ? d.seasons.length : Number(d.number_of_seasons) || 0;
     full.collection = item.type === "movie" && d.belongs_to_collection && d.belongs_to_collection.id ? { id: d.belongs_to_collection.id, name: d.belongs_to_collection.name || "Collection" } : null;
     full.logoUrl = "";
+    full.logoUrls = [];
     if (store.settings.imageLogos !== false) {
       try {
         const imgs = await tmdb.images(item.type, item.id);
         if (token !== state.detailToken) return;
-        const logos = (imgs && imgs.logos) || [];
-        const pick = logos.find((l) => l && l.iso_639_1 === "en") || logos.find((l) => l && !l.iso_639_1) || logos[0];
-        full.logoUrl = pick && pick.file_path ? img(pick.file_path, "w500") : "";
+        full.logoUrls = logoTryUrls((imgs && imgs.logos) || []);
+        full.logoUrl = full.logoUrls[0] || "";
       } catch (_) {
         full.logoUrl = "";
+        full.logoUrls = [];
       }
     }
     full.recs = (((d.recommendations && d.recommendations.results) || []).map((r) => normalizeItem(r, item.type)).filter(Boolean)).slice(0, 14);
@@ -1787,7 +1857,7 @@ function renderDetail() {
       `<div class="od-sheet">` +
       `<div class="od-hero"><div class="od-hero-bg" aria-hidden="true"></div><div class="od-hero-shade" aria-hidden="true"></div>${detailCloseBtn()}` +
       `<div class="od-hero-body">` +
-      (item.logoUrl ? `<h1 class="od-title has-logo"><img class="od-logo" src="${esc(item.logoUrl)}" alt="${esc(item.title)}"></h1>` : `<h1 class="od-title">${esc(item.title)}</h1>`) +
+      (item.logoUrl ? `<h1 class="od-title has-logo" aria-label="${esc(item.title)}"><img class="od-logo" src="${esc(item.logoUrl)}" alt=""></h1>` : `<h1 class="od-title">${esc(item.title)}</h1>`) +
       metaHtml +
       `<div class="od-actions">` +
       `<button type="button" class="od-play" data-act="detail-play">${icon("play")}<span>${esc(playLabel)}</span></button>` +
@@ -1808,6 +1878,11 @@ function renderDetail() {
       `<div class="footer-space"></div>` +
       `</div></div></section>`
   );
+  const detailLogo = viewsEl.querySelector("img.od-logo");
+  if (detailLogo) {
+    const urls = Array.isArray(item.logoUrls) && item.logoUrls.length ? item.logoUrls : [detailLogo.src];
+    wireLogoFallback(detailLogo, urls, item.title || "", detailLogo.closest(".od-title"));
+  }
   if (d.focusPending) {
     d.focusPending = false;
     const first = viewsEl.querySelector('[data-act="detail-play"]') || viewsEl.querySelector('[data-act="detail-back"]');
@@ -1900,7 +1975,11 @@ function failFinding(result) {
     `<div class="kicker">No stream yet</div><h2 class="modal-title">${esc(item.title)}${item.type === "tv" ? ` · S${finding.season} E${finding.episode}${seasonLabel}` : ""}</h2>` +
       `<p class="modal-status">${esc(msg)}</p>` +
       (result && (result.sections || []).length
-        ? `<div class="find-list">${result.sections.map((s) => `<div class="find-site"><div class="find-row ${s.streams && s.streams.length ? "ok" : "err"}"><span class="find-dot"></span><span class="find-name">${esc(s.name || s.id)}</span><span class="find-state">${esc(s.streams && s.streams.length ? `${s.streams.length} streams` : s.error || "No streams")}</span></div>${findSourceRows(s)}</div>`).join("")}</div>`
+        ? `<div class="find-list">${result.sections.map((s) => {
+            const siteOk = s.ok !== false && !!(s.streams && s.streams.length);
+            const stateText = siteOk ? `${s.streams.length} stream${s.streams.length === 1 ? "" : "s"}` : s.error || "No streams";
+            return `<div class="find-site"><div class="find-row ${siteOk ? "ok" : "err"}"><span class="find-dot"></span><span class="find-name">${esc(s.name || s.id)}</span><span class="find-state">${esc(stateText)}</span></div>${findSourceRows(s)}</div>`;
+          }).join("")}</div>`
         : "") +
       `<p class="modal-status">Tips: try again in a moment, switch the first site in Settings › Connections, or pick another title.</p>` +
       (finding.seasonName ? `<p class="modal-status">The sites were also asked for “${esc(finding.seasonName)}” as its own show. Sources often list a named season separately, and may not have it yet.</p>` : "") +

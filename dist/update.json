@@ -1,9 +1,9 @@
 {
-  "versionCode": 36,
-  "versionName": "2.2.12-experimental",
+  "versionCode": 37,
+  "versionName": "2.2.13-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.12-experimental/YahStream.apk",
-  "sha256": "1e9553736ac37f2da6f381957d2b467b65ff77c16b21dfa72ae06e9a012c0904",
-  "size": 3461386,
-  "notes": "Experimental build 2.2.12: Catflix now asks all of its sources, including the embedded players, so more working streams are found. The Sources sheet now shows each Catflix source with a faint green color when it works and a faint red color when it does not."
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.13-experimental/YahStream.apk",
+  "sha256": "bd3b568f72578b6b0aeba0e93c684df1fd074e290b05249d01490de953b5c599",
+  "size": 3465482,
+  "notes": "Experimental build 2.2.13: Catflix now checks that the video parts of a stream load, so dead sources show red instead of green. Audio tracks named Audio 1 are no longer treated as non-English, which fixes TV episodes that were hidden before. Stream errors now fall back faster. The app now blocks other websites from using its local proxy."
 }
