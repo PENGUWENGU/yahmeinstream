@@ -1223,6 +1223,32 @@ html.tv .od-similar-rail { margin: 0 calc(-1 * var(--tv-pad)); padding: 0 var(--
 /* Detail top bar: only the menu button stays (no YahStream pill over the backdrop). */
 html.tv #topbar.native-home-bar.detail-home-bar { justify-content: flex-end; }
 
+/* 2.2.23 detail pass: poster + synopsis block, pill meta, facts card and section ticks. */
+html.tv .od-view { padding-bottom: calc(26.4 * var(--u)); }
+html.tv .od-pill {
+  min-height: calc(30 * var(--u)); padding: calc(4 * var(--u)) calc(11 * var(--u)); gap: calc(7 * var(--u));
+  font-size: calc(13.5 * var(--u)); border-width: calc(1 * var(--u));
+}
+html.tv .od-pill.od-rating { padding-left: calc(8 * var(--u)); }
+html.tv .od-round { border-width: calc(1 * var(--u)); }
+html.tv .od-summary.has-poster { gap: calc(24 * var(--u)); margin-top: calc(2 * var(--u)); align-items: flex-start; }
+html.tv .od-poster-card {
+  flex-basis: calc(108 * var(--u)); width: calc(108 * var(--u)); border-radius: calc(14 * var(--u));
+  border-width: calc(1 * var(--u)); box-shadow: 0 calc(12 * var(--u)) calc(30 * var(--u)) rgba(0, 0, 0, .4);
+}
+html.tv .od-summary-main .od-ov { max-width: calc(620 * var(--u)); font-size: calc(14.5 * var(--u)); line-height: calc(21.5 * var(--u)); }
+html.tv .od-summary-main .od-chips { margin-top: calc(13 * var(--u)); gap: calc(6 * var(--u)); }
+html.tv .od-summary.has-poster .od-chip { min-height: calc(32 * var(--u)); padding: 0 calc(13 * var(--u)); border-radius: calc(9 * var(--u)); font-size: calc(13 * var(--u)); }
+html.tv .od-facts {
+  margin-top: calc(16 * var(--u)); padding: calc(13 * var(--u)) calc(16 * var(--u)); border-radius: calc(14 * var(--u));
+  column-gap: calc(16 * var(--u)); row-gap: calc(10 * var(--u)); border-width: calc(1 * var(--u));
+}
+html.tv .od-fact + .od-fact { border-left: calc(1 * var(--u)) solid var(--line); padding-left: calc(14 * var(--u)); }
+html.tv .od-fact-label { font-size: calc(11.5 * var(--u)); line-height: calc(14 * var(--u)); margin-bottom: calc(3 * var(--u)); }
+html.tv .od-fact-value { font-size: calc(15.5 * var(--u)); line-height: calc(20 * var(--u)); }
+html.tv .od-collection { border-width: calc(1 * var(--u)); }
+html.tv .od-sec-title { border-left: calc(3 * var(--u)) solid var(--accent); padding-left: calc(10 * var(--u)); }
+
 /* Home top bar: calm at rest, bright when focused, out of the way while scrolling rows. */
 html.tv body.home-page #topbar.native-home-bar { transition: opacity .18s ease, transform .18s ease; }
 html.tv body.home-page:not(.home-top-quiet):not(.topbar-focus) #topbar.native-home-bar { opacity: .86; }

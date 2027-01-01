@@ -1820,9 +1820,10 @@ function renderDetail() {
     : "";
 
   const metaBits = [];
-  metaBits.push(`<span class="tmdb-tag">TMDB</span>` + (item.rating ? `<b>${esc(Number(item.rating).toFixed(1))}</b>` : ""));
-  if (item.year) metaBits.push(`<span>${esc(item.year)}</span>`);
-  const metaHtml = `<div class="od-meta">${metaBits.join(`<span class="od-dot" aria-hidden="true">•</span>`)}</div>`;
+  metaBits.push(`<span class="od-pill od-rating"><span class="tmdb-tag">TMDB</span>${item.rating ? `<b>${esc(Number(item.rating).toFixed(1))}</b>` : ""}</span>`);
+  if (item.year) metaBits.push(`<span class="od-pill">${esc(item.year)}</span>`);
+  metaBits.push(`<span class="od-pill">${item.isAnime ? "Anime" : item.type === "tv" ? "TV Series" : "Movie"}</span>`);
+  const metaHtml = `<div class="od-meta">${metaBits.join("")}</div>`;
 
   const dateStr = item.releaseDate || (item.year ? String(item.year) : "");
   const facts =
@@ -1830,6 +1831,14 @@ function renderDetail() {
       ? [["Seasons", String(item.seasonTotal || (d.seasons && d.seasons.length) || "—")], ["Release date", dateStr || "—"], ["Language", item.language || "—"], ["Rating", item.cert || "—"]]
       : [["Runtime", item.runtime ? `${Number(item.runtime)} min` : "—"], ["Release date", dateStr || "—"], ["Language", item.language || "—"], ["Rating", item.cert || "—"]];
   const factsHtml = `<div class="od-facts">${facts.map(([k, v]) => `<div class="od-fact"><span class="od-fact-label">${esc(k)}</span><span class="od-fact-value">${esc(v)}</span></div>`).join("")}</div>`;
+  const posterHtml = item.poster
+    ? `<div class="od-poster-card"><img loading="lazy" src="${esc(item.poster)}" alt="" onerror="this.parentElement.style.display='none'"></div>`
+    : "";
+  const summaryMain = (item.overview ? `<p class="od-ov">${esc(item.overview)}</p>` : "") + genresHtml;
+  const summaryHtml =
+    posterHtml || summaryMain
+      ? `<div class="od-summary${posterHtml ? " has-poster" : ""}">${posterHtml}${summaryMain ? `<div class="od-summary-main">${summaryMain}</div>` : ""}</div>`
+      : "";
 
   const collHtml = item.collection
     ? `<button type="button" class="od-collection" data-act="open-collection" data-id="${esc(item.collection.id)}"><span class="od-coll-ico">${icon("film")}</span><span class="od-coll-text"><span class="od-coll-label">Collection</span><span class="od-coll-name">${esc(item.collection.name)}</span></span><span class="od-coll-chev" aria-hidden="true">›</span></button>`
@@ -1910,8 +1919,7 @@ function renderDetail() {
       `<button type="button" class="od-round${watched ? " is-on" : ""}" data-act="detail-watched" aria-label="${watched ? "Mark as not watched" : "Mark as watched"}" title="${watched ? "Mark as not watched" : "Mark as watched"}">${icon("eye")}</button>` +
       `</div></div></div>` +
       `<div class="od-content">` +
-      (item.overview ? `<p class="od-ov">${esc(item.overview)}</p>` : "") +
-      genresHtml +
+      summaryHtml +
       factsHtml +
       collHtml +
       audioHtml +

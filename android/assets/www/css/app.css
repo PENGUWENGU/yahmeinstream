@@ -2423,3 +2423,72 @@ body.gate-open #app {
 .grp-new-row .field-input { flex: 1; min-width: 0; }
 .grp-new-row .btn { flex: none; }
 
+/* =====================================================================
+   YahStream 2.2.23: richer show and movie information screen.
+   Poster + synopsis block, pill meta, facts card and clearer section titles.
+   ===================================================================== */
+.detail-view.od-view { display: flow-root; }
+.od-meta { align-items: center; gap: 8px; margin-bottom: 14px; }
+.od-pill {
+  display: inline-flex; align-items: center; gap: 7px; min-height: 28px; padding: 4px 11px;
+  border-radius: 999px; background: rgba(9, 9, 16, .48); border: 1px solid rgba(255, 255, 255, .13);
+  color: #fff; font-family: var(--font); font-size: 13px; font-weight: 600; line-height: 1;
+  -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+}
+.od-pill.od-rating { padding-left: 8px; }
+.od-pill b { font-weight: 750; }
+.od-pill .tmdb-tag { margin-right: 0; }
+.od-play { box-shadow: 0 8px 22px rgba(0, 0, 0, .28); }
+.od-round {
+  background: rgba(12, 12, 24, .58); border: 1px solid rgba(255, 255, 255, .13); color: rgba(255, 255, 255, .86);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+}
+.od-round:hover { background: rgba(24, 24, 42, .88); color: #fff; }
+.od-round.is-on { border-color: transparent; }
+.od-summary { margin-top: 2px; }
+.od-summary.has-poster { display: flex; align-items: flex-start; gap: 15px; }
+.od-poster-card {
+  flex: 0 0 88px; width: 88px; aspect-ratio: 2 / 3; border-radius: 14px; overflow: hidden;
+  background: var(--surface2); border: 1px solid rgba(255, 255, 255, .09); box-shadow: 0 12px 28px rgba(0, 0, 0, .4);
+}
+.od-poster-card img { width: 100%; height: 100%; display: block; object-fit: cover; }
+.od-summary-main { flex: 1; min-width: 0; }
+.od-ov { color: #cbcbdd; font-size: 14.5px; line-height: 22px; }
+.od-summary.has-poster .od-ov { font-size: 14px; line-height: 21px; }
+.od-summary-main .od-chips { margin-top: 14px; gap: 8px; }
+.od-chip {
+  background: var(--bg2); color: #b6b6d2; border: 1px solid var(--line);
+  font-weight: 600;
+}
+.od-summary.has-poster .od-chip { min-height: 30px; padding: 0 12px; border-radius: 9px; font-size: 12px; }
+.od-facts {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 12px 14px; margin-top: 18px; padding: 14px 16px;
+  border-radius: 16px; background: var(--bg2); border: 1px solid var(--line);
+}
+.od-fact { padding-bottom: 0; min-width: 0; }
+.od-fact-label {
+  margin-bottom: 3px; color: var(--faint); font-family: var(--font); font-size: 11.5px; line-height: 1.2;
+  font-weight: 650; letter-spacing: .06em; text-transform: uppercase;
+}
+.od-fact-value { color: var(--text); font-family: var(--font); font-size: 15px; font-weight: 650; line-height: 1.35; }
+.od-collection {
+  background: var(--bg2); border: 1px solid var(--line);
+}
+.od-collection:hover { border-color: rgba(191, 128, 255, .45); }
+.od-sec-title { border-left: 3px solid var(--accent); padding-left: 10px; }
+@media (max-width: 640px) {
+  .od-summary.has-poster {
+    display: grid; grid-template-columns: 88px minmax(0, 1fr); column-gap: 15px; row-gap: 13px; align-items: start;
+  }
+  .od-poster-card { grid-column: 1; grid-row: 1; align-self: start; }
+  .od-summary.has-poster .od-summary-main { display: contents; }
+  .od-summary.has-poster .od-ov { grid-column: 2; grid-row: 1; }
+  .od-summary.has-poster .od-chips { grid-column: 1 / -1; grid-row: 2; margin-top: 0; }
+  .od-summary.has-poster .od-chip { min-height: 34px; padding: 0 14px; border-radius: 10px; font-size: 13px; }
+  .od-season-chips {
+    flex-wrap: nowrap; overflow-x: auto; margin: 0 -20px; padding: 2px 20px 6px;
+    scrollbar-width: none; -webkit-overflow-scrolling: touch;
+  }
+  .od-season-chips::-webkit-scrollbar { display: none; }
+}
+
