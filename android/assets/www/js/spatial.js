@@ -45,7 +45,10 @@ function focusables(scope) {
 function sameRow(a, b) {
   const overlap = Math.min(a.b, b.b) - Math.max(a.t, b.t);
   if (overlap > 0) return true;
-  return Math.abs(b.cy - a.cy) <= Math.max(24, Math.min(a.h, b.h) * 0.6);
+  const gap = -overlap;
+  const minH = Math.min(a.h, b.h);
+  // Buttons with different heights or a small offset still count as one row.
+  return Math.abs(b.cy - a.cy) <= Math.max(24, minH * 0.9) && gap <= Math.max(18, minH * 0.45);
 }
 
 function bestCandidate(from, dir, list) {
@@ -53,45 +56,43 @@ function bestCandidate(from, dir, list) {
   const horizontal = dir === "left" || dir === "right";
   let best = null;
   let bestScore = Infinity;
-  let alignedBest = null;
-  let alignedScore = Infinity;
   for (const el of list) {
     if (el === from) continue;
     const b = rectOf(el);
+    const dx = b.cx - a.cx;
+    const dy = b.cy - a.cy;
     if (horizontal) {
-      if (dir === "right" ? b.cx <= a.cx + 4 : b.cx >= a.cx - 4) continue;
+      if (dir === "right" ? dx <= 4 : dx >= -4) continue;
       // Left/right stays on the same row. Do not jump to a tab bar or toolbar far above or below.
       if (!sameRow(a, b)) continue;
-      const gap = dir === "right" ? b.l - a.r : a.l - b.r;
-      const primary = gap >= 0 ? gap : Math.abs(b.cx - a.cx) * 0.45;
-      const score = primary + Math.abs(b.cy - a.cy) * 0.35;
-      if (score < bestScore) {
-        bestScore = score;
-        best = el;
-      }
     } else {
-      if (dir === "down" ? b.cy <= a.cy + 4 : b.cy >= a.cy - 4) continue;
+      if (dir === "down" ? dy <= 4 : dy >= -4) continue;
+    }
+    // Gap along the pressed direction. Overlapping controls (a badge over a
+    // card, for example) use a soft center distance instead of a negative gap.
+    let main;
+    let crossGap;
+    let centerOff;
+    if (horizontal) {
+      const gap = dir === "right" ? b.l - a.r : a.l - b.r;
+      main = gap >= 0 ? gap : Math.abs(dx) * 0.45;
+      crossGap = Math.max(0, Math.max(a.t, b.t) - Math.min(a.b, b.b));
+      centerOff = Math.abs(dy);
+    } else {
       const gap = dir === "down" ? b.t - a.b : a.t - b.b;
-      const primary = gap >= 0 ? gap : Math.abs(b.cy - a.cy) * 0.45;
-      const overlap = Math.min(a.r, b.r) - Math.max(a.l, b.l);
-      const sec = Math.abs(b.cx - a.cx);
-      if (overlap > 0) {
-        const score = primary + Math.max(0, sec - overlap * 0.35) * 0.4;
-        if (score < alignedScore) {
-          alignedScore = score;
-          alignedBest = el;
-        }
-      } else {
-        // No shared column: the nearest row must win over a far-away row that is closer in x.
-        const score = primary + sec * 0.35 + 20;
-        if (score < bestScore) {
-          bestScore = score;
-          best = el;
-        }
-      }
+      main = gap >= 0 ? gap : Math.abs(dy) * 0.45;
+      crossGap = Math.max(0, Math.max(a.l, b.l) - Math.min(a.r, b.r));
+      centerOff = Math.abs(dx);
+    }
+    // Score by real geometry. A closer control in a nearby column now beats
+    // a far control in the same column (the old aligned-column rule skipped it).
+    const score = main + crossGap * 1.15 + centerOff * 0.06;
+    if (score < bestScore) {
+      bestScore = score;
+      best = el;
     }
   }
-  return horizontal ? best : alignedBest || best;
+  return best;
 }
 
 function canScroll(el, axis) {
@@ -104,6 +105,8 @@ function canScroll(el, axis) {
 /** Scroll every scrollable ancestor and the window so the focused element is fully visible. */
 function reveal(el) {
   if (!el || !el.isConnected) return;
+  // A control in a scrollable modal gets extra room so its focus ring is not cut off.
+  const inModal = !!(el.closest && el.closest(".modal"));
   // The top bar is fixed to the screen. Scrolling the page to "reach" its
   // buttons moves the whole screen up a little on every D-pad press.
   if (el.closest && el.closest("#topbar")) return;
@@ -120,7 +123,7 @@ function reveal(el) {
     if (canScroll(p, "y")) {
       const pr = p.getBoundingClientRect();
       const er2 = el.getBoundingClientRect();
-      const pad = 14;
+      const pad = inModal ? 20 : 14;
       // A sticky subtitle preview (player sheet) covers the top of the list:
       // keep the focused row below it, also when focus moves back up.
       let padTop = pad;
@@ -282,6 +285,18 @@ class SpatialNav {
     }
     const next0 = bestCandidate(from, dir, list);
     let next = next0;
+    // Inside a modal or sheet, Up at the top row and Down at the bottom row wrap
+    // around, so every choice is reachable with only the D-pad.
+    if (!next && this.scope && (dir === "up" || dir === "down")) {
+      const rects = list.map((el) => ({ el, r: rectOf(el) }));
+      const top = Math.min(...rects.map((x) => x.r.t));
+      const bottom = Math.max(...rects.map((x) => x.r.b));
+      const row = rects.filter((x) => (dir === "down" ? x.r.t <= top + 8 : x.r.b >= bottom - 8));
+      if (row.length) {
+        const pick = row.reduce((m, x) => (x.r.l < m.r.l ? x : m), row[0]);
+        if (pick.el !== from) next = pick.el;
+      }
+    }
     // The sticky top bar is always at the top of the screen. While focus moves
     // up through the rows, the nearest row above is often scrolled off-screen
     // and the top bar looks closer by screen position. Keep focus in the page

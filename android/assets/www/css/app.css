@@ -2517,4 +2517,42 @@ body.gate-open #app {
 .source-pick-chev { flex: none; width: 18px; height: 18px; color: var(--faint); display: grid; place-items: center; }
 .source-pick-chev svg { width: 16px; height: 16px; }
 
+/* 2.2.25: compact source picker, Continue Watching edit mode, Account tabs, custom sites. */
+.modal.modal-source-pick { padding: 20px 22px; }
+.source-pick-title { margin: 0 0 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.source-pick-ep { margin: 0 0 8px; color: var(--muted); font-size: 12.5px; font-weight: 650; line-height: 1.3; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.modal-status.source-pick-lead { margin: 0 0 2px; font-size: 13.5px; line-height: 1.4; }
+.source-pick-text em { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.rail-action { display: inline-flex; align-items: center; justify-content: center; margin-left: auto; min-height: 34px; padding: 6px 14px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--accent); font-size: 13.5px; font-weight: 700; cursor: pointer; }
+.rail-action:hover, .rail-action:focus-visible { border-color: var(--accent); background: var(--accent-soft); color: #fff; }
+.home-view .rail-section[data-rail-section="continue"] .rail-head .rail-action { display: inline-flex; align-items: center; margin-left: auto; }
+.wcard-wrap.is-editing .chip-btn { display: none !important; }
+.wcard-wrap.is-editing .wcard { opacity: .86; }
+.wremove { display: flex; align-items: center; justify-content: center; gap: 7px; width: 100%; margin-top: 8px; min-height: 42px; padding: 9px 12px; border-radius: 12px; background: rgba(255, 92, 122, .15); border: 1px solid rgba(255, 92, 122, .4); color: #ffb5be; font-family: var(--font); font-size: 13px; font-weight: 700; cursor: pointer; }
+.wremove:hover, .wremove:focus-visible { background: rgba(255, 92, 122, .28); border-color: #ff5c7a; color: #fff; }
+.wremove svg { width: 16px; height: 16px; flex: none; }
+.acct-tabs { display: flex; gap: 8px; overflow-x: auto; margin: 0 0 10px; padding: 2px 2px 12px; scrollbar-width: none; }
+.acct-tabs::-webkit-scrollbar { display: none; }
+.acct-tab { flex: none; display: inline-flex; align-items: center; justify-content: center; min-height: 40px; padding: 9px 16px; border-radius: 999px; background: var(--surface); border: 1px solid var(--line); color: var(--muted); font-family: var(--font); font-size: 13.5px; font-weight: 650; white-space: nowrap; cursor: pointer; }
+.acct-tab.active { background: var(--accent-soft); border-color: var(--accent); color: #fff; }
+.acct-tab:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.svc-logo.custom { background: linear-gradient(135deg, #34d399, #38bdf8); color: #06131f; }
+.svc-logo.custom svg { width: 20px; height: 20px; }
+.cs-list { display: flex; flex-direction: column; gap: 10px; margin: 12px 0; }
+.cs-item { padding: 12px; border-radius: 14px; background: var(--bg2); border: 1px solid var(--line); }
+.cs-item.is-off { opacity: .68; }
+.cs-head { display: flex; align-items: center; gap: 10px; }
+.cs-logo { flex: none; width: 38px; height: 38px; border-radius: 11px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; }
+.cs-logo svg { width: 19px; height: 19px; }
+.cs-info { flex: 1 1 auto; min-width: 0; }
+.cs-name { font-size: 14.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-url { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cs-item .row-actions { margin: 10px 0 0; gap: 8px; }
+.cs-form { margin-top: 12px; padding: 12px; border-radius: 14px; background: var(--bg2); border: 1px solid var(--line); }
+.cs-form-head { font-size: 14.5px; font-weight: 700; margin-bottom: 2px; }
+.cs-form .panel-note { font-size: 12.5px; }
+.cs-empty { margin-top: 12px; }
+.cs-switch { flex: none; padding: 0; border: 0; cursor: pointer; }
+.cs-switch:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+
 

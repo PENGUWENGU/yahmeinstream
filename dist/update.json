@@ -1,9 +1,9 @@
 {
-  "versionCode": 48,
-  "versionName": "2.2.24-experimental",
+  "versionCode": 49,
+  "versionName": "2.2.25-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.24-experimental/YahStream.apk",
-  "sha256": "db22feaae58fc4d065ffc485358e414376f1b7a4a172304f428d884f0e545099",
-  "size": 3527246,
-  "notes": "Experimental build 2.2.24: pick a source before playback. Choose Find it now (Auto) to search all turned-on sites, or pick one site (Miruro, MeowTV, or Catflix) to search only that site. A manual pick also stays for the next episode."
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.25-experimental/YahStream.apk",
+  "sha256": "09960aa05de00018c01dbaba279d86387e4eceba45d8e2467c700e97fce482c2",
+  "size": 3535513,
+  "notes": "Experimental build 2.2.25: compact source picker with working D-pad scrolling on TV, tabs for each Account service and site, custom sites that copy their video sources into the picker, Remove buttons for Continue Watching, and cleaner D-pad movement across gaps and off-center controls."
 }

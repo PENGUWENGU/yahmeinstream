@@ -1285,3 +1285,53 @@ html.tv .source-pick-text b { font-size: calc(16 * var(--u)); }
 html.tv .source-pick-text em { font-size: calc(13 * var(--u)); }
 html.tv .source-pick-chev { width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
 html.tv .source-pick-chev svg { width: calc(16 * var(--u)); height: calc(16 * var(--u)); }
+
+/* 2.2.25: compact source picker that fits a 960x540 TV screen; D-pad scrolls when more sites exist. */
+html.tv .modal.modal-source-pick { width: min(calc(468 * var(--u)), 100%); max-height: 88vh; padding: calc(14 * var(--u)) calc(18 * var(--u)); }
+html.tv .modal-source-pick .kicker { margin: 0 0 calc(3 * var(--u)); font-size: calc(11 * var(--u)); }
+html.tv .source-pick-title { margin: 0 0 calc(2 * var(--u)); font-size: calc(20 * var(--u)); line-height: 1.2; }
+html.tv .source-pick-ep { margin: 0 0 calc(5 * var(--u)); font-size: calc(12.5 * var(--u)); line-height: 1.3; }
+html.tv .modal-status.source-pick-lead { margin: 0 0 calc(2 * var(--u)); font-size: calc(13 * var(--u)); line-height: 1.35; }
+html.tv .source-pick-list { gap: calc(6 * var(--u)); margin: calc(7 * var(--u)) 0 0; }
+html.tv .source-pick { gap: calc(10 * var(--u)); padding: calc(6 * var(--u)) calc(10 * var(--u)); border-radius: calc(10 * var(--u)); border-width: calc(1 * var(--u)); }
+html.tv .source-pick-ico { width: calc(34 * var(--u)); height: calc(34 * var(--u)); border-radius: calc(9 * var(--u)); }
+html.tv .source-pick-ico svg { width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
+html.tv .source-pick-text { gap: 0; }
+html.tv .source-pick-text b { font-size: calc(15 * var(--u)); line-height: 1.25; }
+html.tv .source-pick-text em { font-size: calc(12 * var(--u)); line-height: 1.3; }
+html.tv .source-pick-chev { width: calc(15 * var(--u)); height: calc(15 * var(--u)); }
+html.tv .source-pick-chev svg { width: calc(14 * var(--u)); height: calc(14 * var(--u)); }
+html.tv .modal-source-pick .modal-actions { margin-top: calc(9 * var(--u)); }
+html.tv .modal-source-pick .modal-actions .btn { min-width: calc(88 * var(--u)); min-height: calc(38 * var(--u)); padding: calc(7 * var(--u)) calc(16 * var(--u)); font-size: calc(14 * var(--u)); }
+
+/* Continue Watching edit mode: large Remove buttons on the cards. */
+html.tv .rail-action { min-height: calc(34 * var(--u)); padding: calc(6 * var(--u)) calc(15 * var(--u)); border-radius: calc(999 * var(--u)); border-width: calc(1 * var(--u)); font-size: calc(14.5 * var(--u)); }
+html.tv .home-view .rail-section[data-rail-section="continue"] .rail-head .rail-action { display: inline-flex; }
+html.tv .wremove { gap: calc(7 * var(--u)); margin-top: calc(7 * var(--u)); min-height: calc(42 * var(--u)); padding: calc(8 * var(--u)) calc(12 * var(--u)); border-radius: calc(11 * var(--u)); border-width: calc(1 * var(--u)); font-size: calc(14 * var(--u)); }
+html.tv .wremove svg { width: calc(17 * var(--u)); height: calc(17 * var(--u)); }
+html.tv .chip-btn { width: calc(30 * var(--u)); height: calc(30 * var(--u)); }
+
+/* Account linker: one tab per section and per site. */
+html.tv .account-view .acct-tabs { gap: calc(28 * var(--u)); margin: 0 0 calc(12 * var(--u)); padding: calc(2 * var(--u)) 0 calc(10 * var(--u)); border-bottom: calc(1 * var(--u)) solid var(--line); overflow-x: auto; }
+html.tv .account-view .acct-tab { flex: none; display: inline-block; min-height: 0; padding: calc(6 * var(--u)) 0 calc(10 * var(--u)); border: 0; border-radius: 0; background: transparent; color: var(--faint); font-family: var(--font); font-size: calc(17 * var(--u)); font-weight: 600; white-space: nowrap; }
+html.tv .account-view .acct-tab.active { background: transparent !important; color: var(--accent) !important; font-weight: 700; box-shadow: inset 0 calc(-3 * var(--u)) 0 var(--accent); }
+html.tv .account-view .acct-tab:focus-visible { outline: calc(3 * var(--u)) solid var(--focus); outline-offset: calc(2 * var(--u)); border-radius: calc(4 * var(--u)); }
+
+/* Custom sites manager. */
+html.tv .cs-panel .svc-logo.custom svg { width: calc(20 * var(--u)); height: calc(20 * var(--u)); }
+html.tv .cs-list { gap: calc(9 * var(--u)); margin: calc(10 * var(--u)) 0; }
+html.tv .cs-item { padding: calc(11 * var(--u)) calc(13 * var(--u)); border-radius: calc(13 * var(--u)); border-width: calc(1 * var(--u)); }
+html.tv .cs-head { gap: calc(11 * var(--u)); }
+html.tv .cs-logo { width: calc(38 * var(--u)); height: calc(38 * var(--u)); border-radius: calc(11 * var(--u)); }
+html.tv .cs-logo svg { width: calc(19 * var(--u)); height: calc(19 * var(--u)); }
+html.tv .cs-name { font-size: calc(15.5 * var(--u)); }
+html.tv .cs-url { font-size: calc(12.5 * var(--u)); }
+html.tv .cs-item .row-actions { margin: calc(9 * var(--u)) 0 0; gap: calc(8 * var(--u)); }
+html.tv .cs-form { margin-top: calc(11 * var(--u)); padding: calc(12 * var(--u)) calc(13 * var(--u)); border-radius: calc(13 * var(--u)); border-width: calc(1 * var(--u)); }
+html.tv .cs-form-head { font-size: calc(15.5 * var(--u)); }
+html.tv .cs-form .panel-note { margin: calc(6 * var(--u)) 0; font-size: calc(12.5 * var(--u)); }
+html.tv .cs-switch { width: calc(52 * var(--u)); height: calc(32 * var(--u)); border: calc(2 * var(--u)) solid #1c2b3b; background: var(--bg2); }
+html.tv .cs-switch i { top: calc(4 * var(--u)); left: calc(4 * var(--u)); width: calc(20 * var(--u)); height: calc(20 * var(--u)); background: var(--faint); }
+html.tv .cs-switch.on { background: var(--accent2); border-color: var(--accent2); }
+html.tv .cs-switch.on i { top: calc(4 * var(--u)); left: calc(24 * var(--u)); width: calc(24 * var(--u)); height: calc(24 * var(--u)); background: #fff; }
+html.tv .cs-switch:focus-visible { outline: calc(3 * var(--u)) solid var(--focus); outline-offset: calc(2 * var(--u)); }

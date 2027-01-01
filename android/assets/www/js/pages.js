@@ -35,6 +35,7 @@ import { ysAccount } from "./ys_account.js";
 import { httpJson } from "./api.js";
 import { endpoint } from "./endpoints.js";
 import { updaterInfo, fetchUpdateManifest, startUpdateInstall, normalizeUpdateSource, formatBytes, setUpdateProgressHandler } from "./updater.js";
+import { customSites, customSiteById, newCustomSiteId, MAX_SITES } from "./custom_sites.js";
 
 const $ = (sel, root = document) => root.querySelector(sel);
 const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
@@ -87,6 +88,9 @@ function ui(state) {
       ysDraft: null,
       edit: null,
       error: "",
+      acctTab: "profiles",
+      csEdit: null,
+      csError: "",
     };
   }
   return state.accountUi;
@@ -209,6 +213,55 @@ export function renderProfileGate(app) {
   );
 }
 
+const ACCOUNT_TABS = [
+  { id: "profiles", name: "Profiles" },
+  { id: "sync", name: "Sync" },
+  { id: "yahstream", name: "YahStream" },
+  { id: "catflix", name: "Catflix" },
+  { id: "meowtv", name: "MeowTV" },
+  { id: "miruro", name: "Miruro" },
+  { id: "custom", name: "Custom sites" },
+];
+
+function customSitesPanelHtml(u) {
+  const list = customSites();
+  const ed = u.csEdit;
+  const rows = list
+    .map((site) => {
+      const on = site.enabled !== false;
+      return (
+        `<div class="cs-item${on ? "" : " is-off"}">` +
+        `<div class="cs-head">` +
+        `<span class="cs-logo" aria-hidden="true">${icon("layers")}</span>` +
+        `<div class="cs-info"><div class="cs-name">${esc(site.name)}</div><div class="cs-url">${esc(site.url)}</div></div>` +
+        `<button type="button" class="switch cs-switch${on ? " on" : ""}" data-act="cs-toggle" data-id="${esc(site.id)}" role="switch" aria-checked="${on}" aria-label="Use ${esc(site.name)} on playback searches"><i></i></button>` +
+        `</div>` +
+        `<div class="row-actions"><button type="button" class="btn small" data-act="cs-edit" data-id="${esc(site.id)}">${icon("edit")} Edit</button><button type="button" class="btn small danger-ghost" data-act="cs-delete" data-id="${esc(site.id)}">${icon("trash")} Delete</button></div>` +
+        `</div>`
+      );
+    })
+    .join("");
+  const form = ed
+    ? `<div class="cs-form"><div class="cs-form-head">${ed.id ? "Edit site" : "Add a custom site"}</div>` +
+      `<div class="form-grid">` +
+      `<label class="field"><span class="field-label">Site name</span><input id="cs-name" class="field-input" type="text" maxlength="40" autocomplete="off" placeholder="My site" value="${esc(ed.name || "")}"></label>` +
+      `<label class="field"><span class="field-label">Address pattern</span><input id="cs-url" class="field-input" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://example.com/search?q={title}" value="${esc(ed.url || "")}"></label>` +
+      `</div>` +
+      `<p class="panel-note">YahStream opens this address and copies the video sources on the page into the source picker. Use <b>{title}</b>, <b>{season}</b>, <b>{episode}</b>, <b>{tmdb}</b>, <b>{type}</b> or <b>{imdb}</b> where the address needs them. A direct .m3u8 or .mp4 link also works.</p>` +
+      (u.csError ? `<p class="form-error" role="alert">${esc(u.csError)}</p>` : "") +
+      `<div class="row-actions"><button type="button" class="btn" data-act="cs-cancel">Cancel</button><button type="button" class="btn primary" data-act="cs-save">${ed.id ? "Save site" : "Add site"}</button></div>` +
+      `</div>`
+    : "";
+  return (
+    `<div class="panel service-panel cs-panel"><div class="svc-head"><span class="svc-logo custom" aria-hidden="true">${icon("layers")}</span><div class="svc-info"><div class="svc-name">Custom sites</div><div class="svc-desc">Add your own site addresses. YahStream copies their video sources into the source picker.</div></div><span class="svc-state ${list.length ? "ok" : "off"}">${list.length}/${MAX_SITES}</span></div>` +
+    `<p class="panel-note">A custom site can be a search address with placeholders, or a direct video link. Only use sites you trust. Sites that need a login or DRM cannot be copied.</p>` +
+    form +
+    (rows ? `<div class="cs-list">${rows}</div>` : ed ? "" : `<p class="panel-note cs-empty">No custom sites yet. Add one to copy its sources into the source picker.</p>`) +
+    (!ed ? `<div class="row-actions"><button type="button" class="btn primary" data-act="cs-new"${list.length >= MAX_SITES ? " disabled" : ""}>${icon("plus")} Add custom site</button></div>` : "") +
+    `</div>`
+  );
+}
+
 export function renderAccount(app) {
   const state = app.state;
   const u = ui(state);
@@ -297,16 +350,16 @@ export function renderAccount(app) {
       : `<label class="field"><span class="field-label">Email or username</span><input id="mw-id" class="field-input" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" placeholder="You@example.com or username" value="${draftValue(mwDraft, "id")}"></label>` +
         `<label class="field"><span class="field-label">Password</span><input id="mw-pass" class="field-input" type="password" autocomplete="current-password" value="${draftValue(mwDraft, "pass")}"></label>`;
 
-  return (
-    `<section class="view page account-view">` +
-    `<div class="page-head"><h1 class="page-title">Account</h1><p class="page-lead">Profiles, connected services and sync for your bookmarks, Continue Watching and watch history.</p></div>` +
-    ysPanel +
-    // Profiles
+  const profilesPanel =
     `<div class="panel"><div class="panel-title">${icon("user")}<span>Who’s watching</span></div>` +
     `<div class="profile-row">${profileChips}<button type="button" class="profile-chip add" data-act="profile-add"><span class="avatar add-art">${icon("plus")}</span><span class="pc-name">Add profile</span></button></div>` +
     editorHtml +
     `</div>` +
-    // Sync panel
+    `<div class="panel"><div class="panel-title">${icon("logout")}<span>Session</span></div>` +
+    `<p class="panel-note">Sign out of every connected service on all profiles of this device. Your local bookmarks and history stay in each profile.</p>` +
+    `<div class="row-actions"><button type="button" class="btn danger-ghost" data-act="signout-all"${u.busy || !account.hasAny ? " disabled" : ""}>Sign out of all services</button></div></div>`;
+
+  const syncPanel =
     `<div class="panel"><div class="panel-title">${icon("refresh")}<span>Sync</span><span class="panel-side">${esc(statusLine)}</span></div>` +
     `<div class="sync-services">` +
     `<div class="sync-svc"><span class="svc-dot catflix"></span><span>Catflix</span><span class="sync-pill ${esc(st.services && st.services.catflix ? st.services.catflix : "off")}">${esc(cfOn ? syncStateText(st.services && st.services.catflix) : "Not connected")}</span></div>` +
@@ -314,9 +367,10 @@ export function renderAccount(app) {
     `</div>` +
     (st.error ? `<p class="form-error">${esc(st.error)}</p>` : "") +
     `<p class="panel-note">Bookmarks, Continue Watching and history are pulled from your connected accounts and pushed back when you add, play or finish something. Changes made on the websites show up here after a sync.</p>` +
-    `<div class="row-actions"><button type="button" class="btn primary" data-act="sync-now"${u.busy || (st.state === "syncing") ? " disabled" : ""}>${icon("refresh")} ${st.state === "syncing" ? "Syncing…" : "Sync now"}</button></div>` +
-    `</div>` +
-    // Catflix
+    `<div class="row-actions"><button type="button" class="btn primary" data-act="sync-now"${u.busy || st.state === "syncing" ? " disabled" : ""}>${icon("refresh")} ${st.state === "syncing" ? "Syncing…" : "Sync now"}</button></div>` +
+    `</div>`;
+
+  const catflixPanel =
     `<div class="panel service-panel"><div class="svc-head"><span class="svc-logo catflix" aria-hidden="true">C</span><div class="svc-info"><div class="svc-name">Catflix</div><div class="svc-desc">catflix.mov · bookmarks, Continue Watching, watch history</div></div><span class="svc-state ${cfOn ? "ok" : "off"}">${cfOn ? "Connected" : "Not connected"}</span></div>` +
     (cfOn
       ? `<div class="svc-account"><div><div class="svc-user">${esc((account.catflix.user && (account.catflix.user.nickname || account.catflix.user.username)) || active.name)}</div><div class="svc-sub">Sign in active${account.device ? ` · ${esc(account.device)}` : ""}</div></div><button type="button" class="btn" data-act="cf-signout"${u.busy ? " disabled" : ""}>Sign out</button></div>`
@@ -329,8 +383,9 @@ export function renderAccount(app) {
         (u.cfMsg ? `<p class="form-ok">${esc(u.cfMsg)}</p>` : "") +
         `<div class="row-actions"><button type="button" class="btn primary" data-act="cf-submit"${u.busy ? " disabled" : ""}>${u.busy && u.busySvc === "catflix" ? "Please wait…" : u.cfMode === "register" ? "Create Catflix account" : "Sign in to Catflix"}</button></div>` +
         `<p class="panel-note">Use the same username and password as catflix.mov.</p>`) +
-    `</div>` +
-    // MeowTV
+    `</div>`;
+
+  const meowtvPanel =
     `<div class="panel service-panel"><div class="svc-head"><span class="svc-logo meowtv" aria-hidden="true">M</span><div class="svc-info"><div class="svc-name">MeowTV</div><div class="svc-desc">meowtv.ru · watchlist, Continue Watching, watch progress</div></div><span class="svc-state ${mwOn ? "ok" : "off"}">${mwOn ? "Connected" : "Not connected"}</span></div>` +
     (mwOn
       ? `<div class="svc-account"><div><div class="svc-user">${esc((account.meowtv.user && (account.meowtv.user.displayName || account.meowtv.user.username || account.meowtv.user.email)) || active.name)}</div><div class="svc-sub">${esc((account.meowtv.user && account.meowtv.user.email) || "Signed in")}</div></div><button type="button" class="btn" data-act="mw-signout"${u.busy ? " disabled" : ""}>Sign out</button></div>`
@@ -343,14 +398,29 @@ export function renderAccount(app) {
         (u.mwMsg ? `<p class="form-ok">${esc(u.mwMsg)}</p>` : "") +
         `<div class="row-actions"><button type="button" class="btn primary" data-act="mw-submit"${u.busy ? " disabled" : ""}>${u.busy && u.busySvc === "meowtv" ? "Please wait…" : u.mwMode === "signup" ? "Create MeowTV account" : "Sign in to MeowTV"}</button></div>` +
         `<p class="panel-note">Use the same account as meowtv.ru. The sign-in is protected by a small proof-of-work check.</p>`) +
-    `</div>` +
-    // Miruro
+    `</div>`;
+
+  const miruroPanel =
     `<div class="panel service-panel"><div class="svc-head"><span class="svc-logo miruro" aria-hidden="true">M</span><div class="svc-info"><div class="svc-name">Miruro</div><div class="svc-desc">miruro.cx · anime streams, subtitles, skip times</div></div><span class="svc-state off">Streaming only</span></div>` +
-    `<p class="panel-note">Miruro account sign-in is protected by Cloudflare and cannot be linked from the app. Miruro anime still plays, and Miruro picks are saved in this profile’s bookmarks, Continue Watching and history.</p></div>` +
-    // Danger zone
-    `<div class="panel"><div class="panel-title">${icon("logout")}<span>Session</span></div>` +
-    `<p class="panel-note">Sign out of every connected service on all profiles of this device. Your local bookmarks and history stay in each profile.</p>` +
-    `<div class="row-actions"><button type="button" class="btn danger-ghost" data-act="signout-all"${u.busy || !account.hasAny ? " disabled" : ""}>Sign out of all services</button></div></div>` +
+    `<p class="panel-note">Miruro account sign-in is protected by Cloudflare and cannot be linked from the app. Miruro anime still plays, and Miruro picks are saved in this profile’s bookmarks, Continue Watching and history.</p></div>`;
+
+  const acctTab = ACCOUNT_TABS.some((t) => t.id === u.acctTab) ? u.acctTab : "profiles";
+  const panel =
+    acctTab === "sync" ? syncPanel :
+    acctTab === "yahstream" ? ysPanel :
+    acctTab === "catflix" ? catflixPanel :
+    acctTab === "meowtv" ? meowtvPanel :
+    acctTab === "miruro" ? miruroPanel :
+    acctTab === "custom" ? customSitesPanelHtml(u) :
+    profilesPanel;
+
+  return (
+    `<section class="view page account-view">` +
+    `<div class="page-head"><h1 class="page-title">Account</h1><p class="page-lead">Profiles, connected services and sync for your bookmarks, Continue Watching and watch history.</p></div>` +
+    `<div class="acct-tabs" role="tablist" aria-label="Account sections">` +
+    ACCOUNT_TABS.map((t) => `<button type="button" class="acct-tab${acctTab === t.id ? " active" : ""}" data-act="acct-tab" data-tab="${t.id}" role="tab" aria-selected="${acctTab === t.id}">${esc(t.name)}</button>`).join("") +
+    `</div>` +
+    panel +
     `<div class="footer-space"></div></section>`
   );
 }
@@ -359,6 +429,104 @@ export async function handleAccountAction(act, el, app) {
   const u = ui(app.state);
   const active = account.active();
   switch (act) {
+    case "acct-tab": {
+      const t = el.dataset.tab || "profiles";
+      if (!ACCOUNT_TABS.some((x) => x.id === t)) return true;
+      u.acctTab = t;
+      u.csEdit = null;
+      u.csError = "";
+      app.render({ focus: `[data-act="acct-tab"][data-tab="${t}"]` });
+      return true;
+    }
+    case "cs-new": {
+      const list = customSites();
+      if (list.length >= MAX_SITES) {
+        toast(`You can keep up to ${MAX_SITES} custom sites`);
+        return true;
+      }
+      u.csEdit = { id: "", name: "", url: "" };
+      u.csError = "";
+      app.render({ focus: "#cs-name" });
+      return true;
+    }
+    case "cs-edit": {
+      const site = customSiteById(el.dataset.id);
+      if (!site) return true;
+      u.csEdit = { id: site.id, name: site.name, url: site.url };
+      u.csError = "";
+      app.render({ focus: "#cs-name" });
+      return true;
+    }
+    case "cs-cancel": {
+      u.csEdit = null;
+      u.csError = "";
+      app.render({ focus: '[data-act="cs-new"], [data-act="cs-edit"]' });
+      return true;
+    }
+    case "cs-save": {
+      if (!u.csEdit) return true;
+      const nameEl = $("#cs-name");
+      const urlEl = $("#cs-url");
+      const rawName = nameEl && typeof nameEl.value === "string" ? nameEl.value : u.csEdit.name || "";
+      const rawUrl = urlEl && typeof urlEl.value === "string" ? urlEl.value : u.csEdit.url || "";
+      const name = String(rawName).trim().replace(/\s+/g, " ").slice(0, 40);
+      const url = String(rawUrl).trim().slice(0, 600);
+      const fail = (msg, focus) => {
+        u.csEdit = { id: u.csEdit.id || "", name: String(rawName), url: String(rawUrl) };
+        u.csError = msg;
+        app.render({ focus });
+        return true;
+      };
+      if (!name) return fail("Type a site name.", "#cs-name");
+      if (!/^https?:\/\/[^\s]+$/i.test(url)) return fail("Type a full site address that starts with http:// or https://.", "#cs-url");
+      const list = customSites().map((x) => ({ ...x }));
+      if (!u.csEdit.id && list.length >= MAX_SITES) {
+        toast(`You can keep up to ${MAX_SITES} custom sites`);
+        return true;
+      }
+      const old = u.csEdit.id ? list.find((x) => x.id === u.csEdit.id) : null;
+      const entry = { id: old ? old.id : newCustomSiteId(), name, url, enabled: old ? old.enabled !== false : true };
+      if (old) list[list.indexOf(old)] = entry;
+      else list.push(entry);
+      store.settings.customSites = list;
+      store.saveSettings();
+      u.csEdit = null;
+      u.csError = "";
+      toast(old ? "Custom site saved" : "Custom site added");
+      app.render({ focus: `[data-act="cs-edit"][data-id="${entry.id}"]` });
+      return true;
+    }
+    case "cs-toggle": {
+      const id = el.dataset.id || "";
+      const list = customSites().map((x) => ({ ...x }));
+      const site = list.find((x) => x.id === id);
+      if (!site) return true;
+      site.enabled = site.enabled === false;
+      store.settings.customSites = list;
+      store.saveSettings();
+      toast(site.enabled ? `${site.name} is on` : `${site.name} is off`);
+      app.render({ focus: `[data-act="cs-toggle"][data-id="${id}"]` });
+      return true;
+    }
+    case "cs-delete": {
+      const site = customSiteById(el.dataset.id);
+      if (!site) return true;
+      app.modal.confirm({
+        title: `Delete ${site.name}?`,
+        body: "Its sources will no longer show in the source picker.",
+        okLabel: "Delete site",
+        danger: true,
+        onOk: () => {
+          store.settings.customSites = customSites().filter((x) => x.id !== site.id);
+          store.saveSettings();
+          if (u.csEdit && u.csEdit.id === site.id) u.csEdit = null;
+          u.csError = "";
+          toast("Custom site deleted");
+          app.render({ focus: '[data-act="cs-new"], [data-act="cs-edit"]' });
+        },
+      });
+      return true;
+    }
     // ---- Startup profile gate -------------------------------------------------
     case "gate-pick": {
       if (el.dataset.id) app.enterProfile(el.dataset.id);
@@ -1336,7 +1504,10 @@ function settingsSources() {
     `<div class="panel"><div class="panel-title">${icon("wand")}<span>Picture and sound</span></div>` +
     cycleRow("upscaler", "Real-time upscaling and sharpening in the player.") +
     cycleRow("spatial", "Spatial audio and sound modes in the player.") +
-    `<p class="panel-note">Both are applied live in the player and can be changed there from More or Video settings.</p></div>`
+    `<p class="panel-note">Both are applied live in the player and can be changed there from More or Video settings.</p></div>` +
+    `<div class="panel"><div class="panel-title">${icon("layers")}<span>Custom sites</span><span class="panel-side">${customSites().length}/${MAX_SITES}</span></div>` +
+    `<p class="panel-note">Add your own site addresses in Account. YahStream copies the video sources on those pages into the source picker, next to Miruro, MeowTV and Catflix.</p>` +
+    `<div class="row-actions"><button type="button" class="btn" data-act="goto-custom-sites">Manage custom sites</button></div></div>`
   );
 }
 
@@ -1590,6 +1761,12 @@ export async function handleSettingsAction(act, el, app) {
       if (!SETTINGS_TABS.some((x) => x.id === t) || t === app.state.settingsTab) return true;
       app.state.settingsTab = t;
       app.render({ focus: `[data-act="set-tab"][data-tab="${t}"]` });
+      return true;
+    }
+    case "goto-custom-sites": {
+      ui(app.state).acctTab = "custom";
+      app.state.backTo = "settings";
+      app.go("account");
       return true;
     }
     case "theme": {

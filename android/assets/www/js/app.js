@@ -17,7 +17,7 @@ import { account } from "./account.js";
 import { sync, syncBookmarkGroups } from "./sync.js";
 import { ysAccount } from "./ys_account.js";
 import { tmdb, normalizeList, normalizeItem, seasonsOf, img } from "./tmdb.js";
-import { resolveSources, sourcePlan } from "./resolver.js";
+import { resolveSources, sourcePlan, sourceName } from "./resolver.js";
 import { findMiruroForItem, seasonDisplayName } from "./miruro.js";
 import { spatial } from "./spatial.js";
 import { Player } from "./player.js";
@@ -77,6 +77,7 @@ const state = {
   modal: null,
   itemMap: new Map(),
   mylistTab: "continue",
+  continueEdit: false,
   search: {
     q: "",
     focused: false,
@@ -104,7 +105,6 @@ let player = null;
 let renderToken = 0;
 let finding = { cancelled: false, item: null, season: 0, episode: 0, retry: null, source: "auto" };
 let pendingPlay = null;
-const SOURCE_NAMES = { miruro: "Miruro", meowtv: "MeowTV", catflix: "Catflix" };
 let detailReturn = null;
 let pendingRestore = null;
 let personSeq = 0;
@@ -209,20 +209,22 @@ function cardHtml(item, opts = {}) {
   );
 }
 
-function wideCard({ item, act, key, hkey = "", sub = "", pct = null, tag = "", chip = null }) {
+function wideCard({ item, act, key, hkey = "", sub = "", pct = null, tag = "", chip = null, edit = false }) {
   registerItems([item]);
   const imgSrc = item.backdrop || item.poster || placeholderPoster(item.title);
   return (
-    `<div class="wcard-wrap">` +
+    `<div class="wcard-wrap${edit ? " is-editing" : ""}">` +
     `<button type="button" class="wcard" data-act="${esc(act)}" data-key="${esc(key)}"${hkey ? ` data-hkey="${esc(hkey)}"` : ""} aria-label="${esc(item.title)}">` +
     `<span class="wthumb"><img loading="lazy" src="${esc(imgSrc)}" alt="" onerror="this.style.visibility='hidden'">` +
     `<span class="wplay">${icon("play")}</span>${tag ? `<span class="wtag">${esc(tag)}</span>` : ""}` +
     (pct != null ? `<span class="wbar"><i style="width:${Math.max(2, Math.min(100, pct))}%"></i></span>` : "") +
     `</span>` +
     `<span class="wmeta"><span class="wtitle">${esc(item.title)}</span>${sub ? `<span class="wsub">${esc(sub)}</span>` : ""}</span></button>` +
-    (chip
-      ? `<button type="button" class="chip-btn" data-act="${esc(chip.act)}" data-key="${esc(key)}"${hkey ? ` data-hkey="${esc(hkey)}"` : ""} aria-label="${esc(chip.label)}" title="${esc(chip.label)}">${chip.icon || icon("close")}</button>`
-      : "") +
+    (edit && chip
+      ? `<button type="button" class="wremove" data-act="${esc(chip.act)}" data-key="${esc(key)}"${hkey ? ` data-hkey="${esc(hkey)}"` : ""} aria-label="${esc(chip.label)}">${icon("trash")}<span>Remove</span></button>`
+      : chip
+        ? `<button type="button" class="chip-btn" data-act="${esc(chip.act)}" data-key="${esc(key)}"${hkey ? ` data-hkey="${esc(hkey)}"` : ""} aria-label="${esc(chip.label)}" title="${esc(chip.label)}">${chip.icon || icon("close")}</button>`
+        : "") +
     `</div>`
   );
 }
@@ -837,10 +839,10 @@ function homeSectionHtml(id, shownIds, grid, limit) {
         .slice(0, limit)
         .map((rec) => {
           const pct = !rec.nextUp && rec.d > 0 ? Math.round((Number(rec.t) / Number(rec.d)) * 100) : 0;
-          return wideCard({ item: rec.item, act: "open", key: rec.key, sub: continueSub(rec), pct: rec.nextUp ? 0 : pct, tag: rec.item.type === "tv" ? "TV" : "Movie", chip: { act: "remove-progress", label: "Remove from Continue Watching" } });
+          return wideCard({ item: rec.item, act: "open", key: rec.key, sub: continueSub(rec), pct: rec.nextUp ? 0 : pct, tag: rec.item.type === "tv" ? "TV" : "Movie", chip: { act: "remove-progress", label: "Remove from Continue Watching" }, edit: state.continueEdit });
         })
         .join(""),
-      { title: RAIL_TITLES.continue, grid, wide: true }
+      { title: RAIL_TITLES.continue, grid, wide: true, action: { act: "continue-edit", label: state.continueEdit ? "Done" : "Edit" } }
     );
   }
   if (id === "collections") {
@@ -1515,7 +1517,7 @@ function myListBodyHtml() {
       ? `<div class="wgrid">${cont
           .map((rec) => {
             const pct = !rec.nextUp && rec.d > 0 ? Math.round((Number(rec.t) / Number(rec.d)) * 100) : 0;
-            return wideCard({ item: rec.item, act: "open", key: rec.key, sub: continueSub(rec), pct: rec.nextUp ? 0 : pct, tag: rec.item.type === "tv" ? "TV" : "Movie", chip: { act: "remove-progress", label: "Remove from Continue Watching" } });
+            return wideCard({ item: rec.item, act: "open", key: rec.key, sub: continueSub(rec), pct: rec.nextUp ? 0 : pct, tag: rec.item.type === "tv" ? "TV" : "Movie", chip: { act: "remove-progress", label: "Remove from Continue Watching" }, edit: state.continueEdit });
           })
           .join("")}</div>`
       : `<div class="state-card"><div class="state-ico">${icon("play")}</div><h3>No Continue Watching yet</h3><p>Start a movie or episode. Your position is saved for this profile and pushed to your connected accounts.</p><div class="row-actions"><button type="button" class="btn primary" data-act="nav-home">Browse home</button></div></div>`;
@@ -1541,7 +1543,9 @@ function myListBodyHtml() {
     `<button type="button" class="seg-btn${tab === "continue" ? " active" : ""}" data-act="mylist-tab" data-tab="continue" role="tab">Continue Watching <em>${counts.cont}</em></button>` +
     `<button type="button" class="seg-btn${tab === "bookmarks" ? " active" : ""}" data-act="mylist-tab" data-tab="bookmarks" role="tab">Bookmarks <em>${counts.bookmarks}</em></button>` +
     `<button type="button" class="seg-btn${tab === "history" ? " active" : ""}" data-act="mylist-tab" data-tab="history" role="tab">History <em>${counts.history}</em></button>` +
-    `</div><div class="mylist-sync"><span class="mylist-sync-text">${account.loggedIn ? (st.state === "syncing" ? "Syncing…" : st.lastSync ? `Synced ${timeAgo(st.lastSync)}` : "Ready to sync") : "Not connected · data stays on this device"}</span><button type="button" class="btn small" data-act="sync-now"${st.state === "syncing" ? " disabled" : ""}>${icon("refresh")} Sync</button></div></div>` +
+    `</div><div class="mylist-sync"><span class="mylist-sync-text">${account.loggedIn ? (st.state === "syncing" ? "Syncing…" : st.lastSync ? `Synced ${timeAgo(st.lastSync)}` : "Ready to sync") : "Not connected · data stays on this device"}</span>` +
+    (tab === "continue" && counts.cont > 0 ? `<button type="button" class="btn small${state.continueEdit ? " primary" : ""}" data-act="continue-edit">${state.continueEdit ? "Done" : `${icon("edit")} Edit`}</button>` : "") +
+    `<button type="button" class="btn small" data-act="sync-now"${st.state === "syncing" ? " disabled" : ""}>${icon("refresh")} Sync</button></div></div>` +
     body
   );
 }
@@ -1945,9 +1949,8 @@ function renderDetail() {
 
 function sourceLine(item) {
   const ids = sourcePlan({ ...item, source: "tmdb" });
-  const names = SOURCE_NAMES;
   if (!ids.length) return "No sites are turned on in Settings › Connections.";
-  return `Sources checked in order: ${ids.map((id) => names[id]).join(" → ")}`;
+  return `Sources checked in order: ${ids.map((id) => sourceName(id)).join(" → ")}`;
 }
 
 /** Pick a source before search: Find it now (Auto), or search only one site. */
@@ -1958,10 +1961,10 @@ function openSourcePicker({ item, season = 1, episode = 1, seasonName = "", star
     return;
   }
   pendingPlay = { item, season, episode, startAt };
-  const names = SOURCE_NAMES;
-  const siteList = sched.map((id) => names[id] || id).join(", ");
-  const title = `${esc(item.title)}${item.type === "tv" ? ` · S${season} E${episode}${seasonName ? ` · ${esc(seasonName)}` : ""}` : ""}`;
-  const autoDesc = sched.length > 1 ? `Auto · checks ${siteList} and uses the first working stream.` : `Auto · checks ${siteList}.`;
+  const labelOf = (id) => sourceName(id) || id;
+  const siteList = sched.map(labelOf).join(", ");
+  const epLine = item.type === "tv" ? `<div class="source-pick-ep">Season ${season} · Episode ${episode}${seasonName ? ` · ${esc(seasonName)}` : ""}</div>` : "";
+  const autoDesc = `Auto · searches ${siteList}`;
   const rows =
     `<button type="button" class="source-pick is-auto" data-act="play-source" data-source="auto">` +
       `<span class="source-pick-ico">${icon("search")}</span>` +
@@ -1970,7 +1973,7 @@ function openSourcePicker({ item, season = 1, episode = 1, seasonName = "", star
     `</button>` +
     sched
       .map((id) => {
-        const name = names[id] || id;
+        const name = labelOf(id);
         return (
           `<button type="button" class="source-pick" data-act="play-source" data-source="${esc(id)}">` +
             `<span class="source-pick-ico">${icon("layers")}</span>` +
@@ -1981,8 +1984,9 @@ function openSourcePicker({ item, season = 1, episode = 1, seasonName = "", star
       })
       .join("");
   modal.open(
-    `<div class="kicker">Start playback</div><h2 class="modal-title">${title}</h2>` +
-      `<p class="modal-status">Pick a site to search only that site, or let YahStream find a working stream now.</p>` +
+    `<div class="kicker">Start playback</div><h2 class="modal-title source-pick-title">${esc(item.title)}</h2>` +
+      epLine +
+      `<p class="modal-status source-pick-lead">Pick one site, or let YahStream find a working stream now.</p>` +
       `<div class="source-pick-list">${rows}</div>` +
       `<div class="modal-actions"><button type="button" class="btn" data-act="play-source-cancel">Cancel</button></div>`,
     {
@@ -2015,10 +2019,9 @@ function openFinding(item, season, episode, seasonName = "", source = "auto") {
   const f = { cancelled: false, item, season, episode, seasonName, retry: null, source: pick };
   finding = f;
   const sched = sourcePlan(item, pick);
-  const names = SOURCE_NAMES;
-  const manualName = pick !== "auto" ? names[pick] || pick : "";
+  const manualName = pick !== "auto" ? sourceName(pick) || pick : "";
   const rows = sched.length
-    ? sched.map((id) => `<div class="find-row" data-find="${esc(id)}"><span class="find-dot"></span><span class="find-name">${names[id] || id}</span><span class="find-state">Searching…</span></div>`).join("")
+    ? sched.map((id) => `<div class="find-row" data-find="${esc(id)}"><span class="find-dot"></span><span class="find-name">${esc(sourceName(id) || id)}</span><span class="find-state">Searching…</span></div>`).join("")
     : "";
   modal.open(
     `<div class="kicker">Finding sources</div><h2 class="modal-title">${esc(item.title)}${item.type === "tv" ? ` · S${season} E${episode}${seasonName ? ` · ${esc(seasonName)}` : ""}` : ""}</h2>` +
@@ -2041,7 +2044,7 @@ function openFinding(item, season, episode, seasonName = "", source = "auto") {
 function updateFinding(sec) {
   if (!sec || !state.modal || state.modal.kind !== "finding") return;
   const row = document.querySelector(`#find-list [data-find="${sec.id}"]`);
-  const names = SOURCE_NAMES;
+  const name = sourceName(sec.id) || sec.name;
   if (row) {
     const stateEl = row.querySelector(".find-state");
     const n = (sec.streams || []).length;
@@ -2055,7 +2058,7 @@ function updateFinding(sec) {
     }
   }
   const note = document.getElementById("find-note");
-  if (note && (sec.streams || []).length) note.textContent = `${names[sec.id] || sec.name} answered with streams. Loading the player…`;
+  if (note && (sec.streams || []).length) note.textContent = `${name} answered with streams. Loading the player…`;
 }
 
 /** Per-source status rows under a failed site row (for example every Catflix source). */
@@ -2078,7 +2081,7 @@ function findSourceRows(sec) {
 
 function failFinding(result) {
   const item = finding.item;
-  const manualName = finding.source && finding.source !== "auto" ? SOURCE_NAMES[finding.source] || finding.source : "";
+  const manualName = finding.source && finding.source !== "auto" ? sourceName(finding.source) || finding.source : "";
   const msg =
     (result && result.error) ||
     (manualName
@@ -2338,7 +2341,7 @@ const modal = {
   open(html, opts = {}) {
     if (!state.modal) modal._returnFocus = document.activeElement;
     state.modal = { kind: opts.kind || "generic", busy: !!opts.busy, progressStage: opts.progressStage || "", focus: opts.focus || "", onClose: typeof opts.onClose === "function" ? opts.onClose : null };
-    modalRoot.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
+    modalRoot.innerHTML = `<div class="modal${opts.kind === "play-source" ? " modal-source-pick" : ""}" role="dialog" aria-modal="true">${html}</div>`;
     modalRoot.hidden = false;
     modalRoot.classList.remove("hidden");
     modalRoot.classList.toggle("modal-noblur", opts.kind === "play-source");
@@ -2530,6 +2533,7 @@ function go(tab, opts = {}) {
   const allowed = ["home", "anime", "live", "discover", "mylist", "account", "settings", "collection"];
   if (!allowed.includes(tab)) tab = "home";
   clearTopBack();
+  if (state.tab !== tab) state.continueEdit = false;
   state.tab = tab;
   state.menuOpen = false;
   if (tab !== "detail") state.detail = null;
@@ -2559,6 +2563,8 @@ function go(tab, opts = {}) {
       const sel =
         tab === "settings"
           ? ".settings-view .set-tab.active"
+          : tab === "account"
+          ? ".account-view .acct-tab.active"
           : tab === "discover"
           ? ".discover-view .disc-panel .disc-opt"
           : tab === "collection"
@@ -2762,16 +2768,36 @@ async function onViewClick(e) {
       resumeContinue(el.dataset.key);
       break;
     }
+    case "continue-edit": {
+      if (!store.continueList().length) {
+        state.continueEdit = false;
+        break;
+      }
+      state.continueEdit = !state.continueEdit;
+      const sel = state.continueEdit
+        ? state.tab === "mylist"
+          ? '[data-act="remove-progress"]'
+          : '.rail-section[data-rail-section="continue"] .wremove'
+        : '[data-act="continue-edit"]';
+      await render({ focus: sel });
+      break;
+    }
     case "remove-progress": {
       const key = el.dataset.key;
       if (!key) break;
       store.setProgress(key, { done: true });
       toast("Removed from Continue Watching");
-      if (state.tab === "home") render({ focus: '.rail-section[data-rail-section="continue"] .card, .rail-section[data-rail-section="continue"] button' });
-      else if (state.tab === "mylist") {
-        const body = document.getElementById("mylist-body");
-        if (body) body.innerHTML = myListBodyHtml();
-        renderChrome();
+      const left = store.continueList().length;
+      if (!left) state.continueEdit = false;
+      if (state.tab === "home" || state.tab === "mylist") {
+        const sel = state.continueEdit
+          ? ".wremove"
+          : left
+            ? '[data-act="continue-edit"]'
+            : state.tab === "mylist"
+              ? '[data-act="mylist-tab"][data-tab="continue"]'
+              : '[data-act="continue-edit"], [data-act="hero-play"], .card, .brand-pill';
+        await render({ focus: sel });
       }
       break;
     }
@@ -3402,8 +3428,8 @@ function bindEvents() {
     clearTimeout(storeTimer);
     storeTimer = setTimeout(() => {
       if (player && player.isOpen) return;
-      if (state.tab === "mylist") refreshMyList();
-      else if (state.tab === "home" && !state.modal) {
+      if (state.tab === "mylist" && !state.continueEdit) refreshMyList();
+      else if (state.tab === "home" && !state.modal && !state.continueEdit) {
         const sec = viewsEl.querySelector(".rail-section");
         if (sec) {
           // Re-render home without stealing focus.

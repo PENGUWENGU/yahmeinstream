@@ -31,7 +31,7 @@ export function saveJSON(key, value) {
 }
 
 // Shown in Settings -> About. Keep it equal to the versionName in tools/build_apk.sh.
-export const APP_VERSION = "2.2.24-experimental";
+export const APP_VERSION = "2.2.25-experimental";
 
 // Built-in update link. The app checks this by itself at launch and from
 // Settings; the user never has to enter a link. The value points to update.json
@@ -248,6 +248,7 @@ export const DEFAULT_SETTINGS = {
   hue: 0, // -180 - 180 degrees
   volumeBoost: 100, // 100 - 300 (Web Audio boost above 100)
   customThemes: [], // user-made themes: { id, name, bg, surface, surface2, text, accent }
+  customSites: [], // user-added sites: { id, name, url, enabled }
   hoverThumbs: true, // preview frame above the seek bar
   actorLookup: false, // cast overlay while paused
   homeSections: DEFAULT_HOME_SECTIONS.slice(),
@@ -357,6 +358,23 @@ function sanitizeSettings(raw) {
     })
     .filter(Boolean)
     .slice(0, 16);
+  // User-added sites that the resolver can search or copy sources from.
+  const seenSiteIds = new Set();
+  const builtinSiteIds = new Set(["miruro", "meowtv", "catflix", "auto"]);
+  s.customSites = (Array.isArray(s.customSites) ? s.customSites : [])
+    .map((site, i) => {
+      if (!site || typeof site !== "object") return null;
+      let id = String(site.id || `cs${i + 1}`).replace(/[^a-z0-9_-]/gi, "").slice(0, 40) || `cs${i + 1}`;
+      if (builtinSiteIds.has(id.toLowerCase())) id = `cs-${id}`;
+      while (seenSiteIds.has(id)) id = `${id.slice(0, 36)}_${i + 1}`;
+      const name = String(site.name || "").trim().replace(/\s+/g, " ").slice(0, 40);
+      const url = String(site.url || "").trim().slice(0, 600);
+      if (!name || !/^https?:\/\/[^\s]+$/i.test(url)) return null;
+      seenSiteIds.add(id);
+      return { id, name, url, enabled: site.enabled !== false };
+    })
+    .filter(Boolean)
+    .slice(0, 20);
   const customTheme = (id) => String(id || "").startsWith("custom:") && s.customThemes.some((t) => `custom:${t.id}` === id);
   if (!THEMES.some((x) => x.id === s.theme) && !customTheme(s.theme)) s.theme = d.theme;
   if (s.accent !== "" && !ACCENTS.some((x) => x.id === s.accent)) s.accent = d.accent;
@@ -676,7 +694,7 @@ export const store = {
     this.myList = [];
     this.progress = {};
     this.history = {};
-    this.settings = { ...DEFAULT_SETTINGS, homeSections: DEFAULT_HOME_SECTIONS.slice(), homeHidden: DEFAULT_HOME_HIDDEN.slice(), customThemes: [], titlePrefs: {} };
+    this.settings = { ...DEFAULT_SETTINGS, homeSections: DEFAULT_HOME_SECTIONS.slice(), homeHidden: DEFAULT_HOME_HIDDEN.slice(), customThemes: [], customSites: [], titlePrefs: {} };
     this.saveMyList();
     this.saveProgress();
     this.saveHistory();

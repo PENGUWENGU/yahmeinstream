@@ -8,6 +8,7 @@ import { store, animeOrder, tvOrder } from "./core.js";
 import { findMiruroForItem, findMiruroSeasonCandidates, miruroSources, seasonDisplayName, matchEpisodeNumber } from "./miruro.js";
 import { meowtvSources, introdbSegments } from "./meowtv.js";
 import { catflixSources } from "./catflix.js";
+import { customSites, customSiteById, customSiteName, customSiteSources } from "./custom_sites.js";
 import { isSdhSubtitle, pickAnimeSubtitles } from "./subtitles.js";
 import { httpRequest } from "./api.js";
 import { tmdb } from "./tmdb.js";
@@ -543,20 +544,38 @@ function miruroAudioPick(streams, want) {
  * Anime: all three sites when the title has a linked TMDB entry; otherwise only Miruro.
  * Movies and TV: MeowTV and Catflix only.
  */
+/** Display name of a built-in or user-added site. */
+export function sourceName(id) {
+  const key = String(id || "");
+  if (!key || key === "auto") return "";
+  if (key === "miruro") return "Miruro";
+  if (key === "meowtv") return "MeowTV";
+  if (key === "catflix") return "Catflix";
+  return customSiteName(key) || key;
+}
+
 export function sourcePlan(item, pick = "") {
   const isAnime = !!item.isAnime || item.source === "miruro";
   const tmdbRef = item.source === "tmdb" ? { id: item.id, type: item.type } : item.fallbackTmdb || null;
   const order = isAnime ? animeOrder(store.settings.animeSourceFirst) : tvOrder(store.settings.tvSourceFirst);
+  const custom = customSites();
+  const customById = new Map(custom.map((site) => [site.id, site]));
   const allowed = (id) => {
     if (id === "miruro") return isAnime && store.settings.useMiruro !== false;
     if (id === "meowtv") return !!tmdbRef && store.settings.useMeowTV !== false;
     if (id === "catflix") return !!tmdbRef && store.settings.useCatflix !== false;
-    return false;
+    const site = customById.get(id);
+    return !!(site && site.enabled !== false && site.url);
   };
   // A manual pick searches only that site; Auto keeps the saved site order.
   const want = pick && pick !== "auto" ? String(pick) : "";
   if (want) return allowed(want) ? [want] : [];
-  return order.filter((id) => allowed(id));
+  const out = order.filter((id) => allowed(id));
+  for (const site of custom) {
+    if (site.enabled === false || !site.url || out.includes(site.id)) continue;
+    out.push(site.id);
+  }
+  return out;
 }
 
 /** Order streams inside a section by the user's audio preferences. English streams come first. */
@@ -845,6 +864,31 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
     );
   }
 
+  // User-added sites: copy the video sources from each enabled custom site.
+  for (const id of order) {
+    const site = customSiteById(id);
+    if (!site || site.enabled === false) continue;
+    jobs.push(
+      job(id, site.name, async () => {
+        const r = await customSiteSources(site, {
+          item,
+          season,
+          episode,
+          type: tmdbRef ? tmdbRef.type : item.type,
+          tmdbId: tmdbRef ? tmdbRef.id : item.id,
+        });
+        return {
+          ok: r.streams.length > 0,
+          error: r.streams.length ? null : r.error || "No sources found",
+          streams: r.streams,
+          subtitles: [],
+          episodes: [],
+          skip: {},
+        };
+      })
+    );
+  }
+
   const runtimeLookup = expectedRuntimeSec({
     type: tmdbRef ? tmdbRef.type : item.type,
     id: tmdbRef ? tmdbRef.id : item.id,
@@ -860,7 +904,6 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
   // Probe every site's playlists in parallel: real audio language, health and speed.
   await Promise.all(
     Object.keys(byId).map(async (id) => {
-      if (id !== "miruro" && id !== "meowtv" && id !== "catflix") return;
       try {
         await probeSectionStreams(byId[id], expectedSec);
       } catch {}
