@@ -1,9 +1,9 @@
 {
-  "versionCode": 42,
-  "versionName": "2.2.18-experimental",
+  "versionCode": 43,
+  "versionName": "2.2.19-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.18-experimental/YahStream.apk",
-  "sha256": "504d708b18f8f7bb2a1713bc44f887d8c00f014950009f35a5593c84d091a286",
-  "size": 3519054,
-  "notes": "Experimental build 2.2.18: Adds the current Catflix backend sources, adds the MeowTV TCloud server, rejects Catflix streams that play a preview clip or a different video, and makes blocked Miruro checks fail fast."
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.19-experimental/YahStream.apk",
+  "sha256": "08abc50e5857f1dec9125a982fdc4813a855feeb3ba43a98134776e9524a938f",
+  "size": 3523150,
+  "notes": "Experimental build 2.2.19: Anime now uses the working Miruro API for search, episodes and streams, probes anime streams before playing, and falls back to MeowTV or Catflix when a stream fails."
 }

@@ -516,7 +516,10 @@ export function sourcePlan(item) {
 function sortStreams(streams, id, miruroAudio) {
   const list = [...streams];
   const rank = (s) => {
-    if (id === "miruro") return (s.audioKind === miruroAudio ? 0 : 10) + (s.kind === "hls" ? 0 : 1);
+    if (id === "miruro") {
+      const bad = s.probe && s.probe.ok === false ? 1 : 0;
+      return (s.audioKind === miruroAudio ? 0 : 10) + bad * 20 + (s.kind === "hls" ? 0 : 1);
+    }
     // MeowTV and Catflix: verified English audio first, then healthy and fast streams.
     return probeRank(s, id) + (s.kind === "hls" ? 0 : 2);
   };
@@ -786,10 +789,10 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
   await Promise.all(jobs);
   const expectedSec = await runtimeLookup;
 
-  // Probe MeowTV and Catflix playlists in parallel: real audio language, health and speed.
+  // Probe every site's playlists in parallel: real audio language, health and speed.
   await Promise.all(
     Object.keys(byId).map(async (id) => {
-      if (id !== "meowtv" && id !== "catflix") return;
+      if (id !== "miruro" && id !== "meowtv" && id !== "catflix") return;
       try {
         await probeSectionStreams(byId[id], expectedSec);
       } catch {}

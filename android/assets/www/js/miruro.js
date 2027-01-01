@@ -4,7 +4,7 @@
 // inside its streamed data: resolve(N, () => (function(a,b,c,d){...}(args))).
 // The small JSParser below evaluates that literal/assignment subset, so no
 // browser embed or API behind Cloudflare is needed.
-import { UA, httpText } from "./api.js";
+import { UA, httpText, httpJson } from "./api.js";
 import { normLang, langName, isSdhLabel } from "./subtitles.js";
 
 const BASE = "https://miruro.cx";
@@ -370,7 +370,242 @@ export function extractResolved(html, marker, start = 0) {
 }
 
 // ---------------------------------------------------------------------------
-// miruro.cx scraping
+// Miruro API (AniList search + the same Miruro providers: bee, sun, hop, ...)
+// ---------------------------------------------------------------------------
+// miruro.cx sits behind a Cloudflare challenge for app requests, so the direct
+// page scraper below fails on most networks. This JSON API serves the same
+// providers without a browser challenge.
+const API_BASE = "https://api.hiyori.tv";
+const API_HEADERS = { accept: "application/json", "user-agent": UA };
+const API_PROVIDER_ORDER = ["bee", "sun", "hop", "ally", "kiwi", "moo", "knob", "nun", "bun", "cog", "telli", "arc", "zoro", "jet"];
+const API_TTL_MS = 5 * 60 * 1000;
+const EPISODES_TTL_MS = 10 * 60 * 1000;
+const apiCache = new Map();
+const searchCache = new Map();
+
+async function apiJson(path, ttlMs = API_TTL_MS) {
+  const hit = apiCache.get(path);
+  if (hit && Date.now() - hit.ts < ttlMs) return hit.data;
+  const data = await httpJson(`${API_BASE}${path}`, { headers: API_HEADERS });
+  if (apiCache.size > 300) apiCache.delete(apiCache.keys().next().value);
+  apiCache.set(path, { ts: Date.now(), data });
+  return data;
+}
+
+function slugifyTitle(s) {
+  return String(s || "")
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+}
+
+function normalizeApiItem(item) {
+  if (!item || typeof item !== "object" || item.id == null) return null;
+  const title = item.title || {};
+  const id = String(item.id);
+  return {
+    id,
+    slug: slugifyTitle(title.english || title.romaji || title.native) || id,
+    titleRomaji: title.romaji || null,
+    titleEnglish: title.english || null,
+    titleNative: title.native || null,
+    format: item.format || null,
+    status: item.status || null,
+    year: item.seasonYear != null ? item.seasonYear : null,
+    episodeCount: item.episodes != null ? item.episodes : null,
+    episodeCounts: null,
+    anilistId: Number(item.id) || null,
+    tmdbTvId: null,
+    tmdbMovieId: null,
+    description: item.description || "",
+  };
+}
+
+async function miruroApiSearch(query) {
+  const q = String(query || "").trim();
+  if (!q) return [];
+  const data = await apiJson(`/search?query=${encodeURIComponent(q)}&per_page=25`);
+  const list = Array.isArray(data && data.results) ? data.results : [];
+  return list.map(normalizeApiItem).filter(Boolean);
+}
+
+function miruroApiEpisodes(id) {
+  return apiJson(`/episodes/${encodeURIComponent(String(id))}`, EPISODES_TTL_MS);
+}
+
+function apiProviderNames(providers) {
+  const rank = (n) => {
+    const i = API_PROVIDER_ORDER.indexOf(n);
+    return i === -1 ? 100 : i;
+  };
+  return Object.keys(providers || {}).sort((a, b) => rank(a) - rank(b));
+}
+
+/** Episode list from the API answer; one list per track, longest provider wins. */
+function apiEpisodesList(data) {
+  const providers = (data && data.providers) || {};
+  const pick = (track) => {
+    let best = [];
+    for (const name of Object.keys(providers)) {
+      const eps = ((providers[name] || {}).episodes || {})[track];
+      if (Array.isArray(eps) && eps.length > best.length) best = eps;
+    }
+    return best;
+  };
+  const out = [];
+  const seen = new Set();
+  for (const ep of [...pick("sub"), ...pick("dub")]) {
+    const shaped = shapeEpisode(ep);
+    if (!shaped || seen.has(shaped.number)) continue;
+    seen.add(shaped.number);
+    out.push(shaped);
+  }
+  out.sort((a, b) => a.number - b.number);
+  return out;
+}
+
+function apiEpisodeEntry(providers, name, track, number) {
+  const list = ((providers[name] || {}).episodes || {})[track];
+  const want = Number(number);
+  if (!Array.isArray(list)) return null;
+  return list.find((e) => e && e.id && Number(e.number) === want) || null;
+}
+
+function apiStreamHeaders(st) {
+  let ref = st && typeof st.referer === "string" ? st.referer.trim() : "";
+  if (!ref) ref = "https://www.miruro.to/";
+  const headers = { Referer: ref };
+  try {
+    headers.Origin = new URL(ref).origin;
+  } catch {}
+  return headers;
+}
+
+async function miruroApiSources({ id, episode = 1, audio = "sub" }) {
+  const epNum = Math.max(1, Number(episode) || 1);
+  const want = audio === "dub" ? "dub" : "sub";
+  const other = want === "dub" ? "sub" : "dub";
+  const data = await miruroApiEpisodes(id);
+  const providers = (data && data.providers) || {};
+  const episodes = apiEpisodesList(data);
+  const episodeTitle = (episodes.find((e) => e.number === epNum) || {}).title || "";
+  const names = apiProviderNames(providers);
+  const streams = [];
+  const subtitles = [];
+  const skip = {};
+  const seenStream = new Set();
+
+  const collect = async (track, limit) => {
+    const tasks = [];
+    for (const name of names) {
+      const entry = apiEpisodeEntry(providers, name, track, epNum);
+      if (entry) tasks.push({ name, entry });
+      if (tasks.length >= limit) break;
+    }
+    if (!tasks.length) return [];
+    const res = await Promise.all(
+      tasks.map(async (t) => {
+        try {
+          return { ...t, track, watch: await apiJson(`/${String(t.entry.id).replace(/^\/+/, "")}`) };
+        } catch {
+          return { ...t, track, watch: null };
+        }
+      })
+    );
+    return res.filter((r) => r.watch && typeof r.watch === "object");
+  };
+
+  const addWatch = (item) => {
+    const w = item.watch;
+    const provLabel = titleCase(item.name || "miruro");
+    const rawStreams = Array.isArray(w.streams) ? w.streams : [];
+    const playable = rawStreams.filter((st) => st && st.url && (st.type === "hls" || /\.m3u8(\?|$)/i.test(st.url)));
+    const refHeaders = apiStreamHeaders(playable[0] || rawStreams[0] || {});
+    const caps = [];
+    for (const s of Array.isArray(w.subtitles) ? w.subtitles : []) {
+      if (!s || !s.file || !keepSubtitle(s)) continue;
+      const cap = {
+        label: s.label || langName(s.language) || "Subtitle",
+        file: s.file,
+        language: normLang(s.language) || normLang(s.label) || "en",
+        provider: provLabel,
+        sdh: s.sdh === true || isSdhLabel(s.label || "") || isSdhLabel(s.file || ""),
+        headers: { Referer: refHeaders.Referer },
+      };
+      caps.push(cap);
+      if (!subtitles.some((x) => x.file === cap.file)) subtitles.push({ ...cap });
+    }
+    for (const st of playable) {
+      const key = `${item.track}|${st.url}`;
+      if (seenStream.has(key)) continue;
+      seenStream.add(key);
+      streams.push({
+        source: "miruro",
+        provider: provLabel,
+        audioKind: item.track,
+        audioLabel: item.track === "dub" ? "Dub" : "Sub",
+        language: item.track,
+        label: st.quality || st.server || prettyServer(item.name),
+        serverName: st.server || provLabel,
+        server: st.server || item.name || "",
+        quality: st.quality || "",
+        format: st.format || "hls",
+        url: st.url,
+        headers: apiStreamHeaders(st),
+        kind: "hls",
+        captions: caps.map((c) => ({ ...c })),
+      });
+    }
+    for (const k of ["intro", "outro"]) {
+      if (skip[k]) continue;
+      const r = toSkipRange(w[k]);
+      if (r) skip[k] = r;
+    }
+  };
+
+  for (const item of await collect(want, 3)) addWatch(item);
+  if (!streams.length) for (const item of await collect(other, 2)) addWatch(item);
+
+  return {
+    streams,
+    subtitles,
+    skip: skip.intro || skip.outro ? skip : {},
+    episodes,
+    episodeTitle,
+    episodeNumber: epNum,
+  };
+}
+
+function isNumericId(id) {
+  return /^\d+$/.test(String(id || "").trim());
+}
+
+/** Search Miruro: JSON API first, then the site HTML scraper as fallback. */
+export async function miruroSearch(query) {
+  const q = String(query || "").trim();
+  if (!q) return [];
+  const ck = q.toLowerCase();
+  const cached = searchCache.get(ck);
+  if (cached && Date.now() - cached.ts < API_TTL_MS) return cached.data;
+  let results;
+  try {
+    results = await miruroApiSearch(q);
+  } catch {
+    try {
+      results = await miruroSearchHtml(query);
+    } catch (e) {
+      throw noteMiruroFailure(e);
+    }
+  }
+  if (searchCache.size > 100) searchCache.delete(searchCache.keys().next().value);
+  searchCache.set(ck, { ts: Date.now(), data: results });
+  return results;
+}
+
+// ---------------------------------------------------------------------------
+// miruro.cx scraping (fallback)
 // ---------------------------------------------------------------------------
 
 function normalizeSearchItem(item, slugs) {
@@ -420,7 +655,7 @@ function noteMiruroFailure(e) {
   return e;
 }
 
-export async function miruroSearch(query) {
+async function miruroSearchHtml(query) {
   if (Date.now() < miruroBlockedUntil) throw miruroBlockedError();
   let html;
   try {
@@ -846,6 +1081,10 @@ export function shapeEpisode(e) {
 }
 
 export async function miruroEpisodes(mediaId, slug, episode = 1, audio = "sub") {
+  if (isNumericId(mediaId)) {
+    const data = await miruroApiEpisodes(mediaId);
+    return apiEpisodesList(data);
+  }
   const { html } = await fetchWatch(mediaId, slug, episode, audio);
   return getEpisodes(html).map(shapeEpisode).filter(Boolean);
 }
@@ -855,6 +1094,11 @@ export async function miruroEpisodes(mediaId, slug, episode = 1, audio = "sub") 
  * @returns {{streams:Array, subtitles:Array, skip:object, episodes:Array, episodeTitle:string, episodeNumber:number}}
  */
 export async function miruroSources({ id, slug, episode = 1, audio = "sub" }) {
+  if (isNumericId(id)) return miruroApiSources({ id, episode, audio });
+  return miruroSourcesHtml({ id, slug, episode, audio });
+}
+
+async function miruroSourcesHtml({ id, slug, episode = 1, audio = "sub" }) {
   const { html } = await fetchWatch(id, slug, episode, audio);
   const payload = getSourcesPayload(html);
   if (!payload) throw new Error("Miruro returned no source data");
