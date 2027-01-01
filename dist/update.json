@@ -1,9 +1,9 @@
 {
-  "versionCode": 44,
-  "versionName": "2.2.20-experimental",
+  "versionCode": 45,
+  "versionName": "2.2.21-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.20-experimental/YahStream.apk",
-  "sha256": "2096ec2be37ace52533400b2ab6941be9599907704b77656e598a79c5bcafb63",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.21-experimental/YahStream.apk",
+  "sha256": "34b244c39d409a96ba9b33c60f7478b52a19eb3f1100c964c82412b5e1b7a782",
   "size": 3523150,
-  "notes": "Experimental build 2.2.20: Anime source lookup now picks the right TV entry and season on Miruro (JoJo season 1, Fire Force seasons 2 and 3, and other split or plain-numbered seasons) and retries short API rate limits. Fire TV and TV layouts skip automatic audio capture so the sound stays in sync."
+  "notes": "Experimental build 2.2.21: JoJo Steel Ball Run (season 6) now launches the right Miruro part and episode. Wrong-length Miruro streams are skipped, unaired episodes are hidden and explained, and the Play button follows the season you pick."
 }

@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-44}"
-VERSION_NAME="${VERSION_NAME:-2.2.20-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.20: Anime source lookup now picks the right TV entry and season on Miruro (JoJo season 1, Fire Force seasons 2 and 3, and other split or plain-numbered seasons) and retries short API rate limits. Fire TV and TV layouts skip automatic audio capture so the sound stays in sync.}"
+VERSION_CODE="${VERSION_CODE:-45}"
+VERSION_NAME="${VERSION_NAME:-2.2.21-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.21: JoJo Steel Ball Run (season 6) now launches the right Miruro part and episode. Wrong-length Miruro streams are skipped, unaired episodes are hidden and explained, and the Play button follows the season you pick.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.20-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.21-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

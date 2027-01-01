@@ -833,6 +833,9 @@ function rankSeasonHits(list, episode) {
       if (cnt === 1 && wantEp > 1) sc -= 60;
     }
     if (fmt === "TV" || fmt === "ONA" || fmt === "TV_SHORT") sc += 8;
+    // A staged part that has not started yet (4th-6th STAGE) must not come
+    // before the finished part that holds the requested episode.
+    if (String(r.status || "").toUpperCase() === "NOT_YET_RELEASED") sc -= 80;
     return sc;
   };
   return [...list].sort((a, b) => score(b) - score(a));
@@ -1041,7 +1044,8 @@ function airDiffDays(a, b) {
 /**
  * Find the site episode number that matches a TMDB episode by title and air
  * date. Sites often split one anime into separate "stage" entries with their
- * own numbering (Miruro's JoJo Steel Ball Run 2nd-3rd STAGE starts at episode 2),
+ * own numbering (Miruro's JoJo Steel Ball Run 2nd-3rd STAGE numbers episode 1
+ * as the season's episode 2),
  * so the raw number cannot be trusted. Returns null when nothing matches.
  */
 export function matchEpisodeNumber(episodes, wanted) {

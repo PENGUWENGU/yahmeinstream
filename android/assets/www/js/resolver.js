@@ -34,7 +34,7 @@ function seasonEpisodeMeta(seasonEpisodes, number) {
   const list = Array.isArray(seasonEpisodes) ? seasonEpisodes : [];
   const m = list.find((e) => Number(e.number) === Number(number));
   if (!m) return null;
-  return { number: Number(m.number), title: m.title || m.name || "", airDate: m.air_date || m.airDate || "" };
+  return { number: Number(m.number), title: m.title || m.name || "", airDate: m.air_date || m.airDate || "", aired: m.aired !== false };
 }
 
 function airDaysApart(a, b) {
@@ -340,6 +340,9 @@ async function probeStream(stream, timeoutMs = 4000, expectedSec = 0) {
             english,
           };
         }
+        if (stream.source === "miruro" && expectedSec > 0 && total > 0 && segs > 0) {
+          return { ok: true, ms: elapsed(), langs, english, durationSec: Math.round(total) };
+        }
       }
       return { ok: true, ms: elapsed(), langs, english };
     }
@@ -351,6 +354,24 @@ async function probeStream(stream, timeoutMs = 4000, expectedSec = 0) {
       return { ok: true, ms: elapsed(), langs, english };
     }
     const left = Math.max(1500, timeoutMs - elapsed());
+    if (stream.source === "miruro" && expectedSec > 0) {
+      // Read the episode length so a provider that points at an earlier or
+      // longer video (for example a whole stage) is not picked.
+      const vget = await timedHttpGet(variantUrl, "GET", stream.headers || {}, Math.min(6000, left + 2500));
+      if (vget && !vget.error && !vget.timeout) {
+        const vst = Number(vget.status) || 0;
+        const vbody = String(vget.body || "");
+        if (vst >= 200 && vst < 300 && /#EXTM3U/i.test(vbody)) {
+          let durationSec = 0;
+          if (/#EXT-X-ENDLIST/i.test(vbody)) {
+            const { total, segs } = playlistDuration(vbody);
+            if (total > 0 && segs > 0) durationSec = Math.round(total);
+          }
+          return { ok: true, ms: elapsed(), langs, english, durationSec };
+        }
+      }
+      // The playlist could not be read; use the normal quick check below.
+    }
     if (stream.backend) {
       // Backend streams can return a short promo or a different video. Read the
       // media playlist and check its full duration before trusting the stream.
@@ -447,6 +468,28 @@ async function probeSectionStreams(sec, expectedSec = 0) {
   batch.forEach((s, i) => {
     if (results[i]) s.probe = results[i];
   });
+  // Miruro: some providers list an earlier episode or a whole stage under a
+  // new episode (JoJo Steel Ball Run 2nd-3rd STAGE on Bee points to the 49-minute
+  // 1st STAGE video). Drop streams whose length cannot be this episode, but keep
+  // them when no stream matches, because TMDB runtimes can be off.
+  if (sec.id === "miruro" && expectedSec > 0) {
+    const fits = (d, ref) => d >= ref * 0.55 && d <= ref * 1.5;
+    const timed = streams.filter((s) => s.probe && s.probe.ok === true && Number(s.probe.durationSec) > 0);
+    const good = timed.filter((s) => fits(Number(s.probe.durationSec), expectedSec));
+    if (good.length && good.length < timed.length) {
+      for (const s of timed) {
+        if (fits(Number(s.probe.durationSec), expectedSec)) continue;
+        s.probe = { ...s.probe, ok: false, wrongDuration: true, short: Number(s.probe.durationSec) < expectedSec, durationSec: Number(s.probe.durationSec) };
+      }
+    } else if (!good.length && timed.length >= 3) {
+      const durs = timed.map((s) => Number(s.probe.durationSec)).sort((a, b) => a - b);
+      const median = durs[Math.floor(durs.length / 2)];
+      for (const s of timed) {
+        if (fits(Number(s.probe.durationSec), median)) continue;
+        s.probe = { ...s.probe, ok: false, wrongDuration: true, short: Number(s.probe.durationSec) < median, durationSec: Number(s.probe.durationSec) };
+      }
+    }
+  }
   // Remove streams that are provably a different video (wrong length).
   const wrongByProvider = new Map();
   const usable = [];
@@ -634,6 +677,10 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
             episodeNumber: reqEp,
             miruro: m,
           };
+        }
+
+        if (wantsTv && wanted && wanted.aired === false) {
+          return emptySection("miruro", "Miruro", `Episode ${reqEp} has not aired yet${wanted.airDate ? ` (airs ${wanted.airDate})` : ""}`);
         }
 
         // TMDB title: look for the main show entry and, for named seasons
