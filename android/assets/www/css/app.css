@@ -2492,3 +2492,29 @@ body.gate-open #app {
   .od-season-chips::-webkit-scrollbar { display: none; }
 }
 
+/* The taller picker modal renders cleaner without a blurred backdrop on some WebViews. */
+.modal-root.modal-noblur { -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+/* Play source picker: Auto (find it now) or only one site. */
+.source-pick-list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0 4px; }
+.source-pick {
+  display: flex; align-items: center; gap: 12px; width: 100%; padding: 11px 13px; border-radius: 14px;
+  background: var(--bg2); border: 1px solid var(--line); color: var(--text); font-family: var(--font); text-align: left;
+}
+.source-pick:hover, .source-pick:focus-visible { border-color: var(--accent); background: var(--surface); }
+.source-pick.is-auto { background: var(--accent-soft); border-color: var(--accent); }
+.source-pick.is-auto:hover, .source-pick.is-auto:focus-visible { background: var(--accent-soft); }
+.source-pick-ico {
+  width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; flex: none;
+  background: var(--surface); color: var(--accent);
+}
+.source-pick.is-auto .source-pick-ico { background: var(--accent); color: var(--accent-ink); }
+.source-pick-ico svg { width: 20px; height: 20px; }
+.source-pick-text { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.source-pick-text b { font-size: 15px; font-weight: 700; line-height: 1.25; color: var(--text); }
+.source-pick-text em { font-style: normal; font-size: 12.5px; line-height: 1.35; color: var(--muted); }
+.source-pick.is-auto .source-pick-text b { color: #fff; }
+.source-pick-chev { flex: none; width: 18px; height: 18px; color: var(--faint); display: grid; place-items: center; }
+.source-pick-chev svg { width: 16px; height: 16px; }
+
+

@@ -1272,3 +1272,16 @@ html.tv .grp-chip { min-height: calc(42 * var(--u)); padding: calc(8 * var(--u))
 html.tv .grp-chip svg { width: calc(16 * var(--u)); height: calc(16 * var(--u)); }
 html.tv .grp-new-field { margin: calc(4 * var(--u)) 0 calc(16 * var(--u)); }
 html.tv .grp-new-row { gap: calc(8 * var(--u)); }
+
+/* 2.2.24 source picker: Auto (find it now) or one site only. */
+html.tv .source-pick-list { gap: calc(9 * var(--u)); margin: calc(12 * var(--u)) 0 calc(4 * var(--u)); }
+html.tv .source-pick {
+  gap: calc(12 * var(--u)); padding: calc(10 * var(--u)) calc(13 * var(--u)); border-radius: calc(12 * var(--u)); border-width: calc(1 * var(--u));
+}
+html.tv .source-pick-ico { width: calc(42 * var(--u)); height: calc(42 * var(--u)); border-radius: calc(12 * var(--u)); }
+html.tv .source-pick-ico svg { width: calc(21 * var(--u)); height: calc(21 * var(--u)); }
+html.tv .source-pick-text { gap: calc(2 * var(--u)); }
+html.tv .source-pick-text b { font-size: calc(16 * var(--u)); }
+html.tv .source-pick-text em { font-size: calc(13 * var(--u)); }
+html.tv .source-pick-chev { width: calc(18 * var(--u)); height: calc(18 * var(--u)); }
+html.tv .source-pick-chev svg { width: calc(16 * var(--u)); height: calc(16 * var(--u)); }

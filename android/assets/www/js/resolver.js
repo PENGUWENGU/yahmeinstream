@@ -543,16 +543,20 @@ function miruroAudioPick(streams, want) {
  * Anime: all three sites when the title has a linked TMDB entry; otherwise only Miruro.
  * Movies and TV: MeowTV and Catflix only.
  */
-export function sourcePlan(item) {
+export function sourcePlan(item, pick = "") {
   const isAnime = !!item.isAnime || item.source === "miruro";
   const tmdbRef = item.source === "tmdb" ? { id: item.id, type: item.type } : item.fallbackTmdb || null;
   const order = isAnime ? animeOrder(store.settings.animeSourceFirst) : tvOrder(store.settings.tvSourceFirst);
-  return order.filter((id) => {
+  const allowed = (id) => {
     if (id === "miruro") return isAnime && store.settings.useMiruro !== false;
     if (id === "meowtv") return !!tmdbRef && store.settings.useMeowTV !== false;
     if (id === "catflix") return !!tmdbRef && store.settings.useCatflix !== false;
     return false;
-  });
+  };
+  // A manual pick searches only that site; Auto keeps the saved site order.
+  const want = pick && pick !== "auto" ? String(pick) : "";
+  if (want) return allowed(want) ? [want] : [];
+  return order.filter((id) => allowed(id));
 }
 
 /** Order streams inside a section by the user's audio preferences. English streams come first. */
@@ -600,14 +604,14 @@ export function mergeSubtitles(primary, sections) {
  * @param {"sub"|"dub"} [opts.audio]  Miruro track override
  * @param {(section:object)=>void} [opts.onSection]  called as each provider finishes
  */
-export async function resolveSources({ item, season = 1, episode = 1, miruroEpisode, audio, onSection, seasonEpisodes }) {
+export async function resolveSources({ item, season = 1, episode = 1, miruroEpisode, audio, onSection, seasonEpisodes, source = "auto" }) {
   const isAnime = !!item.isAnime || item.source === "miruro";
   const miruroAudio = audio || store.settings.miruroAudio || "sub";
   const mEpisode = miruroEpisode != null ? Number(miruroEpisode) : Number(episode);
   // TMDB ref for MeowTV / Catflix: the item itself, or a Miruro pick's linked TMDB show.
   const tmdbRef = item.source === "tmdb" ? { id: item.id, type: item.type } : item.fallbackTmdb || null;
   const tmdbSeason = item.source === "miruro" ? 1 : Number(season) || 1;
-  const order = sourcePlan(item);
+  const order = sourcePlan(item, source);
   if (!order.length) {
     return {
       item,
@@ -620,7 +624,8 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
       subtitles: [],
       skip: {},
       miruroAudio,
-      error: "No sources are turned on for this title. Turn a site back on in Settings > Sources.",
+      sourcePick: source,
+      error: source && source !== "auto" ? "That site is turned off or cannot search this title. Pick another source." : "No sources are turned on for this title. Turn a site back on in Settings > Sources.",
     };
   }
   const byId = {};
@@ -901,7 +906,7 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
     const m = byId.miruro;
     if (m && m.skip && (m.skip.intro || m.skip.outro)) skip = m.skip;
   }
-  return { item, season, episode, isAnime, sections, best, bestSection, subtitles, skip, miruroAudio, sdhOnly, sdhFallback };
+  return { item, season, episode, isAnime, sections, best, bestSection, subtitles, skip, miruroAudio, sdhOnly, sdhFallback, sourcePick: source || "auto" };
 }
 
 /** Index of a stream in the flat list of all sections, in section order. */

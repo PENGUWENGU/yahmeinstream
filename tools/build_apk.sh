@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-47}"
-VERSION_NAME="${VERSION_NAME:-2.2.23-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.23: new look for show and movie details. Poster and synopsis block, cleaner rating and year pills, a facts card, and section titles with an accent mark. Also includes the 2.2.22 subtitle fix for Miruro Sun streams.}"
+VERSION_CODE="${VERSION_CODE:-48}"
+VERSION_NAME="${VERSION_NAME:-2.2.24-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.24: pick a source before playback. Choose Find it now (Auto) to search all turned-on sites, or pick one site (Miruro, MeowTV, or Catflix) to search only that site. A manual pick also stays for the next episode.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.23-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.24-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

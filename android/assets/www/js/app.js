@@ -102,7 +102,9 @@ const state = {
 };
 let player = null;
 let renderToken = 0;
-let finding = { cancelled: false, item: null, season: 0, episode: 0, retry: null };
+let finding = { cancelled: false, item: null, season: 0, episode: 0, retry: null, source: "auto" };
+let pendingPlay = null;
+const SOURCE_NAMES = { miruro: "Miruro", meowtv: "MeowTV", catflix: "Catflix" };
 let detailReturn = null;
 let pendingRestore = null;
 let personSeq = 0;
@@ -1943,9 +1945,54 @@ function renderDetail() {
 
 function sourceLine(item) {
   const ids = sourcePlan({ ...item, source: "tmdb" });
-  const names = { miruro: "Miruro", meowtv: "MeowTV", catflix: "Catflix" };
+  const names = SOURCE_NAMES;
   if (!ids.length) return "No sites are turned on in Settings › Connections.";
   return `Sources checked in order: ${ids.map((id) => names[id]).join(" → ")}`;
+}
+
+/** Pick a source before search: Find it now (Auto), or search only one site. */
+function openSourcePicker({ item, season = 1, episode = 1, seasonName = "", startAt = 0, sources = [] }) {
+  const sched = Array.isArray(sources) && sources.length ? sources : sourcePlan(item);
+  if (!sched.length) {
+    startPlayback({ item, season, episode, startAt, source: "auto" });
+    return;
+  }
+  pendingPlay = { item, season, episode, startAt };
+  const names = SOURCE_NAMES;
+  const siteList = sched.map((id) => names[id] || id).join(", ");
+  const title = `${esc(item.title)}${item.type === "tv" ? ` · S${season} E${episode}${seasonName ? ` · ${esc(seasonName)}` : ""}` : ""}`;
+  const autoDesc = sched.length > 1 ? `Auto · checks ${siteList} and uses the first working stream.` : `Auto · checks ${siteList}.`;
+  const rows =
+    `<button type="button" class="source-pick is-auto" data-act="play-source" data-source="auto">` +
+      `<span class="source-pick-ico">${icon("search")}</span>` +
+      `<span class="source-pick-text"><b>Find it now</b><em>${esc(autoDesc)}</em></span>` +
+      `<span class="source-pick-chev">${icon("next")}</span>` +
+    `</button>` +
+    sched
+      .map((id) => {
+        const name = names[id] || id;
+        return (
+          `<button type="button" class="source-pick" data-act="play-source" data-source="${esc(id)}">` +
+            `<span class="source-pick-ico">${icon("layers")}</span>` +
+            `<span class="source-pick-text"><b>${esc(name)}</b><em>Search only ${esc(name)}</em></span>` +
+            `<span class="source-pick-chev">${icon("next")}</span>` +
+          `</button>`
+        );
+      })
+      .join("");
+  modal.open(
+    `<div class="kicker">Start playback</div><h2 class="modal-title">${title}</h2>` +
+      `<p class="modal-status">Pick a site to search only that site, or let YahStream find a working stream now.</p>` +
+      `<div class="source-pick-list">${rows}</div>` +
+      `<div class="modal-actions"><button type="button" class="btn" data-act="play-source-cancel">Cancel</button></div>`,
+    {
+      kind: "play-source",
+      focus: '[data-act="play-source"][data-source="auto"]',
+      onClose: () => {
+        pendingPlay = null;
+      },
+    }
+  );
 }
 
 function detailBack() {
@@ -1963,18 +2010,28 @@ function detailBack() {
 // Playback + finding modal
 // ---------------------------------------------------------------------------
 
-function openFinding(item, season, episode, seasonName = "") {
-  const f = { cancelled: false, item, season, episode, seasonName, retry: null };
+function openFinding(item, season, episode, seasonName = "", source = "auto") {
+  const pick = source && source !== "auto" ? String(source) : "auto";
+  const f = { cancelled: false, item, season, episode, seasonName, retry: null, source: pick };
   finding = f;
-  const sched = sourcePlan(item);
-  const names = { miruro: "Miruro", meowtv: "MeowTV", catflix: "Catflix" };
+  const sched = sourcePlan(item, pick);
+  const names = SOURCE_NAMES;
+  const manualName = pick !== "auto" ? names[pick] || pick : "";
   const rows = sched.length
     ? sched.map((id) => `<div class="find-row" data-find="${esc(id)}"><span class="find-dot"></span><span class="find-name">${names[id] || id}</span><span class="find-state">Searching…</span></div>`).join("")
     : "";
   modal.open(
     `<div class="kicker">Finding sources</div><h2 class="modal-title">${esc(item.title)}${item.type === "tv" ? ` · S${season} E${episode}${seasonName ? ` · ${esc(seasonName)}` : ""}` : ""}</h2>` +
       (rows ? `<div class="find-list" id="find-list">${rows}</div>` : "") +
-      `<p class="modal-status" id="find-note">${sched.length ? (item.isAnime ? `Asking the sites for a working ${store.settings.miruroAudio === "dub" ? "English dub" : "Sub"} stream.` : "Asking the sites for a working stream.") : "No sources are turned on for this title. Turn a site on in Settings › Connections."}</p>` +
+      `<p class="modal-status" id="find-note">${
+        sched.length
+          ? manualName
+            ? `Searching ${esc(manualName)} only for a working stream.`
+            : item.isAnime
+              ? `Asking the sites for a working ${store.settings.miruroAudio === "dub" ? "English dub" : "Sub"} stream.`
+              : "Asking the sites for a working stream."
+          : "No sources are turned on for this title. Turn a site on in Settings › Connections."
+      }</p>` +
       `<div class="modal-actions"><button type="button" class="btn" data-act="find-cancel">Cancel</button></div>`,
     { kind: "finding", focus: '[data-act="find-cancel"]' }
   );
@@ -1984,7 +2041,7 @@ function openFinding(item, season, episode, seasonName = "") {
 function updateFinding(sec) {
   if (!sec || !state.modal || state.modal.kind !== "finding") return;
   const row = document.querySelector(`#find-list [data-find="${sec.id}"]`);
-  const names = { miruro: "Miruro", meowtv: "MeowTV", catflix: "Catflix" };
+  const names = SOURCE_NAMES;
   if (row) {
     const stateEl = row.querySelector(".find-state");
     const n = (sec.streams || []).length;
@@ -2021,8 +2078,13 @@ function findSourceRows(sec) {
 
 function failFinding(result) {
   const item = finding.item;
-  const msg = (result && result.error) || "No working stream was found. The sites may be busy, or the title may not be on the sites that are turned on.";
-  finding.retry = () => startPlayback({ item, season: finding.season, episode: finding.episode, startAt: 0 });
+  const manualName = finding.source && finding.source !== "auto" ? SOURCE_NAMES[finding.source] || finding.source : "";
+  const msg =
+    (result && result.error) ||
+    (manualName
+      ? `${manualName} did not return a working stream for this ${item.type === "tv" ? "episode" : "title"}. Pick another source or use Find it now.`
+      : "No working stream was found. The sites may be busy, or the title may not be on the sites that are turned on.");
+  finding.retry = () => startPlayback({ item, season: finding.season, episode: finding.episode, startAt: 0, source: finding.source || "auto" });
   const seasonLabel = finding.seasonName ? ` · ${esc(finding.seasonName)}` : "";
   modal.open(
     `<div class="kicker">No stream yet</div><h2 class="modal-title">${esc(item.title)}${item.type === "tv" ? ` · S${finding.season} E${finding.episode}${seasonLabel}` : ""}</h2>` +
@@ -2034,14 +2096,14 @@ function failFinding(result) {
             return `<div class="find-site"><div class="find-row ${siteOk ? "ok" : "err"}"><span class="find-dot"></span><span class="find-name">${esc(s.name || s.id)}</span><span class="find-state">${esc(stateText)}</span></div>${findSourceRows(s)}</div>`;
           }).join("")}</div>`
         : "") +
-      `<p class="modal-status">Tips: try again in a moment, switch the first site in Settings › Connections, or pick another title.</p>` +
+      `<p class="modal-status">${manualName ? `Tips: try again in a moment, or pick another source. ${esc(manualName)} can be busy or may not have this title.` : "Tips: try again in a moment, pick one site, or switch the first site in Settings › Connections."}</p>` +
       (finding.seasonName ? `<p class="modal-status">The sites were also asked for “${esc(finding.seasonName)}” as its own show. Sources often list a named season separately, and may not have it yet.</p>` : "") +
-      `<div class="modal-actions"><button type="button" class="btn" data-act="find-cancel">Close</button><button type="button" class="btn primary" data-act="find-retry">${icon("refresh")} Try again</button></div>`,
+      `<div class="modal-actions"><button type="button" class="btn" data-act="find-cancel">Close</button><button type="button" class="btn" data-act="find-pick">Pick a source</button><button type="button" class="btn primary" data-act="find-retry">${icon("refresh")} Try again</button></div>`,
     { kind: "finding", focus: '[data-act="find-retry"]' }
   );
 }
 
-async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
+async function startPlayback({ item, season = 1, episode = 1, startAt = 0, source = null }) {
   if (!item) return;
   if (player && player.isOpen) return;
   const isTv = item.type === "tv";
@@ -2090,7 +2152,17 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
     });
     return;
   }
-  const myFinding = openFinding(playItem, sNum, eNum, seasonName);
+  // Pick one site (search only that site) or Auto to find a stream now.
+  let chosenSource = source;
+  if (chosenSource == null) {
+    const sched = sourcePlan(playItem);
+    if (sched.length > 1) {
+      openSourcePicker({ item: playItem, season: sNum, episode: eNum, seasonName, startAt, sources: sched });
+      return;
+    }
+    chosenSource = "auto";
+  }
+  const myFinding = openFinding(playItem, sNum, eNum, seasonName, chosenSource);
   let result;
   try {
     result = await resolveSources({
@@ -2099,6 +2171,7 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
       episode: eNum,
       miruroEpisode: eNum + seasonOffset(sNum),
       seasonEpisodes: episodesList,
+      source: chosenSource,
       onSection: (sec) => {
         if (finding === myFinding) updateFinding(sec);
       },
@@ -2120,6 +2193,7 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
     season: sNum,
     episode: eNum,
     result,
+    sourcePick: chosenSource,
     progressKey,
     startAt: Number(startAt) || 0,
     episodesList: airedEpisodes,
@@ -2162,7 +2236,7 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0 }) {
     }
     if (list.length && !airedList.length) throw new Error(`Season ${targetSeason} has not aired yet`);
     const seasonItem = { ...playItem, seasonName: isTv ? seasonNameAt(targetSeason, playItem.seasonName) : "" };
-    const r = await resolveSources({ item: seasonItem, season: targetSeason, episode: n, miruroEpisode: n + offset, seasonEpisodes: list });
+    const r = await resolveSources({ item: seasonItem, season: targetSeason, episode: n, miruroEpisode: n + offset, seasonEpisodes: list, source: chosenSource });
     if (!r.best) throw new Error(`No working source for episode ${n}`);
     const m = (airedList || list || []).find((e) => Number(e.number) === n) || {};
     const nsObj = nextSeasonAfter(targetSeason);
@@ -2267,6 +2341,7 @@ const modal = {
     modalRoot.innerHTML = `<div class="modal" role="dialog" aria-modal="true">${html}</div>`;
     modalRoot.hidden = false;
     modalRoot.classList.remove("hidden");
+    modalRoot.classList.toggle("modal-noblur", opts.kind === "play-source");
     document.body.classList.add("modal-open");
     modal._label(modalRoot, opts);
     syncAppLayers();
@@ -2280,6 +2355,7 @@ const modal = {
     modal._confirmOk = null;
     modalRoot.hidden = true;
     modalRoot.classList.add("hidden");
+    modalRoot.classList.remove("modal-noblur");
     modalRoot.innerHTML = "";
     document.body.classList.remove("modal-open");
     spatial.setScope(player && player.isOpen ? player.root : null);
@@ -2307,6 +2383,7 @@ const modal = {
       `<div class="modal-actions"><button type="button" class="btn" data-act="confirm-cancel">${esc(cancelLabel)}</button><button type="button" class="btn ${danger ? "danger" : "primary"}" data-act="confirm-ok">${esc(okLabel)}</button></div></div>`;
     modalRoot.hidden = false;
     modalRoot.classList.remove("hidden");
+    modalRoot.classList.remove("modal-noblur");
     document.body.classList.add("modal-open");
     syncAppLayers();
     spatial.setScope(modalRoot.querySelector(".modal"));
@@ -3057,6 +3134,21 @@ async function onModalClick(e) {
     modal._confirmOk = null;
     modal.close();
     if (typeof fn === "function") await fn();
+  } else if (act === "play-source") {
+    const choice = el.dataset.source || "auto";
+    const pick = pendingPlay;
+    pendingPlay = null;
+    modal.close();
+    if (pick) startPlayback({ ...pick, source: choice });
+  } else if (act === "play-source-cancel") {
+    pendingPlay = null;
+    modal.close();
+  } else if (act === "find-pick") {
+    const item = finding.item;
+    const season = finding.season;
+    const episode = finding.episode;
+    modal.close();
+    if (item) startPlayback({ item, season, episode, startAt: 0 });
   } else if (act === "find-cancel") {
     finding.cancelled = true;
     modal.close();

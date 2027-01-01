@@ -1,9 +1,9 @@
 {
-  "versionCode": 47,
-  "versionName": "2.2.23-experimental",
+  "versionCode": 48,
+  "versionName": "2.2.24-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.23-experimental/YahStream.apk",
-  "sha256": "e68b59e8d67fb21f35ae365678b4dfa59d7264a20d9f1f96d3ae1bdc88e7a539",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.24-experimental/YahStream.apk",
+  "sha256": "db22feaae58fc4d065ffc485358e414376f1b7a4a172304f428d884f0e545099",
   "size": 3527246,
-  "notes": "Experimental build 2.2.23: new look for show and movie details. Poster and synopsis block, cleaner rating and year pills, a facts card, and section titles with an accent mark. Also includes the 2.2.22 subtitle fix for Miruro Sun streams."
+  "notes": "Experimental build 2.2.24: pick a source before playback. Choose Find it now (Auto) to search all turned-on sites, or pick one site (Miruro, MeowTV, or Catflix) to search only that site. A manual pick also stays for the next episode."
 }
