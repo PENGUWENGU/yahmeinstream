@@ -648,19 +648,35 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
             m = null;
           }
         }
-        const seasonName = wantsTv ? seasonDisplayName(item.seasonName, season) : "";
+        const namedSeason = wantsTv ? seasonDisplayName(item.seasonName, season) : "";
+        const seasonNum = Number(season) || 1;
+        // Named seasons ("STONE OCEAN") and plain "Season 2" entries (Fire Force)
+        // are both separate Miruro shows. If a named lookup finds nothing, try
+        // the numbered name before falling back to the combined entry.
+        const seasonLabels = [];
+        if (namedSeason) seasonLabels.push(namedSeason);
+        if (wantsTv && seasonNum > 1 && !seasonLabels.includes(`Season ${seasonNum}`)) seasonLabels.push(`Season ${seasonNum}`);
+        const seasonKey = `${item.key || item.id}|${seasonLabels.join("|")}`;
         let seasonHits = [];
-        if (seasonName) {
-          const ck = `${item.key || item.id}|${seasonName}`;
-          const cached = seasonMiruroCache.get(ck);
+        if (seasonLabels.length) {
+          const cached = seasonMiruroCache.get(seasonKey);
           if (cached && Date.now() - cached.ts < 30 * 60 * 1000) seasonHits = cached.list || [];
           else {
-            try {
-              seasonHits = await findMiruroSeasonCandidates(item, seasonName, reqEp);
-              if (seasonHits.length) seasonMiruroCache.set(ck, { ts: Date.now(), list: seasonHits });
-            } catch {
-              seasonHits = [];
+            const merged = [];
+            const seenIds = new Set();
+            for (const label of seasonLabels) {
+              try {
+                const hits = await findMiruroSeasonCandidates(item, label, reqEp);
+                for (const h of hits || []) {
+                  if (!h || !h.id || seenIds.has(String(h.id))) continue;
+                  seenIds.add(String(h.id));
+                  merged.push(h);
+                }
+                if (merged.length) break;
+              } catch {}
             }
+            seasonHits = merged;
+            if (seasonHits.length) seasonMiruroCache.set(seasonKey, { ts: Date.now(), list: seasonHits });
           }
         }
 

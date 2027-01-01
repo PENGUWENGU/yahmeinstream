@@ -603,6 +603,9 @@ function sheetSubtitles(player) {
       },
     });
   }
+  if (isFireTv() || document.documentElement.classList.contains("tv")) {
+    b.note("Automatic audio sync is off on TV so the sound stays in line with the picture. Use Subtitle sync for a manual offset.");
+  }
   return b.done("Subtitles");
 }
 

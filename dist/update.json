@@ -1,9 +1,9 @@
 {
-  "versionCode": 43,
-  "versionName": "2.2.19-experimental",
+  "versionCode": 44,
+  "versionName": "2.2.20-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.19-experimental/YahStream.apk",
-  "sha256": "08abc50e5857f1dec9125a982fdc4813a855feeb3ba43a98134776e9524a938f",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.20-experimental/YahStream.apk",
+  "sha256": "2096ec2be37ace52533400b2ab6941be9599907704b77656e598a79c5bcafb63",
   "size": 3523150,
-  "notes": "Experimental build 2.2.19: Anime now uses the working Miruro API for search, episodes and streams, probes anime streams before playing, and falls back to MeowTV or Catflix when a stream fails."
+  "notes": "Experimental build 2.2.20: Anime source lookup now picks the right TV entry and season on Miruro (JoJo season 1, Fire Force seasons 2 and 3, and other split or plain-numbered seasons) and retries short API rate limits. Fire TV and TV layouts skip automatic audio capture so the sound stays in sync."
 }

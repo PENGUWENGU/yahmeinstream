@@ -386,7 +386,20 @@ const searchCache = new Map();
 async function apiJson(path, ttlMs = API_TTL_MS) {
   const hit = apiCache.get(path);
   if (hit && Date.now() - hit.ts < ttlMs) return hit.data;
-  const data = await httpJson(`${API_BASE}${path}`, { headers: API_HEADERS });
+  const url = `${API_BASE}${path}`;
+  let data;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      data = await httpJson(url, { headers: API_HEADERS });
+      break;
+    } catch (e) {
+      // The API briefly rate-limits (HTTP 429) or fails during a burst of
+      // lookups. Retry once after a short pause so the anime still resolves.
+      const transient = /HTTP (429|5\d\d)\b/.test(String((e && e.message) || e));
+      if (!transient || attempt >= 1) throw e;
+      await new Promise((r) => setTimeout(r, 700));
+    }
+  }
   if (apiCache.size > 300) apiCache.delete(apiCache.keys().next().value);
   apiCache.set(path, { ts: Date.now(), data });
   return data;
@@ -685,7 +698,7 @@ async function miruroSearchHtml(query) {
 }
 
 /** Pick the best Miruro search hit for one or more titles; null when unsure. */
-export function pickMiruroResult(results, titles) {
+export function pickMiruroResult(results, titles, opts = {}) {
   const norm = (s) =>
     String(s || "")
       .toLowerCase()
@@ -696,47 +709,51 @@ export function pickMiruroResult(results, titles) {
   const wanted = [...new Set(titles.map(norm).filter(Boolean))];
   if (!wanted.length) return null;
   const namesOf = (r) => [r.titleEnglish, r.titleRomaji, r.titleNative].map(norm).filter(Boolean);
-  // 1. exact title match
-  for (const r of results) {
-    if (!r.slug) continue;
-    if (namesOf(r).some((n) => wanted.includes(n))) return r;
-  }
-  // 2. one title starts with the other
-  for (const r of results) {
-    if (!r.slug) continue;
-    for (const n of namesOf(r)) {
-      for (const w of wanted) {
-        if (w.length >= 4 && (n.startsWith(w) || w.startsWith(n))) {
-          const shorter = Math.min(n.length, w.length);
-          const longer = Math.max(n.length, w.length);
-          if (shorter / longer >= 0.6) return r;
-        }
-      }
+  const type = String((opts && opts.type) || "").toLowerCase();
+  // A TV show can share its exact title with an OVA or film (JoJo's Bizarre
+  // Adventure), so the requested type must break title ties.
+  const formatScore = (r) => {
+    const fmt = String(r.format || "").toUpperCase();
+    if (type === "tv") {
+      if (fmt === "TV" || fmt === "ONA" || fmt === "TV_SHORT") return 14;
+      if (fmt === "OVA" || fmt === "MOVIE" || fmt === "SPECIAL") return -18;
+    } else if (type === "movie") {
+      if (fmt === "MOVIE") return 14;
+      if (fmt === "TV" || fmt === "ONA" || fmt === "TV_SHORT") return -12;
     }
-  }
-  // 3. strong word overlap (e.g. "Demon Slayer Kimetsu no Yaiba" vs "Kimetsu no Yaiba")
-  let best = null;
-  let bestScore = 0;
-  for (const r of results) {
-    if (!r.slug) continue;
+    return 0;
+  };
+  const hits = [];
+  for (const r of results || []) {
+    if (!r || !r.slug) continue;
+    let titleScore = 0;
     for (const n of namesOf(r)) {
       const nb = new Set(n.split(" "));
       for (const w of wanted) {
-        const wb = new Set(w.split(" "));
-        let inter = 0;
-        for (const t of wb) if (nb.has(t)) inter++;
-        const score = inter / Math.min(wb.size, nb.size || 1);
-        const union = wb.size + nb.size - inter;
-        const jaccard = inter / Math.max(union, 1);
-        const combined = score * 0.5 + jaccard * 0.5;
-        if (combined > bestScore) {
-          bestScore = combined;
-          best = r;
+        if (n === w) {
+          titleScore = Math.max(titleScore, 100);
+        } else if (w.length >= 4 && (n.startsWith(w) || w.startsWith(n))) {
+          const shorter = Math.min(n.length, w.length);
+          const longer = Math.max(n.length, w.length);
+          if (shorter / longer >= 0.6) titleScore = Math.max(titleScore, 70 + 20 * (shorter / longer));
+        } else {
+          const wb = new Set(w.split(" "));
+          let inter = 0;
+          for (const t of wb) if (nb.has(t)) inter++;
+          if (!inter) continue;
+          const overlap = inter / Math.min(wb.size, nb.size || 1);
+          const union = wb.size + nb.size - inter;
+          const jaccard = inter / Math.max(union, 1);
+          const combined = overlap * 0.5 + jaccard * 0.5;
+          if (combined >= 0.75) titleScore = Math.max(titleScore, 55 + 20 * combined);
         }
       }
     }
+    if (titleScore > 0) hits.push({ r, titleScore, score: titleScore + formatScore(r) });
   }
-  return bestScore >= 0.75 ? best : null;
+  if (!hits.length) return null;
+  hits.sort((a, b) => b.score - a.score || b.titleScore - a.titleScore);
+  return hits[0].r;
 }
 
 /** Find the Miruro entry for a TMDB item: TMDB id first, then title matching. */
@@ -764,7 +781,7 @@ export async function findMiruroForItem(item) {
           (item.type === "movie" && r.tmdbMovieId && r.tmdbMovieId === Number(item.id)))
     );
     if (hit) return hit;
-    const picked = pickMiruroResult(results, queries);
+    const picked = pickMiruroResult(results, queries, { type: item.type });
     if (picked && !seen.has(picked.id)) return picked;
     seen.add(q);
   }

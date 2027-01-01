@@ -7,6 +7,7 @@ import {
   toast,
   store,
   icon,
+  isFireTv,
   UPSCALER_MODES,
   SPATIAL_MODES,
   SUB_SIZE_STEPS,
@@ -1231,6 +1232,9 @@ export class Player {
   _maybeAutoSync(sub, attempt = 0) {
     if (!sub || !sub.file) return;
     if (store.settings.subAutoSync === false) return;
+    // Capturing the video's audio can leave the sound behind the picture on TV
+    // WebViews. Keep the direct sound path on TV; manual Sync and Subtitle delay still work.
+    if (isFireTv() || document.documentElement.classList.contains("tv")) return;
     if (attempt === 0 && this._autoSyncFor === sub.file) return;
     this._autoSyncFor = sub.file;
     if (this._autoSyncTimer) clearTimeout(this._autoSyncTimer);
