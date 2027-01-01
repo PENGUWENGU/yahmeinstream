@@ -536,6 +536,16 @@ async function miruroApiSources({ id, episode = 1, audio = "sub" }) {
     const rawStreams = Array.isArray(w.streams) ? w.streams : [];
     const playable = rawStreams.filter((st) => st && st.url && (st.type === "hls" || /\.m3u8(\?|$)/i.test(st.url)));
     const refHeaders = apiStreamHeaders(playable[0] || rawStreams[0] || {});
+    // Subtitle files are served by the provider CDN, not the site. Sun subtitle
+    // files reject the miruro.to referer that some stream mirrors carry (403),
+    // so use a provider referer when the watch payload has one (ultracloud.cc).
+    const subRefs = [];
+    for (const st of rawStreams) {
+      const ref = st && typeof st.referer === "string" ? st.referer.trim() : "";
+      if (ref && !subRefs.includes(ref)) subRefs.push(ref);
+    }
+    const subRef = subRefs.find((r) => !/^https?:\/\/([^/]+\.)?miruro\.[a-z]+/i.test(r)) || "";
+    const subHeaders = apiStreamHeaders({ referer: subRef || refHeaders.Referer });
     const caps = [];
     for (const s of Array.isArray(w.subtitles) ? w.subtitles : []) {
       if (!s || !s.file || !keepSubtitle(s)) continue;
@@ -545,7 +555,7 @@ async function miruroApiSources({ id, episode = 1, audio = "sub" }) {
         language: normLang(s.language) || normLang(s.label) || "en",
         provider: provLabel,
         sdh: s.sdh === true || isSdhLabel(s.label || "") || isSdhLabel(s.file || ""),
-        headers: { Referer: refHeaders.Referer },
+        headers: { ...subHeaders },
       };
       caps.push(cap);
       if (!subtitles.some((x) => x.file === cap.file)) subtitles.push({ ...cap });

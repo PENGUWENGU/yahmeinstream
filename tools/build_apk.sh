@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-45}"
-VERSION_NAME="${VERSION_NAME:-2.2.21-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.21: JoJo Steel Ball Run (season 6) now launches the right Miruro part and episode. Wrong-length Miruro streams are skipped, unaired episodes are hidden and explained, and the Play button follows the season you pick.}"
+VERSION_CODE="${VERSION_CODE:-46}"
+VERSION_NAME="${VERSION_NAME:-2.2.22-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.22: English subtitles load again for Miruro Sun streams, including JoJo Steel Ball Run episodes 2-12 (season 6). Also includes the 2.2.21 fixes: the right Miruro part and episode launch, wrong-length streams are skipped, unaired episodes are hidden and explained, and the Play button follows the season you pick.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.21-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.22-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

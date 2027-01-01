@@ -1,9 +1,9 @@
 {
-  "versionCode": 45,
-  "versionName": "2.2.21-experimental",
+  "versionCode": 46,
+  "versionName": "2.2.22-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.21-experimental/YahStream.apk",
-  "sha256": "34b244c39d409a96ba9b33c60f7478b52a19eb3f1100c964c82412b5e1b7a782",
-  "size": 3523150,
-  "notes": "Experimental build 2.2.21: JoJo Steel Ball Run (season 6) now launches the right Miruro part and episode. Wrong-length Miruro streams are skipped, unaired episodes are hidden and explained, and the Play button follows the season you pick."
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.22-experimental/YahStream.apk",
+  "sha256": "5ee8e4e1aec54a3a8e8a68ef4f912430e7b4c385e1415f2df3e52cdf4ddeb3cb",
+  "size": 3527246,
+  "notes": "Experimental build 2.2.22: English subtitles load again for Miruro Sun streams, including JoJo Steel Ball Run episodes 2-12 (season 6). Also includes the 2.2.21 fixes: the right Miruro part and episode launch, wrong-length streams are skipped, unaired episodes are hidden and explained, and the Play button follows the season you pick."
 }
