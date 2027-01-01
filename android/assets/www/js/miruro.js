@@ -402,8 +402,32 @@ function normalizeSearchItem(item, slugs) {
   };
 }
 
+// Cloudflare answers 403 to the app's requests when it wants a browser
+// challenge. Stop asking for a short while after that, so the other sources
+// (MeowTV, Catflix) are not kept waiting for 20+ failed searches.
+const MIRURO_BLOCK_COOLDOWN_MS = 60 * 1000;
+let miruroBlockedUntil = 0;
+
+function miruroBlockedError() {
+  return new Error("Miruro is not answering right now");
+}
+
+function noteMiruroFailure(e) {
+  if (/HTTP 403\b/.test(String((e && e.message) || e))) {
+    miruroBlockedUntil = Date.now() + MIRURO_BLOCK_COOLDOWN_MS;
+    return miruroBlockedError();
+  }
+  return e;
+}
+
 export async function miruroSearch(query) {
-  const html = await httpText(`${BASE}/search?q=${encodeURIComponent(query)}`, { headers: HEADERS });
+  if (Date.now() < miruroBlockedUntil) throw miruroBlockedError();
+  let html;
+  try {
+    html = await httpText(`${BASE}/search?q=${encodeURIComponent(query)}`, { headers: HEADERS });
+  } catch (e) {
+    throw noteMiruroFailure(e);
+  }
   const slugs = {};
   for (const m of html.matchAll(/href="\/info\/([A-Za-z0-9_-]+)\/([a-z0-9-]+)"/g)) slugs[m[1]] = m[2];
   const marker = '{type:"data",data:{mode:"anime",items:[';
@@ -487,11 +511,13 @@ export async function findMiruroForItem(item) {
     if (q && !queries.includes(q)) queries.push(q);
   }
   const seen = new Set();
+  let blockedErr = null;
   for (const q of queries) {
     let results;
     try {
       results = await miruroSearch(q);
-    } catch {
+    } catch (e) {
+      if (e && e.message === "Miruro is not answering right now") blockedErr = e;
       continue;
     }
     if (!results.length) continue;
@@ -507,6 +533,7 @@ export async function findMiruroForItem(item) {
     if (picked && !seen.has(picked.id)) return picked;
     seen.add(q);
   }
+  if (blockedErr) throw blockedErr;
   return null;
 }
 
@@ -623,8 +650,14 @@ export async function findMiruroForSeason(item, seasonName) {
 }
 
 async function fetchWatch(mediaId, slug, episode, audio) {
+  if (Date.now() < miruroBlockedUntil) throw miruroBlockedError();
   const url = `${BASE}/watch/${mediaId}/${slug}?ep=${episode}&audio=${audio}`;
-  const html = await httpText(url, { headers: HEADERS });
+  let html;
+  try {
+    html = await httpText(url, { headers: HEADERS });
+  } catch (e) {
+    throw noteMiruroFailure(e);
+  }
   return { url, html };
 }
 

@@ -148,6 +148,37 @@ final class TsAudio {
     return true;
   }
 
+  /**
+   * Some CDNs send a small PNG/WebP cover before the MPEG-TS packets
+   * (content-type image/png). Return the TS part, or null when the bytes
+   * are not an image-wrapped TS segment.
+   */
+  static byte[] unwrapImageTs(byte[] b) {
+    if (b == null || b.length < 188 * 4 + 16 || isTs(b)) return null;
+    int b0 = b[0] & 0xff;
+    int b1 = b.length > 1 ? b[1] & 0xff : 0;
+    boolean isPng = b0 == 0x89 && b1 == 0x50 && (b[2] & 0xff) == 0x4e && (b[3] & 0xff) == 0x47;
+    boolean isWebp = b.length > 11 && b0 == 0x52 && b1 == 0x49 && (b[2] & 0xff) == 0x46
+        && (b[3] & 0xff) == 0x46 && (b[8] & 0xff) == 0x57 && (b[9] & 0xff) == 0x45
+        && (b[10] & 0xff) == 0x42 && (b[11] & 0xff) == 0x50;
+    boolean isGif = b0 == 0x47 && b1 == 0x49 && (b[2] & 0xff) == 0x46;
+    boolean isJpeg = b0 == 0xff && b1 == 0xd8;
+    if (!isPng && !isWebp && !isGif && !isJpeg) return null;
+    int max = Math.min(b.length - 188 * 4, 64 * 1024);
+    for (int off = 8; off <= max; off++) {
+      if ((b[off] & 0xff) != 0x47) continue;
+      boolean ok = true;
+      for (int k = 1; k <= 4; k++) {
+        if ((b[off + 188 * k] & 0xff) != 0x47) {
+          ok = false;
+          break;
+        }
+      }
+      if (ok) return slice(b, off, b.length);
+    }
+    return null;
+  }
+
   private static int parsePatPmtPid(byte[] b) {
     for (int off = 0; off + 188 <= b.length; off += 188) {
       if ((b[off] & 0xff) != 0x47) return -1;

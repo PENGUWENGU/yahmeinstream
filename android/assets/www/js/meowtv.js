@@ -24,6 +24,7 @@ const API = "https://api.meowtv.ru";
 const SERVERS = [
   { id: "peak", label: "Peak", autoOk: true },
   { id: "dcloud", label: "Dcloud", autoOk: true },
+  { id: "tik", label: "TCloud", autoOk: true },
   { id: "english", label: "English", language: "en" },
   { id: "acme", label: "Acme", list: true },
 ];

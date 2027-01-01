@@ -1,9 +1,9 @@
 {
-  "versionCode": 41,
-  "versionName": "2.2.17-experimental",
+  "versionCode": 42,
+  "versionName": "2.2.18-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.17-experimental/YahStream.apk",
-  "sha256": "ae99ecfb621e3bcd4c021c4340991766eb293b9eb19ab98dc43a29ceb952ceed",
-  "size": 3473674,
-  "notes": "Experimental build 2.2.17: Fixes home screen D-pad navigation when scrolling up from the bottom rows, so the top menu bar no longer takes focus from the rows above, and scrolls the focused row below the full top bar."
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.18-experimental/YahStream.apk",
+  "sha256": "504d708b18f8f7bb2a1713bc44f887d8c00f014950009f35a5593c84d091a286",
+  "size": 3519054,
+  "notes": "Experimental build 2.2.18: Adds the current Catflix backend sources, adds the MeowTV TCloud server, rejects Catflix streams that play a preview clip or a different video, and makes blocked Miruro checks fail fast."
 }

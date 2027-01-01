@@ -83,6 +83,36 @@ export function isTs(buf) {
   return true;
 }
 
+/**
+ * Some CDNs send a small PNG/WebP cover before the MPEG-TS packets
+ * (content-type image/png). Return the TS part, or null when the bytes are
+ * not an image-wrapped TS segment.
+ */
+export function unwrapImageTs(input) {
+  const b = input instanceof Uint8Array ? input : new Uint8Array(input || 0);
+  if (b.length < 188 * 4 + 16 || isTs(b)) return null;
+  const isPng = b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47;
+  const isWebp =
+    b[0] === 0x52 && b[1] === 0x49 && b[2] === 0x46 && b[3] === 0x46 &&
+    b[8] === 0x57 && b[9] === 0x45 && b[10] === 0x42 && b[11] === 0x50;
+  const isGif = b[0] === 0x47 && b[1] === 0x49 && b[2] === 0x46;
+  const isJpeg = b[0] === 0xff && b[1] === 0xd8;
+  if (!isPng && !isWebp && !isGif && !isJpeg) return null;
+  const max = Math.min(b.length - 188 * 4, 64 * 1024);
+  for (let off = 8; off <= max; off++) {
+    if (b[off] !== 0x47) continue;
+    let ok = true;
+    for (let k = 1; k <= 4; k++) {
+      if (b[off + 188 * k] !== 0x47) {
+        ok = false;
+        break;
+      }
+    }
+    if (ok) return b.subarray(off);
+  }
+  return null;
+}
+
 function parsePatPmtPid(b) {
   for (let off = 0; off + 188 <= b.length; off += 188) {
     if (b[off] !== 0x47) return -1;

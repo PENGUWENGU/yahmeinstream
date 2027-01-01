@@ -13,7 +13,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { createHash, randomBytes } from "node:crypto";
-import { filterTs, isTs, tsAudioInfo } from "./ts_audio.mjs";
+import { filterTs, isTs, tsAudioInfo, unwrapImageTs } from "./ts_audio.mjs";
 
 const ROOT = path.resolve(import.meta.dir, "../android/assets/www");
 const DIST = path.resolve(import.meta.dir, "../dist");
@@ -121,8 +121,9 @@ async function streamAudioInfo(url, headers, pref) {
     const res = await fetch(segUrl, { headers: fetchHeaders(headers), redirect: "follow", signal: AbortSignal.timeout(30000) });
     if (!res.ok) return { kind: "none", tracks: [] };
     const buf = await readHead(res, PROBE_BYTES);
-    if (!isTs(buf)) return { kind: "none", tracks: [] };
-    const t = tsAudioInfo(buf, pref);
+    const tsBuf = unwrapImageTs(buf) || buf;
+    if (!isTs(tsBuf)) return { kind: "none", tracks: [] };
+    const t = tsAudioInfo(tsBuf, pref);
     if (!t) return { kind: "none", tracks: [] };
     return { kind: "ts", tracks: t.tracks, selected: t.selected, selectedIndex: t.selectedIndex };
   } catch {
@@ -535,6 +536,27 @@ async function handleHls(url, req) {
       });
     }
     const buf = await res.arrayBuffer();
+    // Some CDNs wrap the TS packets in an image (a tiny PNG/WebP cover plus
+    // the video packets). Strip the image part so hls.js gets plain TS.
+    const tsBytes = unwrapImageTs(new Uint8Array(buf));
+    if (tsBytes) {
+      if (set.audio && res.status < 400) {
+        let picked = null;
+        try {
+          picked = filterTs(tsBytes, set.audio);
+        } catch {}
+        if (picked) {
+          return new Response(picked, {
+            status: res.status,
+            headers: { "content-type": "video/mp2t", "cache-control": "no-store" },
+          });
+        }
+      }
+      return new Response(tsBytes, {
+        status: res.status,
+        headers: { "content-type": "video/mp2t", "cache-control": "no-store" },
+      });
+    }
     // Multi-audio MPEG-TS: keep only the audio track for the wanted language.
     const wantAudio = set.audio && res.status < 400;
     if (wantAudio) {

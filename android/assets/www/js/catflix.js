@@ -17,6 +17,12 @@
 //
 // catflixSources() also returns a provider list with the state of every source
 // (ok, stream count, or error) so the Sources sheet can color each source.
+//
+// Backend sources: the current site also lists sources from
+// https://edge.catflix.mov (Siamese, Pixiebob, Chausie, Peterbald, Bombay,
+// Singapura, Cymric, Nova). That API needs a Cap verification pass. The site's
+// Cap solver is bundled in catflix_next/ (cap.js and its wasm files); it runs
+// through the app proxy, and then /sources and /sources/<name> give HLS streams.
 import { httpRequest } from "./api.js";
 
 // ---------------------------------------------------------------------------
@@ -111,6 +117,251 @@ function catflixUserAgent() {
       ? navigator.userAgent
       : "";
   return /Android/i.test(nav) ? nav : CATFLIX_FALLBACK_UA;
+}
+
+// ---------------------------------------------------------------------------
+// Catflix backend sources (edge.catflix.mov).
+//
+// The current Catflix site gets its source list from edge.catflix.mov. That
+// API needs an x-cap-pass token, which the site's Cap proof-of-work solver
+// makes. The solver and its wasm files are bundled in catflix_next/. Each
+// listed source answers /sources/<name>?tmdb=...&type=... with HLS streams.
+// ---------------------------------------------------------------------------
+
+const SOURCES_API = "https://edge.catflix.mov";
+const CAP_SITE_KEY = "bf90841f73";
+const BACKEND_PREFIX = "backend:";
+const BACKEND_LIST_TIMEOUT_MS = 15000;
+const BACKEND_SOURCE_TIMEOUT_MS = 8000;
+const CAP_CACHE_MARGIN_MS = 60 * 1000;
+const CAP_SOLVE_TIMEOUT_MS = 20000;
+const BACKEND_LIST_TTL_MS = 10 * 60 * 1000;
+
+let capScriptPromise = null;
+let capPassCache = null;
+let capSolvePromise = null;
+let backendListCache = null;
+
+function capAssetUrl(name) {
+  return new URL(`../catflix_next/${name}`, import.meta.url).href;
+}
+
+function plainHeaders(h) {
+  const out = {};
+  if (!h) return out;
+  try {
+    if (typeof Headers !== "undefined" && h instanceof Headers) h.forEach((v, k) => (out[k] = v));
+    else if (Array.isArray(h)) for (const [k, v] of h) out[k] = v;
+    else Object.assign(out, h);
+  } catch {}
+  return out;
+}
+
+function catflixSiteHeaders() {
+  return {
+    "user-agent": catflixUserAgent(),
+    origin: "https://catflix.mov",
+    referer: "https://catflix.mov/",
+  };
+}
+
+// Cap solver requests go through the app proxy too (the API has no CORS for
+// the app origin). The solver wants a fetch-like response.
+async function capProxyFetch(url, init = {}) {
+  const data = await httpRequest({
+    url: String(url),
+    method: (init && init.method) || "GET",
+    headers: { ...catflixSiteHeaders(), ...plainHeaders(init && init.headers) },
+    body: init && init.body != null ? String(init.body) : undefined,
+  });
+  const text = String(data && data.body != null ? data.body : "");
+  const status = Number(data && data.status) || 0;
+  return {
+    ok: status >= 200 && status < 300,
+    status,
+    headers: (data && data.headers) || {},
+    text: async () => text,
+    json: async () => JSON.parse(text || "null"),
+  };
+}
+
+function loadCapScript() {
+  if (typeof window !== "undefined" && typeof window.Cap === "function") return Promise.resolve(window.Cap);
+  if (capScriptPromise) return capScriptPromise;
+  capScriptPromise = new Promise((resolve, reject) => {
+    try {
+      window.CAP_CUSTOM_WASM_URL = capAssetUrl("cap-sha.wasm");
+      window.CAP_CUSTOM_HASHWX_URL = capAssetUrl("cap-hashwx.wasm");
+      window.CAP_PAKO_URL = capAssetUrl("cap-pako.js");
+      window.CAP_DISABLE_WIDGET_REF = true;
+      window.CAP_DISABLE_HAPTICS = true;
+      window.CAP_SILENT = true;
+      window.CAP_CUSTOM_FETCH = capProxyFetch;
+    } catch {}
+    const s = document.createElement("script");
+    s.src = capAssetUrl("cap.js");
+    s.async = true;
+    s.onload = () => (typeof window.Cap === "function" ? resolve(window.Cap) : reject(new Error("verification library is missing")));
+    s.onerror = () => reject(new Error("verification library did not load"));
+    document.head.appendChild(s);
+  }).catch((e) => {
+    capScriptPromise = null;
+    throw e;
+  });
+  return capScriptPromise;
+}
+
+async function solveCapPass() {
+  const Cap = await loadCapScript();
+  const cap = new Cap({ apiEndpoint: `${SOURCES_API}/cap/${CAP_SITE_KEY}/` });
+  let timer = 0;
+  let solved;
+  try {
+    solved = await Promise.race([
+      cap.solve(),
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("verification timed out")), CAP_SOLVE_TIMEOUT_MS);
+      }),
+    ]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+  const token = solved && solved.token;
+  if (typeof token !== "string" || !token) throw new Error("verification failed");
+  const data = await httpRequest({
+    url: `${SOURCES_API}/cap/pass`,
+    method: "POST",
+    headers: { "content-type": "application/json", ...catflixSiteHeaders() },
+    body: JSON.stringify({ token }),
+  });
+  let body = null;
+  try {
+    body = JSON.parse(data.body);
+  } catch {}
+  if (!(data.status >= 200 && data.status < 300) || !body || typeof body.pass !== "string") {
+    throw new Error(`verification failed (HTTP ${data.status})`);
+  }
+  const ttl = Number(body.ttl) > 0 ? Number(body.ttl) : 120;
+  capPassCache = { value: body.pass, until: Date.now() + ttl * 1000 };
+  return body.pass;
+}
+
+async function getCapPass(force = false) {
+  if (!force && capPassCache && capPassCache.until - CAP_CACHE_MARGIN_MS > Date.now()) return capPassCache.value;
+  if (!capSolvePromise) {
+    capSolvePromise = solveCapPass().finally(() => {
+      capSolvePromise = null;
+    });
+  }
+  return capSolvePromise;
+}
+
+async function capRequest(path, force = false) {
+  const call = (pass) =>
+    httpRequest({
+      url: `${SOURCES_API}${path}`,
+      method: "GET",
+      headers: { "x-cap-pass": pass, accept: "application/json", ...catflixSiteHeaders() },
+    });
+  let data = await call(await getCapPass(force));
+  if (data && data.status === 401) {
+    // The pass may have expired early: ask once for a new one.
+    capPassCache = null;
+    data = await call(await getCapPass(true));
+  }
+  return data;
+}
+
+function backendDisplayName(name) {
+  const s = String(name || "");
+  return s ? s.charAt(0).toUpperCase() + s.slice(1) : "Catflix";
+}
+
+async function backendSourcesList() {
+  if (backendListCache && Date.now() - backendListCache.at < BACKEND_LIST_TTL_MS) return backendListCache.list;
+  const data = await capRequest("/sources");
+  if (!(data.status >= 200 && data.status < 300)) throw new Error(`source list answered ${data.status}`);
+  let body = null;
+  try {
+    body = JSON.parse(data.body);
+  } catch {}
+  const list = (Array.isArray(body && body.sources) ? body.sources : [])
+    .filter((s) => s && typeof s.name === "string" && /^[A-Za-z0-9_-]{1,40}$/.test(s.name))
+    .map((s) => ({
+      name: s.name,
+      group: typeof s.group === "string" ? s.group : "",
+      display: backendDisplayName(s.name),
+    }));
+  if (!list.length) throw new Error("source list is empty");
+  backendListCache = { at: Date.now(), list };
+  return list;
+}
+
+function backendSourcePath(name, media) {
+  const q = new URLSearchParams({ tmdb: String(media.tmdbId) });
+  if (media.type === "show") {
+    q.set("type", "tv");
+    q.set("season", String(media.season.number));
+    q.set("episode", String(media.episode.number));
+  } else {
+    q.set("type", "movie");
+  }
+  return `/sources/${encodeURIComponent(name)}?${q.toString()}`;
+}
+
+async function backendSourceStreams(src, media) {
+  const data = await capRequest(backendSourcePath(src.name, media));
+  // 404 = this source does not carry this title; that is not an error.
+  if (data.status === 404) return [];
+  if (!(data.status >= 200 && data.status < 300)) throw new Error(`answered ${data.status}`);
+  let body = null;
+  try {
+    body = JSON.parse(data.body);
+  } catch {
+    throw new Error("sent a bad answer");
+  }
+  const out = [];
+  for (const st of Array.isArray(body && body.streams) ? body.streams : []) {
+    if (!st || st.kind !== "hls" || typeof st.url !== "string") continue;
+    let url = "";
+    try {
+      const u = new URL(st.url, `${SOURCES_API}/`);
+      if (u.protocol !== "http:" && u.protocol !== "https:") continue;
+      url = u.href;
+    } catch {
+      continue;
+    }
+    out.push({ type: "hls", playlist: url, captions: [] });
+  }
+  return out;
+}
+
+async function runBackendSources(media) {
+  const out = [];
+  const seen = new Set();
+  const providers = [];
+  const listed = await scrapeWithTimeout(() => backendSourcesList(), BACKEND_LIST_TIMEOUT_MS);
+  if (!listed.ok) return { streams: out, providers, error: cleanError(listed.error) };
+  const results = await Promise.all(
+    listed.res.map((src) =>
+      scrapeWithTimeout(() => backendSourceStreams(src, media), BACKEND_SOURCE_TIMEOUT_MS).then((r) => ({ src, ...r }))
+    )
+  );
+  for (const r of results) {
+    if (!r.ok || !Array.isArray(r.res) || !r.res.length) continue;
+    const before = out.length;
+    addStreams({ stream: r.res }, r.src.display, out, seen);
+    if (out.length === before) continue;
+    // Mark these so the resolver checks their full duration against the title.
+    for (let i = before; i < out.length; i++) out[i].backend = true;
+    providers.push({
+      id: `${BACKEND_PREFIX}${r.src.name}`,
+      name: r.src.display,
+      ok: true,
+      count: out.length - before,
+    });
+  }
+  return { streams: out, providers, error: "" };
 }
 
 // The app only needs English subtitles.
@@ -512,11 +763,29 @@ export async function catflixSources({ type, tmdb, season, episode, title, year,
   let result = { streams: [], errors: [], providers: [] };
   let engineError = "";
 
+  // Ask the new backend source API at the same time as the old engine.
+  const backendPromise = runBackendSources(media).catch((e) => ({
+    streams: [],
+    providers: [],
+    error: cleanError(String((e && e.message) || e || "failed")),
+  }));
+
   try {
     const engine = await loadNewEngine();
     result = await runNewEngine(engine, media);
   } catch (e) {
     engineError = String((e && e.message) || e || "failed");
+  }
+
+  const backend = await backendPromise;
+  if (backend.streams.length) {
+    const have = new Set(result.streams.map((s) => s.url));
+    for (const st of backend.streams) {
+      if (have.has(st.url)) continue;
+      have.add(st.url);
+      result.streams.push(st);
+    }
+    result.providers = [...(result.providers || []), ...backend.providers];
   }
 
   // Keep a fallback path: if the current engine failed or found nothing, ask
@@ -530,7 +799,12 @@ export async function catflixSources({ type, tmdb, season, episode, title, year,
         { id: "aphrodite-legacy", name: "Aphrodite (legacy)", ok: true, count: old.streams.length },
       ];
     } else {
-      result.errors = [...(result.errors || []), ...old.errors, ...(engineError ? [cleanError(engineError)] : [])];
+      result.errors = [
+        ...(result.errors || []),
+        ...old.errors,
+        ...(backend.error ? [backend.error] : []),
+        ...(engineError ? [cleanError(engineError)] : []),
+      ];
     }
   }
 

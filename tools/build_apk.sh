@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-41}"
-VERSION_NAME="${VERSION_NAME:-2.2.17-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.17: Fixes home screen D-pad navigation when scrolling up from the bottom rows, so the top menu bar no longer takes focus from the rows above, and scrolls the focused row below the full top bar.}"
+VERSION_CODE="${VERSION_CODE:-42}"
+VERSION_NAME="${VERSION_NAME:-2.2.18-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.18: Adds the current Catflix backend sources, adds the MeowTV TCloud server, rejects Catflix streams that play a preview clip or a different video, and makes blocked Miruro checks fail fast.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.17-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.18-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

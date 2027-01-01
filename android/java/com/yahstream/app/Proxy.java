@@ -256,7 +256,7 @@ final class Proxy {
       String sniffedText = null;
       boolean sniffedEof = false;
       if (!looksM3u8 && is != null && status < 400
-          && (ct.isEmpty() || ct.startsWith("text/plain") || ct.contains("octet-stream"))) {
+          && (ct.startsWith("image/") || ct.isEmpty() || ct.startsWith("text/plain") || ct.contains("octet-stream"))) {
         sniffed = readUpTo(is, SNIFF_BYTES);
         sniffedEof = sniffed.length < SNIFF_BYTES;
         String peek = new String(sniffed, 0, Math.min(sniffed.length, 16), StandardCharsets.UTF_8);
@@ -310,6 +310,8 @@ final class Proxy {
           isClosed(is);
           is = null;
         }
+        byte[] innerTs = TsAudio.unwrapImageTs(bytes);
+        if (innerTs != null) bytes = innerTs;
         byte[] picked = null;
         try {
           picked = TsAudio.filter(bytes, audioPref);
@@ -318,7 +320,7 @@ final class Proxy {
         }
         byte[] body = picked != null ? picked : bytes;
         String outCt;
-        if (picked != null) outCt = "video/mp2t";
+        if (picked != null || innerTs != null) outCt = "video/mp2t";
         else outCt = conn.getContentType() == null ? "application/octet-stream" : conn.getContentType();
         started = true;
         writeHead(rawOut, status, outCt, body.length, "Cache-Control: no-store\r\n");
@@ -344,10 +346,22 @@ final class Proxy {
       }
       String outCt = conn.getContentType() == null ? "application/octet-stream" : conn.getContentType();
       started = true;
-      long outLen = contentLength;
-      if (sniffed != null && sniffedEof && outLen < 0) outLen = sniffed.length;
-      writeHead(rawOut, status, outCt, outLen, extra.toString());
-      if (sniffed != null && sniffed.length > 0) rawOut.write(sniffed);
+      int unwrapOff = -1;
+      if (sniffed != null && sniffed.length > 0) {
+        byte[] inner = TsAudio.unwrapImageTs(sniffed);
+        if (inner != null) unwrapOff = sniffed.length - inner.length;
+      }
+      if (unwrapOff > 0) {
+        // Image-wrapped TS: drop the image cover and send plain TS.
+        long outLen = sniffedEof ? sniffed.length - unwrapOff : -1;
+        writeHead(rawOut, 200, "video/mp2t", outLen, "Cache-Control: no-store\r\n");
+        rawOut.write(sniffed, unwrapOff, sniffed.length - unwrapOff);
+      } else {
+        long outLen = contentLength;
+        if (sniffed != null && sniffedEof && outLen < 0) outLen = sniffed.length;
+        writeHead(rawOut, status, outCt, outLen, extra.toString());
+        if (sniffed != null && sniffed.length > 0) rawOut.write(sniffed);
+      }
       if (is != null) {
         byte[] buf = new byte[64 * 1024];
         int n;
@@ -401,6 +415,8 @@ final class Proxy {
           if (text.startsWith("\uFEFF")) text = text.substring(1);
           if (!text.trim().startsWith("#EXTM3U")) {
             // The URL was a media segment (not a playlist).
+            byte[] inner = TsAudio.unwrapImageTs(data);
+            if (inner != null) data = inner;
             if (hop == 0 && TsAudio.isTs(data)) return tsInfoJson(data, pref);
             break;
           }
@@ -445,6 +461,8 @@ final class Proxy {
               // The PAT/PMT repeat many times per second: the start of the first segment is enough.
               byte[] seg = sis == null ? new byte[0] : readUpTo(sis, 256 * 1024);
               isClosed(sis);
+              byte[] segInner = TsAudio.unwrapImageTs(seg);
+              if (segInner != null) seg = segInner;
               if (TsAudio.isTs(seg)) return tsInfoJson(seg, pref);
             }
           } finally {

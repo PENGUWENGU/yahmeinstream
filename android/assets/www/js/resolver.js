@@ -10,6 +10,7 @@ import { meowtvSources, introdbSegments } from "./meowtv.js";
 import { catflixSources } from "./catflix.js";
 import { isSdhSubtitle, pickAnimeSubtitles } from "./subtitles.js";
 import { httpRequest } from "./api.js";
+import { tmdb } from "./tmdb.js";
 
 function emptySection(id, name, error, extra = {}) {
   return { id, name, ok: false, error: error || "No sources", streams: [], subtitles: [], episodes: [], skip: {}, ...extra };
@@ -191,7 +192,93 @@ async function checkHlsVariant(variantUrl, headers, ms) {
   return { ok: false, status: st };
 }
 
-async function probeStream(stream, timeoutMs = 4000) {
+/** Total duration from the #EXTINF lines of a media playlist. */
+function playlistDuration(body) {
+  let total = 0;
+  let segs = 0;
+  for (const line of String(body || "").split(/\r?\n/)) {
+    const m = /^#EXTINF:\s*([\d.]+)/i.exec(line);
+    if (m) {
+      total += Number(m[1]) || 0;
+      segs++;
+    }
+  }
+  return { total, segs };
+}
+
+/**
+ * "short" or "long" when a playlist length cannot be the requested title.
+ * Movies and episodes are never under a minute. Backend Catflix streams also
+ * check against the known runtime: the backend sometimes returns an ad/promo
+ * or another full video (for example a different film) instead of the title.
+ * The runtime must be close to the expected one so a wrong full-length video
+ * is rejected too.
+ */
+function wrongDuration(total, segs, stream, expectedSec) {
+  if (!(total > 0) || !(segs > 0)) return "";
+  if (total < 45) return "short";
+  if (!(stream && stream.backend)) return "";
+  if (expectedSec > 0) {
+    if (total < expectedSec * 0.9) return "short";
+    if (total > expectedSec * 1.06) return "long";
+  } else if (total < 300) {
+    return "short";
+  }
+  return "";
+}
+
+const runtimeCache = new Map();
+
+function withTimeout(promise, ms) {
+  let timer = 0;
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("timeout")), ms);
+    }),
+  ]).finally(() => {
+    if (timer) clearTimeout(timer);
+  });
+}
+
+/** Expected runtime in seconds for this title/episode; 0 when unknown. */
+async function expectedRuntimeSec({ type, id, season, episode, runtime, seasonEpisodes }) {
+  const isTv = type === "tv";
+  const epNum = Number(episode) || 1;
+  let mins = 0;
+  if (isTv) {
+    const ep = (Array.isArray(seasonEpisodes) ? seasonEpisodes : []).find((e) => Number(e.number) === epNum);
+    mins = Number(ep && ep.runtime) || 0;
+  }
+  if (!mins) mins = Number(runtime) || 0;
+  if (mins > 0) return mins * 60;
+  if (!id) return 0;
+  const key = `${type}:${id}:${isTv ? `${Number(season) || 1}:${epNum}` : ""}`;
+  const hit = runtimeCache.get(key);
+  if (hit && Date.now() - hit.ts < 30 * 60 * 1000) return hit.sec;
+  let sec = 0;
+  try {
+    if (isTv) {
+      try {
+        const sd = await withTimeout(tmdb.season(id, Number(season) || 1), 4000);
+        const ep = ((sd && sd.episodes) || []).find((e) => Number(e.episode_number) === epNum);
+        if (ep && Number(ep.runtime) > 0) sec = Number(ep.runtime) * 60;
+      } catch {}
+      if (!sec) {
+        const d = await withTimeout(tmdb.detail("tv", id), 4000);
+        const m = Array.isArray(d && d.episode_run_time) ? Number(d.episode_run_time[0]) || 0 : 0;
+        if (m > 0) sec = m * 60;
+      }
+    } else {
+      const d = await withTimeout(tmdb.detail("movie", id), 4000);
+      if (d && Number(d.runtime) > 0) sec = Number(d.runtime) * 60;
+    }
+  } catch {}
+  runtimeCache.set(key, { ts: Date.now(), sec });
+  return sec;
+}
+
+async function probeStream(stream, timeoutMs = 4000, expectedSec = 0) {
   if (!stream || !stream.url) return null;
   const isHls = stream.kind === "hls" || /\.m3u8(\?|$)/i.test(stream.url);
   if (!isHls) {
@@ -236,19 +323,65 @@ async function probeStream(stream, timeoutMs = 4000) {
     const langs = manifestAudioLangs(body);
     const english = langs.length ? langs.includes("en") : null;
     const variantUri = firstVariantUri(body);
-    if (variantUri) {
-      const base = data.finalUrl || stream.url;
-      let variantUrl = variantUri;
-      try {
-        variantUrl = new URL(variantUri, base).toString();
-      } catch {
-        return { ok: true, ms: elapsed(), langs, english };
+    if (!variantUri) {
+      // A complete VOD playlist whose length does not match this title is a
+      // preview/ad clip, not the requested movie or episode.
+      if (/#EXT-X-ENDLIST/i.test(body)) {
+        const { total, segs } = playlistDuration(body);
+        const wrong = wrongDuration(total, segs, stream, expectedSec);
+        if (wrong) {
+          return {
+            ok: false,
+            ms: elapsed(),
+            wrongDuration: true,
+            short: total < 300,
+            durationSec: Math.round(total),
+            langs,
+            english,
+          };
+        }
       }
-      const left = Math.max(1500, timeoutMs - elapsed());
-      const check = await checkHlsVariant(variantUrl, stream.headers || {}, Math.min(2500, left));
-      if (!check.ok) {
-        return { ok: false, ms: elapsed(), variant: true, status: check.status || 0, timeout: !!check.timeout, langs, english };
+      return { ok: true, ms: elapsed(), langs, english };
+    }
+    const base = data.finalUrl || stream.url;
+    let variantUrl = variantUri;
+    try {
+      variantUrl = new URL(variantUri, base).toString();
+    } catch {
+      return { ok: true, ms: elapsed(), langs, english };
+    }
+    const left = Math.max(1500, timeoutMs - elapsed());
+    if (stream.backend) {
+      // Backend streams can return a short promo or a different video. Read the
+      // media playlist and check its full duration before trusting the stream.
+      const vget = await timedHttpGet(variantUrl, "GET", stream.headers || {}, Math.min(6000, left + 2500));
+      if (!vget || vget.error || vget.timeout) {
+        return { ok: false, ms: elapsed(), variant: true, timeout: !!(vget && vget.timeout), langs, english };
       }
+      const vst = Number(vget.status) || 0;
+      if (!(vst >= 200 && vst < 300)) return { ok: false, ms: elapsed(), variant: true, status: vst, langs, english };
+      const vbody = String(vget.body || "");
+      if (!/#EXTM3U/i.test(vbody)) return { ok: false, ms: elapsed(), variant: true, status: vst, langs, english };
+      if (/#EXT-X-ENDLIST/i.test(vbody)) {
+        const { total, segs } = playlistDuration(vbody);
+        const wrong = wrongDuration(total, segs, stream, expectedSec);
+        if (wrong) {
+          return {
+            ok: false,
+            ms: elapsed(),
+            wrongDuration: true,
+            short: total < 300,
+            durationSec: Math.round(total),
+            langs,
+            english,
+          };
+        }
+      }
+      return { ok: true, ms: elapsed(), langs, english };
+    }
+    const check = await checkHlsVariant(variantUrl, stream.headers || {}, Math.min(2500, left));
+    if (!check.ok) {
+      return { ok: false, ms: elapsed(), variant: true, status: check.status || 0, timeout: !!check.timeout, langs, english };
     }
     return { ok: true, ms: elapsed(), langs, english };
   } catch {
@@ -288,6 +421,8 @@ function applyProviderHealth(sec) {
     if (!p.error) {
       const first = list.find((s) => s.probe);
       if (!list.length && wasOk) p.error = "No English audio";
+      else if (first && first.probe && first.probe.wrongDuration) p.error = first.probe.short ? "Plays a short preview clip" : "Plays a different video";
+      else if (first && first.probe && first.probe.short) p.error = "Plays a short preview clip";
       else if (first && first.probe && first.probe.variant) {
         p.error = first.probe.timeout ? "Video stream was too slow" : first.probe.status ? `Video stream answered ${first.probe.status}` : "Video stream is offline";
       } else if (first && first.probe && first.probe.status) p.error = `Stream answered ${first.probe.status}`;
@@ -299,21 +434,44 @@ function applyProviderHealth(sec) {
 }
 
 /** Probe streams of a section: mark health/latency and drop proven non-English audio. */
-async function probeSectionStreams(sec) {
+async function probeSectionStreams(sec, expectedSec = 0) {
   const streams = sec.streams || [];
   if (!streams.length) {
     applyProviderHealth(sec);
     return;
   }
   const batch = streams.slice(0, 16);
-  const results = await Promise.all(batch.map((s) => probeStream(s).catch(() => null)));
+  const results = await Promise.all(
+    batch.map((s) => probeStream(s, s.backend ? 7000 : 4000, expectedSec).catch(() => null))
+  );
   batch.forEach((s, i) => {
     if (results[i]) s.probe = results[i];
   });
-  const kept = streams.filter((s) => !(s.probe && s.probe.ok && s.probe.english === false));
+  // Remove streams that are provably a different video (wrong length).
+  const wrongByProvider = new Map();
+  const usable = [];
+  for (const s of streams) {
+    const p = s.probe;
+    if (p && p.wrongDuration) {
+      const name = s.provider || "";
+      if (!wrongByProvider.has(name)) wrongByProvider.set(name, p);
+      continue;
+    }
+    usable.push(s);
+  }
+  const kept = usable.filter((s) => !(s.probe && s.probe.ok && s.probe.english === false));
   // If every stream proved non-English, keep them all; the sorter puts them last.
-  if (kept.length) sec.streams = kept;
+  sec.streams = kept.length ? kept : usable;
   applyProviderHealth(sec);
+  // A provider whose only streams were wrong stays listed, with the reason.
+  for (const p of sec.providers || []) {
+    const w = wrongByProvider.get(p.name);
+    if (!w) continue;
+    if ((sec.streams || []).some((s) => (s.provider || "") === p.name)) continue;
+    p.ok = false;
+    p.count = 0;
+    p.error = w.short ? "Plays a short preview clip" : "Plays a different video";
+  }
   // A section is only usable when at least one stream is alive (or not probed yet).
   const live = sec.streams.some((s) => !s.probe || s.probe.ok !== false);
   sec.ok = live;
@@ -477,11 +635,13 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
 
         // TMDB title: look for the main show entry and, for named seasons
         // (e.g. JoJo part 6 "STEEL BALL RUN"), its own show entries.
+        let lookupError = "";
         if (!m || !m.id || !m.slug) {
           try {
             const hit = await findMiruroForItem(item);
             if (hit && hit.id && hit.slug) m = { id: hit.id, slug: hit.slug };
-          } catch {
+          } catch (e) {
+            lookupError = (e && e.message) || "";
             m = null;
           }
         }
@@ -513,7 +673,7 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
         };
         for (const h of seasonHits) add(h, reqEp, "season");
         if (m) add(m, wantsTv ? mEpisode : 1, "combined");
-        if (!candidates.length) return emptySection("miruro", "Miruro", "Not found on Miruro");
+        if (!candidates.length) return emptySection("miruro", "Miruro", lookupError || "Not found on Miruro");
 
         let lastErr = "";
         for (const c of candidates) {
@@ -614,14 +774,24 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
     );
   }
 
+  const runtimeLookup = expectedRuntimeSec({
+    type: tmdbRef ? tmdbRef.type : item.type,
+    id: tmdbRef ? tmdbRef.id : item.id,
+    season: tmdbSeason,
+    episode,
+    runtime: item.runtime,
+    seasonEpisodes,
+  }).catch(() => 0);
+
   await Promise.all(jobs);
+  const expectedSec = await runtimeLookup;
 
   // Probe MeowTV and Catflix playlists in parallel: real audio language, health and speed.
   await Promise.all(
     Object.keys(byId).map(async (id) => {
       if (id !== "meowtv" && id !== "catflix") return;
       try {
-        await probeSectionStreams(byId[id]);
+        await probeSectionStreams(byId[id], expectedSec);
       } catch {}
     })
   );
