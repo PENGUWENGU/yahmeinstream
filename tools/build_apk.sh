@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-49}"
-VERSION_NAME="${VERSION_NAME:-2.2.25-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.25: compact source picker with working D-pad scrolling on TV, tabs for each Account service and site, custom sites that copy their video sources into the picker, Remove buttons for Continue Watching, and cleaner D-pad movement across gaps and off-center controls.}"
+VERSION_CODE="${VERSION_CODE:-50}"
+VERSION_NAME="${VERSION_NAME:-2.2.26-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.26: anime detection now includes Japanese co-productions, so titles like Cyberpunk: Edgerunners show as Anime, open on Miruro first, and use anime audio and subtitles.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.25-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.26-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

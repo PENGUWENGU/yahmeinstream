@@ -16,7 +16,7 @@ import {
 import { account } from "./account.js";
 import { sync, syncBookmarkGroups } from "./sync.js";
 import { ysAccount } from "./ys_account.js";
-import { tmdb, normalizeList, normalizeItem, seasonsOf, img } from "./tmdb.js";
+import { tmdb, normalizeList, normalizeItem, seasonsOf, img, isAnimeMeta } from "./tmdb.js";
 import { resolveSources, sourcePlan, sourceName } from "./resolver.js";
 import { findMiruroForItem, seasonDisplayName } from "./miruro.js";
 import { spatial } from "./spatial.js";
@@ -1211,7 +1211,10 @@ function discoverParams(d, page) {
   if (d.genre) genres.push(Number(d.genre));
   const uniq = [...new Set(genres)].filter(Boolean);
   if (uniq.length) params.with_genres = uniq.join(",");
-  if (d.type === "anime") params.with_original_language = "ja";
+  if (d.type === "anime") {
+    if (apiType === "tv") params.with_origin_country = "JP";
+    else params.with_original_language = "ja";
+  }
   if (d.year) {
     if (apiType === "movie") params.primary_release_year = d.year;
     else params.first_air_date_year = d.year;
@@ -1681,7 +1684,7 @@ async function openDetail(item) {
     }
     full.recs = (((d.recommendations && d.recommendations.results) || []).map((r) => normalizeItem(r, item.type)).filter(Boolean)).slice(0, 14);
     registerItems(full.recs);
-    full.isAnime = !!item.isAnime || (Array.isArray(d.genres) && d.genres.some((g) => g.id === 16) && String(d.original_language || "").toLowerCase() === "ja");
+    full.isAnime = !!item.isAnime || isAnimeMeta(d);
     const seasons = d.seasons ? seasonsOf(d) : [];
     let season = seasons[0] ? seasons[0].number : 1;
     const saved = store.getProgress(item.key);
@@ -2116,7 +2119,7 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0, sourc
   try {
     detailData = await getDetailCached(item.type, item.id);
   } catch {}
-  const isAnime = !!item.isAnime || (detailData && Array.isArray(detailData.genres) && detailData.genres.some((g) => g.id === 16) && String(detailData.original_language || "").toLowerCase() === "ja");
+  const isAnime = !!item.isAnime || isAnimeMeta(detailData);
   const allSeasons = detailData ? seasonsOf(detailData) : [];
   const seasonList = allSeasons.map((s) => ({
     number: Number(s.number),

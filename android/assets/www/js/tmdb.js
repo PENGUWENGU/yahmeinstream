@@ -32,7 +32,7 @@ export const tmdb = {
   animeTv: (page = 1) =>
     get("/discover/tv", {
       with_genres: 16,
-      with_original_language: "ja",
+      with_origin_country: "JP",
       sort_by: "popularity.desc",
       "vote_count.gte": 10,
       page,
@@ -40,7 +40,7 @@ export const tmdb = {
   animeTop: (page = 1) =>
     get("/discover/tv", {
       with_genres: 16,
-      with_original_language: "ja",
+      with_origin_country: "JP",
       sort_by: "vote_average.desc",
       "vote_count.gte": 200,
       page,
@@ -65,8 +65,27 @@ export const tmdb = {
 };
 
 /**
+ * Anime = Animation genre (16) and Japanese original language or a Japanese
+ * production country. TMDB lists some anime (Cyberpunk: Edgerunners) as English
+ * with Japan as a co-producer, so the language check alone is not enough.
+ */
+export function isAnimeMeta(raw) {
+  if (!raw || typeof raw !== "object") return false;
+  const genreIds = Array.isArray(raw.genre_ids) ? raw.genre_ids : (raw.genres || []).map((g) => (g && typeof g === "object" ? g.id : g));
+  if (!genreIds.some((id) => Number(id) === 16)) return false;
+  if (String(raw.original_language || "").toLowerCase() === "ja") return true;
+  const countries = []
+    .concat(Array.isArray(raw.origin_country) ? raw.origin_country : [])
+    .concat(
+      Array.isArray(raw.production_countries)
+        ? raw.production_countries.map((c) => (c && typeof c === "object" ? c.iso_3166_1 : c))
+        : []
+    );
+  return countries.some((c) => String(c || "").toUpperCase() === "JP");
+}
+
+/**
  * Turn a TMDB movie/TV object into the app's compact card / detail item.
- * Anime = Animation genre (16) with Japanese as original language.
  */
 export function normalizeItem(raw, fallbackType) {
   if (!raw || raw.media_type === "person") return null;
@@ -76,8 +95,7 @@ export function normalizeItem(raw, fallbackType) {
       : fallbackType || (raw.first_air_date || raw.name ? "tv" : "movie");
   const title = raw.title || raw.name || raw.original_title || raw.original_name || "Untitled";
   const date = raw.release_date || raw.first_air_date || "";
-  const genreIds = Array.isArray(raw.genre_ids) ? raw.genre_ids : (raw.genres || []).map((g) => g.id);
-  const isAnime = genreIds.includes(16) && String(raw.original_language || "").toLowerCase() === "ja";
+  const isAnime = isAnimeMeta(raw);
   return {
     key: `tmdb:${type}:${raw.id}`,
     source: "tmdb",

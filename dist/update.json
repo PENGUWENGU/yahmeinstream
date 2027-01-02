@@ -1,9 +1,9 @@
 {
-  "versionCode": 49,
-  "versionName": "2.2.25-experimental",
+  "versionCode": 50,
+  "versionName": "2.2.26-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.25-experimental/YahStream.apk",
-  "sha256": "09960aa05de00018c01dbaba279d86387e4eceba45d8e2467c700e97fce482c2",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.26-experimental/YahStream.apk",
+  "sha256": "aaacf3d096906b580bcc91b879646adfff6077349ef196591c1d987d1cae1415",
   "size": 3535513,
-  "notes": "Experimental build 2.2.25: compact source picker with working D-pad scrolling on TV, tabs for each Account service and site, custom sites that copy their video sources into the picker, Remove buttons for Continue Watching, and cleaner D-pad movement across gaps and off-center controls."
+  "notes": "Experimental build 2.2.26: anime detection now includes Japanese co-productions, so titles like Cyberpunk: Edgerunners show as Anime, open on Miruro first, and use anime audio and subtitles."
 }
