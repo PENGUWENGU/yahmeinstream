@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-52}"
-VERSION_NAME="${VERSION_NAME:-2.2.28-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.28: the profile picker no longer offers or mentions Guest when a profile already exists. New installs start with Add profile and Continue as Guest.}"
+VERSION_CODE="${VERSION_CODE:-53}"
+VERSION_NAME="${VERSION_NAME:-2.2.29-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.29: anime playback now lists many more English subtitles, including extra tracks from OpenSubtitles. SDH tracks are marked, listed first, and picked by default.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.28-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.29-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

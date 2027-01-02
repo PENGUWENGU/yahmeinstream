@@ -567,9 +567,9 @@ function sheetSubtitles(player) {
     });
   }
   if (!subs.length) {
-    b.note(english.length ? "No English subtitle track matches your SDH setting." : "This stream has no separate subtitle files. Try another source for more subtitles.");
+    b.note("This stream has no separate subtitle files. Try another source for more subtitles.");
   }
-  if (anime && sdhOnly && english.length) b.note("Anime: SDH subtitles are preferred. Turn off ‘Anime SDH subtitles only’ in Settings › Subtitles to see every track.");
+  if (anime && sdhOnly && english.length) b.note("Anime: SDH tracks are marked and listed first. Turn off ‘Anime: prefer SDH subtitles’ in Settings › Subtitles to keep the source order.");
 
   b.group("Style");
   b.add({

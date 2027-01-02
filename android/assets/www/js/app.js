@@ -1685,6 +1685,7 @@ async function openDetail(item) {
     full.recs = (((d.recommendations && d.recommendations.results) || []).map((r) => normalizeItem(r, item.type)).filter(Boolean)).slice(0, 14);
     registerItems(full.recs);
     full.isAnime = !!item.isAnime || isAnimeMeta(d);
+    full.imdbId = (d.external_ids && d.external_ids.imdb_id) || full.imdbId || "";
     const seasons = d.seasons ? seasonsOf(d) : [];
     let season = seasons[0] ? seasons[0].number : 1;
     const saved = store.getProgress(item.key);

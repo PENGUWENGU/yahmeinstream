@@ -1,7 +1,7 @@
 // Subtitle handling: fetch via the local proxy, parse WebVTT / SRT into cues,
 // find the active cue. Subtitles are drawn in an HTML overlay (not inside the
 // video), so they stay visible above the upscaler canvas.
-import { httpText } from "./api.js";
+import { httpText, httpJson, UA } from "./api.js";
 
 function parseTime(s) {
   const p = String(s).replace(",", ".").split(":").map(Number);
@@ -198,11 +198,19 @@ export function langName(code) {
 // the text lines up with what is heard on screen.
 // ---------------------------------------------------------------------------
 
-const SDH_LABEL_RE = /(^|[^a-z])(sdh|cc|closed[ -]?captions?|hearing[ -]?impaired|deaf|hoh)([^a-z]|$)/i;
+const SDH_LABEL_RE = /(^|[^a-z])(sdh|hi|cc|closed[ -]?captions?|hearing[ -]?impaired|deaf|hoh)([^a-z]|$)/i;
 
-/** True when a subtitle label / track name marks it as SDH or CC. */
+/** True when a subtitle label / track name marks it as SDH, HI or CC. */
 export function isSdhLabel(label) {
   return SDH_LABEL_RE.test(String(label || ""));
+}
+
+/** True when a release file name marks the subtitle as SDH, HI or CC. */
+export function sdhFromReleaseName(name) {
+  const s = String(name || "").trim();
+  if (!s) return false;
+  if (/(^|[^a-z])(sdh|cc|closed[ -]?captions?|hearing[ -]?impaired|deaf|hoh)([^a-z]|$)/i.test(s)) return true;
+  return /(^|[-_.\s])hi([-_.\s]|$)/i.test(s);
 }
 
 /** True when a subtitle object is marked as SDH. */
@@ -228,14 +236,101 @@ export function sdhInfo(cues) {
 }
 
 /**
- * English tracks for the Subtitles sheet.
- * Anime with "SDH only" keeps only SDH tracks when the stream names any;
- * when none is named, all English tracks stay so the player can pick the one
- * whose text looks like SDH.
+ * Subtitles for the Subtitles sheet and auto-pick. Anime with "prefer SDH"
+ * keeps every English track so there is always a choice, but puts SDH tracks
+ * first so the player picks one by default.
  */
 export function pickAnimeSubtitles(subs, anime, sdhOnly = true) {
   const list = Array.isArray(subs) ? subs : [];
   if (!anime || !sdhOnly) return list;
-  const sdh = list.filter(isSdhSubtitle);
-  return sdh.length ? sdh : list;
+  // SDH first (without dubtitles first), then full tracks, then signs/forced.
+  const rank = (s) => {
+    const label = String((s && s.label) || "");
+    const dub = /dubtitles?|dub title/i.test(label);
+    const partial = !!(s && (s.forced || (/signs?|songs?/i.test(label) && !/full/i.test(label))));
+    if (isSdhSubtitle(s)) return dub ? 1 : 0;
+    if (dub) return 3;
+    if (partial) return 4;
+    return 2;
+  };
+  return list
+    .map((s, i) => ({ s, i, r: rank(s) }))
+    .sort((a, b) => a.r - b.r || a.i - b.i)
+    .map((x) => x.s);
+}
+
+// ---------------------------------------------------------------------------
+// Extra anime subtitles from OpenSubtitles (through the Stremio v3 addon).
+// Adds several English tracks, including SDH / HI copies, when the anime
+// providers only list one or two.
+// ---------------------------------------------------------------------------
+
+const OS_BASE = "https://opensubtitles-v3.strem.io/subtitles";
+const osCache = new Map();
+const OS_MAX_TRACKS = 8;
+
+function osReleaseLabel(s, fname) {
+  const bits = [];
+  if (s.releaseOther) bits.push(String(s.releaseOther));
+  if (s.releaseFormat) bits.push(String(s.releaseFormat));
+  if (s.releaseGroup) bits.push(String(s.releaseGroup));
+  if (bits.length) return bits.join(" ").slice(0, 34);
+  const name = String(fname || "").replace(/\.[a-z0-9]{2,4}$/i, "");
+  const flags = [];
+  if (/\bNF\b|netflix/i.test(name)) flags.push("Netflix");
+  else if (/\bCR\b|crunchyroll/i.test(name)) flags.push("Crunchyroll");
+  if (/blu-?ray|bdrip/i.test(name)) flags.push("Blu-ray");
+  else if (/web-?(dl|rip)/i.test(name)) flags.push("WEB");
+  return (flags.join(" ") || "OpenSubtitles").slice(0, 34);
+}
+
+/**
+ * English subtitles from OpenSubtitles for one anime episode or film.
+ * Returns at most OS_MAX_TRACKS tracks, SDH / HI first. Never throws.
+ */
+export async function openSubtitlesEnglish({ imdbId, type = "tv", season = 1, episode = 1 }) {
+  const tt = String(imdbId || "").trim();
+  if (!/^tt\d+$/i.test(tt)) return [];
+  const isMovie = type === "movie";
+  const s = Math.max(1, Number(season) || 1);
+  const ep = Math.max(1, Number(episode) || 1);
+  const key = isMovie ? `${tt}:movie` : `${tt}:${s}:${ep}`;
+  if (osCache.has(key)) return osCache.get(key);
+  const url = isMovie ? `${OS_BASE}/movie/${tt}.json` : `${OS_BASE}/series/${tt}:${s}:${ep}.json`;
+  let data;
+  try {
+    data = await httpJson(url, { headers: { accept: "application/json", "user-agent": UA } });
+  } catch {
+    return [];
+  }
+  const list = Array.isArray(data && data.subtitles) ? data.subtitles : [];
+  const english = list.filter((x) => x && x.url && /^(en|eng)\b/i.test(String(x.lang || "")));
+  english.sort((a, b) => Number(sdhFromReleaseName(b.subtitleFileName)) - Number(sdhFromReleaseName(a.subtitleFileName)));
+  const out = [];
+  const seen = new Set();
+  const used = new Set();
+  for (const x of english) {
+    if (out.length >= OS_MAX_TRACKS) break;
+    if (seen.has(x.url)) continue;
+    seen.add(x.url);
+    const fname = String(x.subtitleFileName || "");
+    const sdh = x.sdh === true || sdhFromReleaseName(fname);
+    const variant = osReleaseLabel(x, fname);
+    const base = `English (${sdh ? "SDH · " : ""}${variant})`;
+    let label = base;
+    let n = 2;
+    while (used.has(label.toLowerCase())) label = `${base} ${n++}`;
+    used.add(label.toLowerCase());
+    out.push({
+      label,
+      file: x.url,
+      language: "en",
+      provider: "OpenSubtitles",
+      sdh,
+      headers: { "user-agent": UA },
+    });
+  }
+  if (osCache.size > 60) osCache.delete(osCache.keys().next().value);
+  osCache.set(key, out);
+  return out;
 }

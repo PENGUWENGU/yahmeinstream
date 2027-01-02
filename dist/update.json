@@ -1,9 +1,9 @@
 {
-  "versionCode": 52,
-  "versionName": "2.2.28-experimental",
+  "versionCode": 53,
+  "versionName": "2.2.29-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.28-experimental/YahStream.apk",
-  "sha256": "2753463be35f378060638c853b62f0e6ddde094a870e4dc947f508d75d6e9ee2",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.29-experimental/YahStream.apk",
+  "sha256": "55a5a540f667024a22f1eb2d31503b1a152f5a342ad2ebe4b1018c9467e4fcf1",
   "size": 3539609,
-  "notes": "Experimental build 2.2.28: the profile picker no longer offers or mentions Guest when a profile already exists. New installs start with Add profile and Continue as Guest."
+  "notes": "Experimental build 2.2.29: anime playback now lists many more English subtitles, including extra tracks from OpenSubtitles. SDH tracks are marked, listed first, and picked by default."
 }

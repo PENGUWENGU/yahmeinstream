@@ -1476,7 +1476,7 @@ function settingsSubtitles() {
     subtitlePreviewHtml() +
     `<div class="panel"><div class="panel-title">${icon("cc")}<span>Subtitles</span></div>` +
     toggleRow("subLang", "English subtitles by default", "Load the best English subtitle automatically when a stream has one.") +
-    toggleRow("subSdhOnly", "Anime SDH subtitles only", "Prefer hearing-impaired tracks for anime, the way YahStream did.") +
+    toggleRow("subSdhOnly", "Anime: prefer SDH subtitles", "List hearing-impaired tracks first for anime and pick them by default.") +
     toggleRow("subAutoSync", "Auto-sync subtitles", "Listen to the audio and line up the subtitles (ElevenLabs word timing, or on-device audio analysis).") +
     toggleRow("subNative", "Native video subtitles", "Use subtitles built into the stream instead of the overlay.") +
     `</div>` +

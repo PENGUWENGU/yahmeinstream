@@ -554,7 +554,7 @@ async function miruroApiSources({ id, episode = 1, audio = "sub" }) {
         file: s.file,
         language: normLang(s.language) || normLang(s.label) || "en",
         provider: provLabel,
-        sdh: s.sdh === true || isSdhLabel(s.label || "") || isSdhLabel(s.file || ""),
+        sdh: s.sdh === true || isSdhLabel(s.label || ""),
         headers: { ...subHeaders },
       };
       caps.push(cap);
@@ -588,7 +588,8 @@ async function miruroApiSources({ id, episode = 1, audio = "sub" }) {
     }
   };
 
-  for (const item of await collect(want, 3)) addWatch(item);
+  // Ask more providers for the wanted track so their subtitle sets are added too.
+  for (const item of await collect(want, 6)) addWatch(item);
   if (!streams.length) for (const item of await collect(other, 2)) addWatch(item);
 
   return {
@@ -994,7 +995,7 @@ function flattenSources(payload) {
         servers,
         subtitles: (prov.subtitles || [])
           .filter(keepSubtitle)
-          .map((s) => ({ ...s, sdh: s.sdh === true || isSdhLabel(s.label || "") || isSdhLabel(s.file || "") })),
+          .map((s) => ({ ...s, sdh: s.sdh === true || isSdhLabel(s.label || "") })),
         thumbnails: (prov.thumbnails != null ? prov.thumbnails : null),
         downloads: prov.downloads || [],
       });
@@ -1153,7 +1154,7 @@ async function miruroSourcesHtml({ id, slug, episode = 1, audio = "sub" }) {
         file: s.file,
         language: normLang(s.language) || normLang(s.label),
         provider: titleCase(prov.provider || ""),
-        sdh: s.sdh === true || isSdhLabel(s.label || "") || isSdhLabel(s.file || ""),
+        sdh: s.sdh === true || isSdhLabel(s.label || ""),
         headers: { ...provHeaders },
       }));
       for (const c of caps) {

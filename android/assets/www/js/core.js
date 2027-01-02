@@ -31,7 +31,7 @@ export function saveJSON(key, value) {
 }
 
 // Shown in Settings -> About. Keep it equal to the versionName in tools/build_apk.sh.
-export const APP_VERSION = "2.2.28-experimental";
+export const APP_VERSION = "2.2.29-experimental";
 
 // Built-in update link. The app checks this by itself at launch and from
 // Settings; the user never has to enter a link. The value points to update.json
@@ -263,7 +263,7 @@ export const DEFAULT_SETTINGS = {
   extendedBuffering: false, // bigger HLS buffers for slow links
   titlePrefs: {}, // per-title video overrides: { [item.key]: { fillMode, holdFill, brightness, volumeBoost, autoplayNext, hoverThumbs, actorLookup } }
   subLang: "en", // preferred subtitle language: "en" | "off" (English only)
-  subSdhOnly: true, // anime: use SDH (hearing-impaired) subtitles only
+  subSdhOnly: true, // anime: list and pick SDH (hearing-impaired) subtitles first
   subAutoSync: true, // sync subtitles to the audio automatically (ElevenLabs or audio analysis)
   elevenLabsKey: "", // optional personal ElevenLabs API key for word-level subtitle sync
   audioLang: "en", // English only; kept so saved settings stay compatible

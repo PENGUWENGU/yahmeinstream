@@ -9,7 +9,7 @@ import { findMiruroForItem, findMiruroSeasonCandidates, miruroSources, seasonDis
 import { meowtvSources, introdbSegments } from "./meowtv.js";
 import { catflixSources } from "./catflix.js";
 import { customSites, customSiteById, customSiteName, customSiteSources } from "./custom_sites.js";
-import { isSdhSubtitle, pickAnimeSubtitles } from "./subtitles.js";
+import { isSdhSubtitle, pickAnimeSubtitles, openSubtitlesEnglish } from "./subtitles.js";
 import { httpRequest } from "./api.js";
 import { tmdb } from "./tmdb.js";
 
@@ -19,6 +19,26 @@ function emptySection(id, name, error, extra = {}) {
 
 const seasonMiruroCache = new Map();
 const miruroListCache = new Map();
+const imdbCache = new Map();
+
+/** IMDb id for TMDB-linked items; needed for the extra anime subtitle source. */
+async function resolveImdbId(item, tmdbRef) {
+  const own = String((item && item.imdbId) || "").trim();
+  if (/^tt\d+$/i.test(own)) return own;
+  if (!tmdbRef || !tmdbRef.id) return "";
+  const key = `${tmdbRef.type}:${tmdbRef.id}`;
+  const hit = imdbCache.get(key);
+  if (hit && Date.now() - hit.ts < 30 * 60 * 1000) return hit.id;
+  try {
+    const ext = await withTimeout(tmdb.externalIds(tmdbRef.type, tmdbRef.id), 3500);
+    const id = String((ext && ext.imdb_id) || "").trim();
+    if (/^tt\d+$/i.test(id)) {
+      imdbCache.set(key, { ts: Date.now(), id });
+      return id;
+    }
+  } catch {}
+  return "";
+}
 
 /** Episode list of a Miruro entry (fetched once per entry, cached for 10 minutes). */
 async function miruroEpisodeList(id, slug, audio) {
@@ -647,6 +667,23 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
       error: source && source !== "auto" ? "That site is turned off or cannot search this title. Pick another source." : "No sources are turned on for this title. Turn a site back on in Settings > Sources.",
     };
   }
+  // Anime: also gather English subtitles from OpenSubtitles (several tracks,
+  // including SDH / HI copies). It runs beside the normal source search and
+  // never blocks or fails playback.
+  const extraSubsPromise = isAnime
+    ? (async () => {
+        try {
+          const imdbId = await resolveImdbId(item, tmdbRef);
+          if (!imdbId) return [];
+          const extraType = tmdbRef ? tmdbRef.type : item.type;
+          const extraSeason = tmdbRef ? tmdbSeason : Number(season) || 1;
+          return await withTimeout(openSubtitlesEnglish({ imdbId, type: extraType, season: extraSeason, episode }), 5000);
+        } catch {
+          return [];
+        }
+      })()
+    : Promise.resolve([]);
+
   const byId = {};
   const notify = (sec) => {
     byId[sec.id] = sec;
@@ -934,9 +971,14 @@ export async function resolveSources({ item, season = 1, episode = 1, miruroEpis
     break;
   }
   let subtitles = mergeSubtitles(bestSection, sections);
-  // Anime: SDH subtitles only. When the stream lists SDH tracks, the others
-  // are dropped. When none is named, the player checks the file text and
-  // keeps the track that looks like SDH.
+  const extraSubs = await extraSubsPromise;
+  if (extraSubs.length) {
+    // Keep every provider track and add the extra OpenSubtitles tracks.
+    subtitles = mergeSubtitles({ subtitles }, [{ subtitles: extraSubs }]);
+  }
+  // Anime: prefer SDH subtitles. Every English track stays in the list so
+  // there is always a choice; SDH tracks come first and are picked by
+  // default. When none is labeled, the player checks the file text.
   const sdhOnly = store.settings.subSdhOnly !== false;
   let sdhFallback = false;
   if (isAnime && sdhOnly && subtitles.length) {

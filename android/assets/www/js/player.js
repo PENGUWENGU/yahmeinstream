@@ -695,7 +695,7 @@ export class Player {
     this._skipTarget = null;
     this._triedUrls.add(stream.url);
     this.setLoading(true, opts.autoFallback ? "Trying another source…" : "Loading stream…");
-    this.currentSubs = mergeSubtitles(section, this.result.sections || []);
+    this.currentSubs = mergeSubtitles(section, [...(this.result.sections || []), { subtitles: this.result.subtitles || [] }]);
     this._updateBadges();
     this.subToken++;
     this.subCues = [];
@@ -1157,6 +1157,8 @@ export class Player {
       }
       if (best && this.current === cur && !this.subTrack && this._autoSubRun === run) {
         this._sdhFallback = !best.info.sdh;
+        // Remember the text check so the Subtitles sheet shows the SDH badge.
+        if (best.info.sdh) best.s.sdh = true;
         const ok = await this.setSubtitle(best.s, { silent: true, cues: best.cues });
         if (ok) moveFront(best.s);
       }
