@@ -92,20 +92,61 @@ export class Upscaler {
     this.mode = "off";
     this.effectiveMode = "off";
     this.fillMode = "fit";
+    this.delaySec = 0;
     this.running = false;
     this._raf = 0;
     this._vfc = 0;
     this._failed = false;
+    this._pool = [];
+    this._ring = [];
+    this._ringSlot = 0;
+    this._frameDt = 1 / 30;
+    this._lastFrameAt = 0;
+    this._flushRing = false;
+    this._drawnMediaTime = 0;
     const redraw = () => {
       if (this.active) this._draw();
     };
-    video.addEventListener("seeked", redraw);
+    video.addEventListener("seeked", () => {
+      this._flushRing = true;
+      redraw();
+    });
     video.addEventListener("loadeddata", redraw);
-    video.addEventListener("pause", redraw);
+    video.addEventListener("loadstart", () => {
+      this._flushRing = true;
+    });
+    video.addEventListener("seeking", () => {
+      this._flushRing = true;
+    });
+    video.addEventListener("pause", () => {
+      this._flushRing = true;
+      redraw();
+    });
   }
 
   get active() {
     return this.mode !== "off" && !!this.gl;
+  }
+
+  /** True when the canvas shows frames behind the video clock. */
+  get delaying() {
+    return this.active && this.delaySec > 0.012;
+  }
+
+  /** Delay drawn frames to match the extra Web Audio sound delay (seconds). */
+  setDelay(sec) {
+    const v = Math.max(0, Math.min(0.4, Number(sec) || 0));
+    const wasOn = this.delaySec > 0.012;
+    const nowOn = v > 0.012;
+    if (Math.abs(v - this.delaySec) < 0.008 && wasOn === nowOn) return;
+    this.delaySec = v;
+    if (!nowOn || !wasOn) {
+      this._ring = [];
+      this._ringSlot = 0;
+      this._lastFrameAt = 0;
+      this._flushRing = true;
+    }
+    if (this.active) this._draw();
   }
 
   /** Apply a mode id from UPSCALER_MODES ("off" turns the canvas off). */
@@ -114,6 +155,9 @@ export class Upscaler {
     if (mode === "off") {
       this.mode = "off";
       this._stopLoop();
+      this._ring = [];
+      this._ringSlot = 0;
+      this._flushRing = true;
       this.canvas.style.display = "none";
       this.video.style.opacity = "";
       return true;
@@ -185,26 +229,34 @@ export class Upscaler {
     const buf = gl.createBuffer();
     gl.bindBuffer(gl.ARRAY_BUFFER, buf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([-1, -1, 3, -1, -1, 3]), gl.STATIC_DRAW);
-    const tex = gl.createTexture();
-    gl.bindTexture(gl.TEXTURE_2D, tex);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
-    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     gl.disable(gl.DEPTH_TEST);
     gl.disable(gl.BLEND);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false);
     this.gl = gl;
     this.glVersion = version;
+    const tex = this._newTexture();
     this.prog = prog;
     this.buf = buf;
     this.tex = tex;
+    this._pool = [tex];
+    this._ring = [];
     this.aPos = gl.getAttribLocation(prog, "a_pos");
     this.uTex = gl.getUniformLocation(prog, "u_tex");
     this.uTexel = gl.getUniformLocation(prog, "u_texel");
     this.uMode = gl.getUniformLocation(prog, "u_mode");
     this.uStrength = gl.getUniformLocation(prog, "u_strength");
     return true;
+  }
+
+  _newTexture() {
+    const gl = this.gl;
+    const tex = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, tex);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
+    return tex;
   }
 
   _compile(gl, vsSrc, fsSrc) {
@@ -238,10 +290,10 @@ export class Upscaler {
     this.running = true;
     const v = this.video;
     if (typeof v.requestVideoFrameCallback === "function") {
-      const onFrame = () => {
+      const onFrame = (now, meta) => {
         this._vfc = 0;
         if (!this.running) return;
-        this._draw();
+        this._draw(meta);
         this._vfc = v.requestVideoFrameCallback(onFrame);
       };
       this._vfc = v.requestVideoFrameCallback(onFrame);
@@ -269,23 +321,93 @@ export class Upscaler {
     }
   }
 
-  _draw() {
+  _draw(meta) {
     const gl = this.gl;
     const v = this.video;
     if (!gl || !v || v.readyState < 2 || !v.videoWidth || !v.videoHeight) return;
     const idx = MODE_INDEX[this.effectiveMode];
     const modeIdx = idx === undefined ? 0 : idx;
+    const now = performance.now();
+    const playing = !v.paused && !v.ended;
+    let tex = this.tex;
+    let drawnTime = meta && meta.mediaTime != null ? meta.mediaTime : v.currentTime;
+    if (this._flushRing) {
+      this._ring = [];
+      this._ringSlot = 0;
+      this._lastFrameAt = 0;
+      this._flushRing = false;
+    }
+    if (playing && this.delaySec > 0.012) {
+      // Hold just enough frames to match the sound delay. Each queued frame
+      // has its own texture so the canvas can show it after the sound lag.
+      if (this._lastFrameAt && meta) {
+        const dt = (now - this._lastFrameAt) / 1000;
+        if (dt > 0.004 && dt < 0.25) this._frameDt = this._frameDt * 0.75 + dt * 0.25;
+      }
+      if (meta) this._lastFrameAt = now;
+      const delayMs = this.delaySec * 1000;
+      const slots = Math.max(2, Math.min(12, Math.ceil(this.delaySec / Math.max(0.008, this._frameDt)) + 1));
+      // Free the oldest queued frame and shrink the texture pool when the
+      // frame rate or delay drops, so slow devices do not hold extras.
+      while (this._ring.length > slots - 1) this._ring.shift();
+      const usedNow = new Set(this._ring.map((e) => e.tex));
+      if (this._pool.length > slots + 2) {
+        const next = [];
+        for (const t of this._pool) {
+          if (t === this.tex || usedNow.has(t)) next.push(t);
+          else {
+            try {
+              gl.deleteTexture(t);
+            } catch {}
+          }
+        }
+        this._pool = next;
+      }
+      let slotTex = this._pool.find((t) => t !== this.tex && !usedNow.has(t));
+      if (!slotTex) {
+        slotTex = this._newTexture();
+        this._pool.push(slotTex);
+      }
+      gl.bindTexture(gl.TEXTURE_2D, slotTex);
+      try {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v);
+      } catch {
+        return;
+      }
+      this._ring.push({ tex: slotTex, t: now, mediaTime: drawnTime });
+      // Frame closest to the wanted delay; a frame only one step off is
+      // better than jumping to the next older one.
+      let pick = this._ring[0];
+      let bestDiff = Infinity;
+      for (const e of this._ring) {
+        const diff = Math.abs(now - e.t - delayMs);
+        if (diff < bestDiff) {
+          bestDiff = diff;
+          pick = e;
+        }
+      }
+      if (pick) {
+        tex = pick.tex;
+        drawnTime = pick.mediaTime;
+      }
+    } else {
+      this._ring = [];
+      this._ringSlot = 0;
+      this._lastFrameAt = 0;
+      gl.bindTexture(gl.TEXTURE_2D, this.tex);
+      try {
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v);
+      } catch {
+        return;
+      }
+    }
+    this._drawnMediaTime = drawnTime;
     gl.useProgram(this.prog);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
     gl.enableVertexAttribArray(this.aPos);
     gl.vertexAttribPointer(this.aPos, 2, gl.FLOAT, false, 0, 0);
     gl.activeTexture(gl.TEXTURE0);
-    gl.bindTexture(gl.TEXTURE_2D, this.tex);
-    try {
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, v);
-    } catch {
-      return;
-    }
+    gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.uniform1i(this.uTex, 0);
     gl.uniform2f(this.uTexel, 1 / v.videoWidth, 1 / v.videoHeight);
     gl.uniform1i(this.uMode, modeIdx);
@@ -329,12 +451,14 @@ export class Upscaler {
     try {
       const gl = this.gl;
       if (gl) {
-        gl.deleteTexture(this.tex);
+        for (const t of this._pool || []) gl.deleteTexture(t);
         gl.deleteBuffer(this.buf);
         gl.deleteProgram(this.prog);
       }
     } catch {}
     this.gl = null;
     this.prog = null;
+    this._pool = [];
+    this._ring = [];
   }
 }

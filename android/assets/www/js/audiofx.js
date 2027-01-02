@@ -50,6 +50,30 @@ export class AudioFX {
     return true;
   }
 
+  /**
+   * Seconds of delay the Web Audio sound path adds before the sound is heard.
+   * The player delays the picture by the same time while this path is active,
+   * so the lips stay in step with the sound.
+   */
+  outputDelay() {
+    const ctx = this.ctx;
+    if (!ctx) return 0;
+    let lat = (Number(ctx.baseLatency) || 0) + (Number(ctx.outputLatency) || 0);
+    try {
+      if (typeof ctx.getOutputTimestamp === "function") {
+        const ts = ctx.getOutputTimestamp();
+        const ct = Number(ts && ts.contextTime);
+        const pt = Number(ts && ts.performanceTime);
+        if (ct > 0 && pt > 0) {
+          const heard = ct + Math.max(0, performance.now() - pt) / 1000;
+          const gap = Number(ctx.currentTime) - heard;
+          if (gap > lat) lat = gap;
+        }
+      }
+    } catch {}
+    return Math.max(0, Math.min(0.4, lat));
+  }
+
   _ensure() {
     if (this.ctx) return true;
     const AC = window.AudioContext || window.webkitAudioContext;

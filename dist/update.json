@@ -1,9 +1,9 @@
 {
-  "versionCode": 50,
-  "versionName": "2.2.26-experimental",
+  "versionCode": 51,
+  "versionName": "2.2.27-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.26-experimental/YahStream.apk",
-  "sha256": "aaacf3d096906b580bcc91b879646adfff6077349ef196591c1d987d1cae1415",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.27-experimental/YahStream.apk",
+  "sha256": "4b84387bff43d815683cc56cb6f3c98c2922ecf836af2f3f3387d90f196109fd",
   "size": 3535513,
-  "notes": "Experimental build 2.2.26: anime detection now includes Japanese co-productions, so titles like Cyberpunk: Edgerunners show as Anime, open on Miruro first, and use anime audio and subtitles."
+  "notes": "Experimental build 2.2.27: fixed the sound delay from Volume booster and Spatial audio. YahStream now holds the picture back by the measured Web Audio delay so lips and sound stay in step while an enhancer is on."
 }

@@ -297,12 +297,23 @@ export function installPlayerExtras(Player) {
     if (hue !== 0) parts.push(`hue-rotate(${Math.round(hue)}deg)`);
     const filter = parts.join(" ");
     v.style.filter = filter;
+    const boost = Number(this._eff("volumeBoost")) || 100;
+    try {
+      if (this.fx && this.fx.setBoost) this.fx.setBoost(boost);
+    } catch {}
+    // Web Audio holds sound back by the AudioContext buffer time. Hold the
+    // picture back by the same time through the canvas so lips stay in step.
+    const audioDelay = this.fx && this.fx.ctx && this.fx.outputDelay ? this.fx.outputDelay() : 0;
+    this._audioDelaySec = audioDelay;
+    if (this.upscaler && typeof this.upscaler.setDelay === "function") this.upscaler.setDelay(audioDelay);
+    const wantSync = audioDelay > 0.012;
     // Fire TV ignores CSS filters on the hardware video layer, but a canvas
     // that the page draws takes them. With the upscaler off, draw plain frames
-    // on the canvas while a picture filter is set, so the filter shows.
+    // on the canvas while a picture filter is set or the sound path needs
+    // delayed frames, so the filter shows and the picture stays in step.
     const upMode = store.settings.upscaler || "off";
-    if (this.upscaler && fire && upMode === "off" && typeof this.upscaler.setMode === "function") {
-      const wantCopy = parts.length > 0;
+    if (this.upscaler && upMode === "off" && typeof this.upscaler.setMode === "function") {
+      const wantCopy = (fire && parts.length > 0) || wantSync;
       const isCopy = this.upscaler.mode === "copy";
       if (wantCopy && !isCopy) this.upscaler.setMode("copy");
       else if (!wantCopy && isCopy) this.upscaler.setMode("off");
@@ -339,10 +350,6 @@ export function installPlayerExtras(Player) {
       dim.style.display = alpha > 0 ? "block" : "none";
     }
 
-    const boost = Number(this._eff("volumeBoost")) || 100;
-    try {
-      if (this.fx && this.fx.setBoost) this.fx.setBoost(boost);
-    } catch {}
     this._updateFillBtn();
   };
 

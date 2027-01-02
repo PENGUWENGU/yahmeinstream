@@ -26,11 +26,11 @@ if [ -z "$KS_PASS" ]; then
   exit 1
 fi
 KS_ALIAS="zstream"
-VERSION_CODE="${VERSION_CODE:-50}"
-VERSION_NAME="${VERSION_NAME:-2.2.26-experimental}"
-UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.26: anime detection now includes Japanese co-productions, so titles like Cyberpunk: Edgerunners show as Anime, open on Miruro first, and use anime audio and subtitles.}"
+VERSION_CODE="${VERSION_CODE:-51}"
+VERSION_NAME="${VERSION_NAME:-2.2.27-experimental}"
+UPDATE_NOTES="${UPDATE_NOTES:-Experimental build 2.2.27: fixed the sound delay from Volume booster and Spatial audio. YahStream now holds the picture back by the measured Web Audio delay so lips and sound stay in step while an enhancer is on.}"
 ZS_UPDATE_CHANNEL="${ZS_UPDATE_CHANNEL:-experimental}"
-ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.26-experimental/YahStream.apk}"
+ZS_APK_URL="${ZS_APK_URL:-https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.27-experimental/YahStream.apk}"
 
 EXE=""
 case "$(uname -s)" in MINGW*|MSYS*|CYGWIN*) EXE=".exe" ;; esac

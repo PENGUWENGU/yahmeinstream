@@ -880,7 +880,7 @@ function sheetVideo(player) {
   });
   if (eff("volumeBoost") > 100 || s.spatial !== "off") {
     b.note(
-      "Volume booster and Spatial audio mix the sound in Web Audio. On some TVs that adds a small delay to the sound. For the direct sound path, set Volume booster to 100% and Spatial audio to Off."
+      "Volume booster and Spatial audio mix the sound in Web Audio. YahStream holds the picture back to match the extra sound delay. If the picture still looks out of step on your TV, set Volume booster to 100% and Spatial audio to Off for the direct sound path."
     );
   }
   if (isFireTv()) {

@@ -263,6 +263,7 @@ export class Player {
       this.root.classList.add("is-playing");
       this._updatePlayBtn();
       if (this.fx.mode !== "off") this.fx.resume();
+      if (this.fx && this.fx.ctx && typeof this._applyVideoLook === "function") this._applyVideoLook();
       if (this.current && !this.sheetOpen && !this._errorShown && !this.nextOverlayVisible) {
         // First play of a new episode: show the control bar for a few seconds.
         if (this._peekOnPlay) this.showDock(null, { peek: true });
@@ -453,6 +454,7 @@ export class Player {
     } catch {}
     this.video = v;
     this.fx = new AudioFX(v);
+    this._audioDelaySec = 0;
     this.upscaler = new Upscaler(this.canvas, v);
     this._bindVideo(v);
     if (typeof this._bindVideoExtras === "function") this._bindVideoExtras(v);
@@ -1976,6 +1978,7 @@ export class Player {
     }
     store.settings.spatial = id;
     store.saveSettings();
+    if (typeof this._applyVideoLook === "function") this._applyVideoLook();
     this._updateDockIndicators();
     if (!opts.silent) toast(`Spatial audio: ${optionName(SPATIAL_MODES, id)}`);
   }
@@ -2382,9 +2385,11 @@ export class Player {
     const v = this.video;
     const t = v.currentTime || 0;
 
-    // Subtitles overlay (sync offset shifts when cues show)
+    // Subtitles overlay (sync offset shifts when cues show). When the sound
+    // path delays the picture, subtitles follow the frame on screen.
     const delay = Number(store.settings.subDelay) || 0;
-    const cue = this.subCues.length ? cueAt(this.subCues, t - delay) : null;
+    const shownT = this.upscaler && this.upscaler.delaying ? Number(this.upscaler._drawnMediaTime) || Math.max(0, t - (Number(this.upscaler.delaySec) || 0)) : t;
+    const cue = this.subCues.length ? cueAt(this.subCues, shownT - delay) : null;
     const txt = cue ? cue.text : "";
     if (txt !== this._lastSubText) {
       this._lastSubText = txt;
@@ -2395,6 +2400,16 @@ export class Player {
     this._tickNext(v, t);
 
     if (this.dockVisible) this._updateDockMeta();
+
+    // The Web Audio buffer length can settle after playback starts or change
+    // with the audio route. Keep the picture delay matched to it.
+    if (this.fx && this.fx.ctx && typeof this._applyVideoLook === "function") {
+      const now = performance.now();
+      if (now - (this._audioDelayTick || 0) > 1500) {
+        this._audioDelayTick = now;
+        this._applyVideoLook();
+      }
+    }
 
     // Save progress while playing
     if (!v.paused && v.currentTime > 0 && !this._errorShown) {
