@@ -1,9 +1,9 @@
 {
-  "versionCode": 51,
-  "versionName": "2.2.27-experimental",
+  "versionCode": 52,
+  "versionName": "2.2.28-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.27-experimental/YahStream.apk",
-  "sha256": "4b84387bff43d815683cc56cb6f3c98c2922ecf836af2f3f3387d90f196109fd",
-  "size": 3535513,
-  "notes": "Experimental build 2.2.27: fixed the sound delay from Volume booster and Spatial audio. YahStream now holds the picture back by the measured Web Audio delay so lips and sound stay in step while an enhancer is on."
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.28-experimental/YahStream.apk",
+  "sha256": "2753463be35f378060638c853b62f0e6ddde094a870e4dc947f508d75d6e9ee2",
+  "size": 3539609,
+  "notes": "Experimental build 2.2.28: the profile picker no longer offers or mentions Guest when a profile already exists. New installs start with Add profile and Continue as Guest."
 }

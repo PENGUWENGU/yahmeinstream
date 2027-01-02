@@ -159,24 +159,35 @@ function switchRow(iconName, title, desc, on) {
   );
 }
 
-// Startup "Who's watching?" screen. It shows every profile, an Add profile
-// card for a new local viewer, and a Guest card for watching without an account.
+// Startup "Who's watching?" screen. It shows every profile and an Add profile
+// card. The Guest card only appears when no profile exists yet; once there is
+// a profile, Guest is not mentioned.
 export function renderProfileGate(app) {
   const state = app.state || {};
   const gu = state.gateUi || (state.gateUi = { edit: null });
   const profiles = account.profiles || [];
   const activeId = account.activeId;
-  const guest = profiles.find((p) => String(p.name || "").trim().toLowerCase() === "guest");
-  const cards = profiles
+  // Old builds seeded a placeholder Guest profile on first run. Hide it while
+  // a real profile exists, but keep its data for when it is the only profile.
+  const isSeedGuest = (p) =>
+    String(p.name || "").trim().toLowerCase() === "guest" &&
+    p.icon === "ghost" &&
+    String(p.colorA).toLowerCase() === "#7c5cff" &&
+    String(p.colorB).toLowerCase() === "#3b82f6" &&
+    !(p.services && (p.services.catflix || p.services.meowtv));
+  const real = profiles.filter((p) => !isSeedGuest(p));
+  const shown = real.length ? real : profiles;
+  const hasProfiles = profiles.length > 0;
+  const cards = shown
     .map((p) => {
-      const sub = guest && p.id === guest.id ? "Guest · no account needed" : p.services.catflix || p.services.meowtv ? "Connected profile" : "Local profile";
+      const sub = p.services.catflix || p.services.meowtv ? "Connected profile" : "Local profile";
       return (
         `<button type="button" class="gate-profile-card${p.id === activeId ? " is-last" : ""}" data-act="gate-pick" data-id="${esc(p.id)}" aria-label="${esc(p.name)}">` +
         `${avatarHtml(p, 92)}<span class="gp-name">${esc(p.name)}</span><span class="gp-sub">${esc(sub)}</span></button>`
       );
     })
     .join("");
-  const guestCard = guest
+  const guestCard = hasProfiles
     ? ""
     : `<button type="button" class="gate-profile-card gate-guest-card" data-act="gate-guest" aria-label="Continue as Guest">` +
       `<span class="avatar gate-avatar" style="background:linear-gradient(135deg,#7c5cff,#3b82f6)">${icon("user")}</span>` +
@@ -207,7 +218,7 @@ export function renderProfileGate(app) {
     `<section class="view profile-gate">` +
     `<div class="gate-brand">` +
     `<img class="gate-logo" src="img/skull.svg" alt=""><div><span class="gate-kicker">YahStream</span><h1 class="page-title gate-title">Who’s watching?</h1>` +
-    `<p class="page-lead gate-lead">Pick a profile, add a new one, or continue as Guest.</p></div></div>` +
+    `<p class="page-lead gate-lead">${hasProfiles ? "Pick a profile or add a new one." : "Add a new profile, or continue as Guest."}</p></div></div>` +
     body +
     `<div class="footer-space"></div></section>`
   );
