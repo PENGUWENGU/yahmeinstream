@@ -2093,6 +2093,10 @@ html.tv .hero-body { padding: 0 18px; min-height: 0; }
 .od-ep-title { font-family: var(--font); font-size: 16px; font-weight: 500; line-height: 1.25; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .od-ep-sub { font-family: var(--font); font-size: 12.5px; line-height: 1.3; color: var(--faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .od-ep.is-watched .od-ep-title { color: var(--accent); }
+.od-ep.is-upcoming { opacity: .55; }
+.od-ep.is-upcoming .od-ep-sub { color: var(--accent); }
+.row-episode.is-upcoming { opacity: .55; }
+.ep-cell.upcoming { opacity: .45; }
 .od-more { display: block; margin: 12px auto 0; height: 40px; padding: 0 18px; border: none; border-radius: 10px; background: var(--bg2); color: var(--accent); font-family: var(--font); font-size: 13.5px; font-weight: 600; }
 .od-empty { padding: 8px 0; color: var(--faint); font-family: var(--font); font-size: 13.5px; }
 .od-sheet .state-card { margin: 60px auto; }

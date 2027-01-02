@@ -1724,7 +1724,7 @@ async function loadDetailSeason(season, token) {
   try {
     const sd = await tmdb.season(d.item.id, want);
     if (stale()) return;
-    state.detail.episodes = shapeTmdbEpisodes(sd).filter((e) => e.aired !== false);
+    state.detail.episodes = shapeTmdbEpisodes(sd);
   } catch (e) {
     if (stale()) return;
     state.detail.episodesError = (e && e.message) || "Could not load episodes.";
@@ -1747,7 +1747,8 @@ function detailPlayTarget(d) {
       return { season: seasonNum, episode: Number(saved.episode), startAt: 0, label: `Play S${seasonNum} E${saved.episode}` };
     }
     // A picked season chip controls Play, so season 6 starts season 6.
-    const firstEp = eps.length && Number.isFinite(Number(eps[0].number)) ? Number(eps[0].number) : 1;
+    const firstAired = eps.find((e) => e.aired !== false) || eps[0];
+    const firstEp = firstAired && Number.isFinite(Number(firstAired.number)) ? Number(firstAired.number) : 1;
     return { season: seasonNum, episode: firstEp, startAt: 0, label: seasons.length > 1 ? `Play S${seasonNum} E${firstEp}` : "Play episode 1" };
   }
   if (saved && Number(saved.t) > 10) return { season: 0, episode: 0, startAt: Number(saved.t), label: `Resume · ${fmtTime(saved.t)}` };
@@ -1876,10 +1877,13 @@ function renderDetail() {
         list
           .map((e) => {
             const seen = store.isWatched(item.key, d.season, e.number);
+            const upcoming = e.aired === false;
+            const epTitle = e.title && e.title.trim() !== `Episode ${e.number}` ? e.title : "";
+            const sub = [epTitle, upcoming ? `Upcoming${e.air_date ? ` · ${e.air_date}` : ""}` : ""].filter(Boolean).join(" · ");
             return (
-              `<button type="button" class="od-ep${seen ? " is-watched" : ""}" data-act="episode" data-season="${d.season}" data-episode="${e.number}" aria-label="Episode ${e.number}${e.title ? `: ${esc(e.title)}` : ""}">` +
+              `<button type="button" class="od-ep${seen ? " is-watched" : ""}${upcoming ? " is-upcoming" : ""}" data-act="episode" data-season="${d.season}" data-episode="${e.number}" aria-label="Episode ${e.number}${e.title ? `: ${esc(e.title)}` : ""}${upcoming ? " (upcoming)" : ""}">` +
               `<span class="od-ep-thumb">${e.still ? `<img loading="lazy" src="${esc(e.still)}" alt="">` : ""}<b>E${esc(e.number)}</b></span>` +
-              `<span class="od-ep-info"><span class="od-ep-title">Episode ${esc(e.number)}</span>${e.title ? `<span class="od-ep-sub">${esc(e.title)}</span>` : ""}</span></button>`
+              `<span class="od-ep-info"><span class="od-ep-title">Episode ${esc(e.number)}</span>${sub ? `<span class="od-ep-sub">${esc(sub)}</span>` : ""}</span></button>`
             );
           })
           .join("") +
@@ -2144,8 +2148,9 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0, sourc
       episodesList = [];
     }
   }
-  // The player and episode picker use aired episodes only. The full list still
-  // maps episode titles and air dates on sites that split seasons into parts.
+  // Every episode stays in the picker, including upcoming ones (marked). Next-up
+  // and playback skip upcoming episodes. The full list also maps episode titles
+  // and air dates on sites that split seasons into parts.
   const airedEpisodes = episodesList.filter((e) => e.aired !== false);
   const reqMeta = episodesList.find((e) => Number(e.number) === eNum);
   const seasonOffset = (s) => (isTv && isAnime && allSeasons.length ? allSeasons.filter((x) => Number(x.number) < Number(s)).reduce((a, x) => a + (Number(x.episodeCount) || 0), 0) : 0);
@@ -2203,15 +2208,14 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0, sourc
     sourcePick: chosenSource,
     progressKey,
     startAt: Number(startAt) || 0,
-    episodesList: airedEpisodes,
+    episodesList,
     seasonEpisodes: episodesList,
     seasons: seasonList,
     nextSeason: nextSeasonObj ? Number(nextSeasonObj.number) : null,
     episodeTitle: epMeta.title || (result.sections && result.sections[0] && result.sections[0].episodeTitle) || "",
     onSeasonList: async (seasonNum) => {
       try {
-        const eps = shapeTmdbEpisodes(await tmdb.season(item.id, Number(seasonNum) || 1));
-        return eps.filter((e) => e.aired !== false);
+        return shapeTmdbEpisodes(await tmdb.season(item.id, Number(seasonNum) || 1));
       } catch {
         return [];
       }
@@ -2226,7 +2230,6 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0, sourc
     let n = Number(num);
     let targetSeason = sNum;
     let list = episodesList;
-    let airedList = airedEpisodes;
     let offset = seasonOffset(sNum);
     if (seasonOverride != null) {
       targetSeason = Number(seasonOverride);
@@ -2235,17 +2238,17 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0, sourc
       } catch {
         list = [];
       }
-      airedList = list.filter((e) => e.aired !== false);
-      // Use the requested episode number when that season has it; otherwise its first aired episode.
-      const want = Number(num);
-      n = airedList.some((e) => Number(e.number) === want) ? want : airedList.length ? Number(airedList[0].number) || 1 : 1;
+      if (!list.some((e) => Number(e.number) === n)) n = list.length ? Number(list[0].number) || 1 : n;
       offset = seasonOffset(targetSeason);
     }
-    if (list.length && !airedList.length) throw new Error(`Season ${targetSeason} has not aired yet`);
+    const picked = list.find((e) => Number(e.number) === n);
+    if (picked && picked.aired === false) {
+      throw new Error(`Episode ${n} has not aired yet${picked.air_date ? `. It airs on ${picked.air_date}.` : "."}`);
+    }
     const seasonItem = { ...playItem, seasonName: isTv ? seasonNameAt(targetSeason, playItem.seasonName) : "" };
     const r = await resolveSources({ item: seasonItem, season: targetSeason, episode: n, miruroEpisode: n + offset, seasonEpisodes: list, source: chosenSource });
     if (!r.best) throw new Error(`No working source for episode ${n}`);
-    const m = (airedList || list || []).find((e) => Number(e.number) === n) || {};
+    const m = picked || {};
     const nsObj = nextSeasonAfter(targetSeason);
     return {
       ...ctx,
@@ -2253,7 +2256,7 @@ async function startPlayback({ item, season = 1, episode = 1, startAt = 0, sourc
       episode: n,
       startAt: 0,
       result: r,
-      episodesList: airedList,
+      episodesList: list,
       seasonEpisodes: list,
       nextSeason: nsObj ? Number(nsObj.number) : null,
       episodeTitle: m.title || (r.sections && r.sections[0] && r.sections[0].episodeTitle) || "",

@@ -378,7 +378,7 @@ async function probeStream(stream, timeoutMs = 4000, expectedSec = 0) {
     if (stream.source === "miruro" && expectedSec > 0) {
       // Read the episode length so a provider that points at an earlier or
       // longer video (for example a whole stage) is not picked.
-      const vget = await timedHttpGet(variantUrl, "GET", stream.headers || {}, Math.min(6000, left + 2500));
+      const vget = await timedHttpGet(variantUrl, "GET", stream.headers || {}, Math.min(9000, left + 3000));
       if (vget && !vget.error && !vget.timeout) {
         const vst = Number(vget.status) || 0;
         const vbody = String(vget.body || "");
@@ -484,7 +484,7 @@ async function probeSectionStreams(sec, expectedSec = 0) {
   }
   const batch = streams.slice(0, 16);
   const results = await Promise.all(
-    batch.map((s) => probeStream(s, s.backend ? 7000 : 4000, expectedSec).catch(() => null))
+    batch.map((s) => probeStream(s, s.backend ? 7000 : s.source === "miruro" ? 8000 : 4000, expectedSec).catch(() => null))
   );
   batch.forEach((s, i) => {
     if (results[i]) s.probe = results[i];
@@ -537,7 +537,18 @@ async function probeSectionStreams(sec, expectedSec = 0) {
     p.error = w.short ? "Plays a short preview clip" : "Plays a different video";
   }
   // A section is only usable when at least one stream is alive (or not probed yet).
-  const live = sec.streams.some((s) => !s.probe || s.probe.ok !== false);
+  let live = sec.streams.some((s) => !s.probe || s.probe.ok !== false);
+  // Miruro: a probe can fail only because the device network was slow or could
+  // not reach the CDN in time. Keep those mirrors as unverified and let the
+  // player try them, instead of refusing to start with "No working stream".
+  // A clear HTTP error (403/404) or a wrong video length still rejects a mirror.
+  if (!live && sec.id === "miruro") {
+    const soft = sec.streams.filter((s) => s.probe && s.probe.ok === false && !s.probe.wrongDuration && !Number(s.probe.status));
+    if (soft.length) {
+      for (const s of soft) s.probe = { ...s.probe, ok: true, unverified: true };
+      live = true;
+    }
+  }
   sec.ok = live;
   if (!live) sec.error = sec.error || "No working stream";
 }

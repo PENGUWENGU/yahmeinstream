@@ -558,6 +558,7 @@ export class Player {
   _computeNext() {
     const cur = Number(this.ctx.episode);
     const eps = (this.episodesList || [])
+      .filter((e) => e && e.aired !== false)
       .map((e) => Number(e.number))
       .filter((n) => Number.isFinite(n))
       .sort((a, b) => a - b);

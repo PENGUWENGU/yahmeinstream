@@ -1,9 +1,9 @@
 {
-  "versionCode": 53,
-  "versionName": "2.2.29-experimental",
+  "versionCode": 54,
+  "versionName": "2.2.30-experimental",
   "channel": "experimental",
-  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.29-experimental/YahStream.apk",
-  "sha256": "55a5a540f667024a22f1eb2d31503b1a152f5a342ad2ebe4b1018c9467e4fcf1",
+  "apkUrl": "https://github.com/PENGUWENGU/yahmeinstream/releases/download/v2.2.30-experimental/YahStream.apk",
+  "sha256": "4ef320a1082f2c935547c3b679e57cb2f794447bb14cb3db1cd089e930bdd962",
   "size": 3539609,
-  "notes": "Experimental build 2.2.29: anime playback now lists many more English subtitles, including extra tracks from OpenSubtitles. SDH tracks are marked, listed first, and picked by default."
+  "notes": "Experimental build 2.2.30: JoJo Steel Ball Run season 6 shows all 24 episodes, with upcoming ones marked. Slow or blocked stream probes no longer stop Miruro playback; the player tries the mirrors directly."
 }

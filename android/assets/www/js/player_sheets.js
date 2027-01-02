@@ -499,12 +499,13 @@ function sheetEpisodes(player) {
       const num = Number(e.number);
       const watched = !!(player.ctx.item && store.isWatched(player.ctx.item.key, seasonKey, num));
       const cur = !browsingOther && num === Number(player.ctx.episode);
+      const upcoming = e.aired === false;
       const idx = b.handlers.length;
       b.handlers.push(() => {
         player.closeSheet();
         player.switchEpisode(num, browsingOther ? seasonKey : undefined);
       });
-      html += `<button type="button" class="ep-cell sheet-item${cur ? " active" : ""}${watched ? " watched" : ""}" data-idx="${idx}">${esc(num)}</button>`;
+      html += `<button type="button" class="ep-cell sheet-item${cur ? " active" : ""}${watched ? " watched" : ""}${upcoming ? " upcoming" : ""}" data-idx="${idx}" aria-label="Episode ${esc(num)}${upcoming ? " (upcoming)" : ""}">${esc(num)}</button>`;
     });
     html += `</div>`;
     b.raw(html);
@@ -513,11 +514,14 @@ function sheetEpisodes(player) {
       const n = Number(e.number);
       const watched = !!(player.ctx.item && store.isWatched(player.ctx.item.key, seasonKey, n));
       const cur = !browsingOther && n === Number(player.ctx.episode);
-      const meta = [e.title || "", e.air_date || "", watched ? "Watched" : ""].filter(Boolean).join(" · ");
+      const upcoming = e.aired === false;
+      const when = upcoming ? `Upcoming${e.air_date ? ` · ${e.air_date}` : ""}` : e.air_date || "";
+      const epTitle = e.title && String(e.title).trim() !== `Episode ${n}` ? e.title : "";
+      const meta = [epTitle, when, watched ? "Watched" : ""].filter(Boolean).join(" · ");
       b.add({
         active: cur,
-        cls: "row-episode",
-        html: `<span class="ep-num${watched ? " watched" : ""}">${esc(n)}</span><span class="row-text"><span class="row-label">Episode ${esc(n)}${watched ? ` <span class="ep-watched">✓</span>` : ""}</span>${meta ? `<span class="row-desc">${esc(meta)}</span>` : ""}</span>${cur ? check() : ""}`,
+        cls: `row-episode${upcoming ? " is-upcoming" : ""}`,
+        html: `<span class="ep-num${watched ? " watched" : ""}">${esc(n)}</span><span class="row-text"><span class="row-label">Episode ${esc(n)}${watched ? ` <span class="ep-watched">✓</span>` : ""}${upcoming ? ` <span class="badge">Upcoming</span>` : ""}</span>${meta ? `<span class="row-desc">${esc(meta)}</span>` : ""}</span>${cur ? check() : ""}`,
         onSelect: () => {
           player.closeSheet();
           player.switchEpisode(n, browsingOther ? seasonKey : undefined);
